@@ -1,0 +1,68 @@
+/* =====================================================================
+   Gate surfaces: ink drawn exactly on the ivory plaques of the 3D door.
+   js/ui/gateui.js positions each .plq over its plaque (projected corners).
+   ===================================================================== */
+.gate-ui { position: absolute; inset: 0; pointer-events: none; }
+.plq { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; }
+.plq svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plq .ink { mix-blend-mode: multiply; }
+.ink { fill: none; stroke: #0A2826; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.ink-fill { fill: #0A2826; stroke: none; }
+.ink-soft { stroke: #2c5550; stroke-width: 1.8; }
+.ink-text { fill: #0A2826; stroke: none; font-family: 'Nunito', system-ui, sans-serif; font-weight: 800; }
+.ink-serif { fill: #0A2826; stroke: none; font-family: 'Marcellus', serif; }
+.ink-note { fill: #3b2a12; stroke: none; font-family: 'Nunito', system-ui, sans-serif; font-weight: 700; }
+.ink-hint { fill: #7a4a0c; }
+.ink-ok { fill: #1d6b57; }
+
+/* the second hint lights parts of the diagram in brass */
+.hl { opacity: 0; }
+.hl-stroke { fill: none; stroke: #c4781c; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.hl-fill { fill: rgba(216, 156, 69, .42); stroke: none; }
+
+
+/* the three targets: invisible keyboard/screen-reader handles over the bronze discs.
+   Pointer taps go to the 3D view (camera ray), so only keyboard focus shows here. */
+.disc-btn {
+  position: absolute; left: 0; top: 0; border-radius: 50%; border: 0; padding: 0; background: transparent;
+  min-width: 44px; min-height: 44px; pointer-events: none;
+}
+.disc-btn:focus-visible { outline: 3px solid #f1c27a; outline-offset: 5px; box-shadow: 0 0 0 9px rgba(10, 40, 38, .45); }
+.disc-btn[aria-disabled="true"]:focus-visible { outline-style: dashed; }
+
+/* the jade question banner: ivory serif lettering, lightly inset */
+.plq-jade .ink-text { fill: #FFF7E1; }
+.plq-jade .ink-q { font-family: 'Marcellus', serif; font-weight: 400; letter-spacing: .01em; }
+.plq-jade svg { filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, .55)) drop-shadow(0 0 6px rgba(216, 156, 69, .18)); }
+
+/* the ivory panel: deep-jade vector ink (diagram, values, triangles) */
+.plq-ivory .ink { mix-blend-mode: normal; }
+.plq-ivory svg { transform-box: fill-box; transform-origin: 50% 50%; }
+/* the solved value turns aged brass */
+.plq-ivory.is-solved .ink-text, .plq-ivory.is-solved .ink-serif, .plq-ivory.is-solved .ink-fill { fill: #9a5f12; }
+.plq-ivory.is-solved .ink { stroke: #9a5f12; }
+.plq-ivory.is-solved svg { filter: drop-shadow(0 0 5px rgba(216, 156, 69, .85)); }
+
+/* glowing ivory engraving on the crystal stones (diagram and answers) */
+.plq-crystal .ink { mix-blend-mode: normal; stroke: #fff6dc; }
+.plq-crystal .ink-soft { stroke: #e8f6ee; }
+.plq-crystal .ink-text, .plq-crystal .ink-serif, .plq-crystal .ink-fill { fill: #fff6dc; }
+.plq-crystal svg { transform-box: fill-box; transform-origin: 50% 50%; filter: drop-shadow(0 0 1.2px rgba(0, 22, 22, .95)) drop-shadow(0 0 5px rgba(255, 222, 150, .35)); }
+.plq-crystal .hl-stroke { stroke: #ffc65a; }
+/* the solved stone has shattered: its answer stays, dark ink on the gold light of the niche */
+.plq-crystal.is-solved .ink { stroke: #2a1804; }
+.plq-crystal.is-solved .ink-text, .plq-crystal.is-solved .ink-serif, .plq-crystal.is-solved .ink-fill { fill: #2a1804; }
+.plq-crystal.is-solved svg { filter: drop-shadow(0 0 4px rgba(255, 236, 170, .95)); }
+
+/* the trap's fades: black, and the brief underwater tint */
+.veil { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 12; }
+.veil-water { background: radial-gradient(ellipse at 50% 40%, rgba(40, 150, 160, .55), rgba(4, 40, 48, .95)); }
+
+.plq-crystal .fig-big .ink { stroke-width: 3.4; }
+
+/* game-button ink: ivory with a thick dark outline and a hard drop shadow (reads like a mobile game button) */
+.plq-crystal .ink-text { fill: #fffaf0; stroke: var(--ink-dark, #04302b); stroke-width: 2.2px; paint-order: stroke fill; stroke-linejoin: round; }
+.plq-crystal svg { filter: drop-shadow(0 0 0.8px var(--ink-dark, #04302b)) drop-shadow(0 1.5px 0 rgba(2, 20, 18, .7)); }
+.plq-crystal .ink { stroke: #fffaf0; }
+.plq-crystal.is-solved .ink-text { fill: #2a1804; stroke: #ffe9b8; }
+.plq-crystal.is-solved .ink { stroke: #2a1804; }

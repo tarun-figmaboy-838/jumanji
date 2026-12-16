@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism Break · audio audition and test</title>
+<!-- Dev tool only (not shipped with the game): audition every synthesized sound, and the automated
+     checks run by tools/tests/audio_test.py. Serve the project root, then open /tools/tests/audio_test.html -->
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; background: #0A2826; color: #FFF7E1; margin: 24px; }
+  h1 { font-size: 20px; } h2 { font-size: 15px; color: #D89C45; margin: 18px 0 6px; }
+  button { font: inherit; margin: 3px; padding: 8px 12px; border-radius: 8px; border: 1px solid #D89C45; background: #12403c; color: #FFF7E1; cursor: pointer; min-height: 44px; }
+  button:focus-visible { outline: 3px solid #D89C45; outline-offset: 2px; }
+  pre { background: #06201e; padding: 10px; border-radius: 8px; max-height: 40vh; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Audio audition (synthesized, offline)</h1>
+<p>Press <b>Start audio</b> first. Every sound below is generated live by the Web Audio API.</p>
+<button id="start">Start audio</button> <button id="mute">Toggle mute</button>
+<button id="duck">Toggle question duck</button> <button id="vduck">Toggle voice duck</button>
+<h2>One-shots</h2><div id="sfx"></div>
+<h2>Seals and openings</h2><div id="seals"></div>
+<h2>Places (ambience)</h2><div id="scenes"></div>
+<h2>Music</h2><div id="modes"></div>
+<pre id="log"></pre>
+<script type="module" src="audio_test.js"></script>
+</body>
+</html>

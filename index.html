@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A2826" />
+  <title data-i18n="docTitle">Prism Break</title>
+  <link rel="icon" href="assets/images/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/fonts.css" />
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/gate.css" />
+  <link rel="stylesheet" href="css/title.css" />
+  <script src="locales/locales.js"></script>
+  <script src="locales/voice.js"></script>
+  <script src="js/i18n.js"></script>
+</head>
+<body class="is-booting">
+  <!-- the sanctuary (Three.js) -->
+  <canvas id="view" class="view" aria-hidden="true"></canvas>
+  <h1 class="sr-only" data-i18n="titleMain">Prism Break</h1>
+
+  <!-- seated on 3D surfaces: the title logo and Play button follow the title stele every frame (js/ui/title.js) -->
+  <div class="seat-layer" id="seat-layer">
+    <div class="title-seat" id="title-seat" hidden aria-hidden="true">
+      <div class="title-seat__pop" id="title-pop">
+        <img class="title-seat__logo" id="title-logo" src="assets/images/title-logo-jade.webp" alt="" width="1400" height="760" decoding="async" draggable="false">
+      </div>
+    </div>
+    <button class="seat-play" id="btn-play" type="button" hidden aria-label="Play" data-i18n-aria-label="btnPlay">
+      <span class="seat-play__pop" aria-hidden="true">
+        <span class="seat-play__glow"></span>
+        <span class="seat-play__lip"></span>
+        <span class="seat-play__face"><svg viewBox="0 0 100 100" focusable="false"><path d="M35 20L84 50L35 80Z" /></svg></span>
+      </span>
+    </button>
+    <div class="gate-ui" id="gate-ui" hidden></div>
+  </div>
+
+  <!-- heads-up: progress, replay, sound, pause -->
+  <header class="hud" id="hud" hidden>
+    <ol class="seals" id="seals" hidden aria-label="Seals" data-i18n-aria-label="progressLabel" data-i18n-vars='{"n":0}'></ol>
+    <div class="tally" id="tally">
+      <span class="tally__item" id="tally-badge" role="img" aria-label="Badges: 0" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":0}'>
+        <img class="tally__icon" src="assets/images/ui/badge.webp" alt="" width="64" height="64" decoding="async">
+        <b id="badge-n">0</b>
+      </span>
+      <span class="tally__item" id="tally-gem" role="img" aria-label="Gems: 0" data-i18n-aria-label="gemsLabel" data-i18n-vars='{"n":0}'>
+        <img class="tally__icon" src="assets/images/ui/gem.webp" alt="" width="64" height="64" decoding="async">
+        <b id="gem-n">0</b>
+      </span>
+    </div>
+    <span class="streak" id="streak" aria-hidden="true"></span>
+    <div class="hud__tools">
+      <button class="tool" id="btn-replay" type="button" hidden aria-label="Replay narration" data-i18n-aria-label="btnReplay" title="Replay narration" data-i18n-title="btnReplay">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" /><path d="M5 4.2v3.6h3.6" /><path d="M10.4 9.4v5.2l4.2-2.6z" /></svg>
+      </button>
+      <button class="tool" id="btn-sound" type="button" aria-pressed="true" aria-label="Sound on" data-i18n-aria-label="soundOn">
+        <svg class="ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" /><path d="M15.5 8.7a4.6 4.6 0 0 1 0 6.6" /><path d="M18 6.2a8.2 8.2 0 0 1 0 11.6" /></svg>
+        <svg class="ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></svg>
+      </button>
+      <button class="tool" id="btn-pause" type="button" aria-label="Pause" data-i18n-aria-label="btnPause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- a badge earned at a gate: pops in the centre, then flies into the tally -->
+  <div class="badge-pop" id="badge-pop" hidden aria-hidden="true">
+    <div class="badge-pop__medal"><img src="assets/images/ui/badge.webp" alt="" width="256" height="256" decoding="async"><svg viewBox="0 0 24 24"><path id="badge-pop-emblem" d="" /></svg></div>
+    <p class="badge-pop__title" id="badge-pop-title"></p>
+    <p class="badge-pop__name" id="badge-pop-name"></p>
+  </div>
+
+  <!-- the trapdoor: in the river cave, the player taps Try again and a rope hauls them back to the gate -->
+  <div class="try-banner" id="try-banner" hidden>
+    <button class="try-banner__plate" id="btn-try" type="button">
+      <span class="try-banner__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" /><path d="M5 4.2v3.6h3.6" /></svg></span>
+      <span class="try-banner__text" data-i18n="btnTryAgain">Try again</span>
+    </button>
+  </div>
+
+  <!-- the narrator's line and brief instructions -->
+  <div class="caption" id="caption" hidden>
+    <p class="caption__text" id="caption-text" aria-live="polite"></p>
+  </div>
+  <p class="sr-only" id="announcer" aria-live="assertive"></p>
+
+  <button class="skip" id="btn-skip" type="button" hidden>
+    <span data-i18n="btnSkipIntro">Skip intro</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6" /></svg>
+  </button>
+
+  <!-- brief amber wash when an unbroken pane is reached -->
+  <div class="flash" id="flash" aria-hidden="true"></div>
+
+  <!-- pause -->
+  <section class="sheet" id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <div class="sheet__card">
+      <h2 class="sheet__title" id="pause-title" data-i18n="pausedTitle">Paused</h2>
+      <button class="brass-btn" id="btn-resume" type="button" data-i18n="btnResume">Resume</button>
+      <div class="toggles">
+        <button class="toggle" id="tg-captions" type="button" role="switch" aria-checked="true"><span data-i18n="setCaptions">Captions</span><i aria-hidden="true"></i></button>
+        <button class="toggle" id="tg-motion" type="button" role="switch" aria-checked="false"><span data-i18n="setReducedMotion">Reduced motion</span><i aria-hidden="true"></i></button>
+        <button class="toggle" id="tg-voice" type="button" role="switch" aria-checked="false"><span data-i18n="setDeviceVoice">Read aloud with device voice</span><i aria-hidden="true"></i></button>
+      </div>
+      <button class="text-btn" id="btn-restart" type="button" data-i18n="btnRestart">Start over</button>
+      <p class="sheet__keys" data-i18n="keysHelp">Keys</p>
+    </div>
+  </section>
+
+  <!-- the ending: the card over the collected golden gem (title, the badges and gems earned, Play again) -->
+  <section class="finale" id="finale" hidden aria-labelledby="finale-title">
+    <div class="finale__plate">
+      <h2 class="finale__title" id="finale-title" data-i18n="finaleTitle">All eight gates unlocked!</h2>
+      <div class="finale__recap">
+        <span class="finale__badges" id="finale-badges" role="img" aria-label="Badges: 8" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":8}'></span>
+        <span class="finale__gems" id="finale-gems" role="img" aria-label="Gems: 0" data-i18n-aria-label="gemsLabel" data-i18n-vars='{"n":0}'>
+          <img src="assets/images/ui/gem.webp" alt="" width="64" height="64" decoding="async">
+          <b id="finale-gem-n">0</b>
+        </span>
+      </div>
+      <button class="brass-btn brass-btn--big" id="btn-again" type="button" data-i18n="btnPlayAgain">Play again</button>
+    </div>
+  </section>
+
+  <!-- boot status (no fake progress bar: a plain status line) -->
+  <div class="boot" id="boot" role="status">
+    <span class="boot__mark" aria-hidden="true"></span>
+    <span class="boot__label" data-i18n="loading">Preparing the sanctuary</span>
+  </div>
+  <div class="rotate" id="rotate" hidden>
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="20" y="8" width="24" height="48" rx="5" /><path d="M10 40a26 26 0 0 0 14 16M54 24a26 26 0 0 0-14-16" /></svg>
+    <p data-i18n="rotateHint">Turn your device sideways to play</p>
+  </div>
+  <p class="trouble" id="trouble" hidden role="alert"></p>
+
+  <script src="js/vendor/gsap/gsap.min.js"></script>
+  <script src="js/boot.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
