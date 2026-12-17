@@ -1,6 +1,6 @@
 # Prism Break · The Eight Chambers: developer notes
 
-A first-person Three.js maths game. The player travels a fixed route through ancient jungle ruins, smashes jade-crystal obstacles with a returning boomerang, and answers a triangle question at each of eight gates by hitting one of three bronze discs.
+A first-person Three.js maths game. The player travels a fixed route through ancient jungle ruins, smashes crystal obstacles with a returning boomerang, and answers a triangle question at each of eight gates. A god appears at each gate and asks the question; the player answers by hitting one of three answer crystals.
 
 ## Run it
 
@@ -8,9 +8,12 @@ A first-person Three.js maths game. The player travels a fixed route through anc
 python3 tools/serve.py        # serves this folder on http://127.0.0.1:8080
 ```
 
-The game is fully offline. Every library (Three.js r170, GSAP 3.12.5), font, image and locale file ships in this folder and loads by relative path. All sound is synthesised at runtime with Web Audio, so there are no audio files. No build step is needed to play.
+The game is fully offline. Every library (Three.js r170, GSAP 3.12.5), font, image, voice clip and locale file ships in this folder and loads by relative path. Music and sound effects are synthesised at runtime with Web Audio; only the voice-over is recorded. No build step is needed to play.
 
-Developer camera (no game): `index.html?view=<s>&x=<lateral>&up=<height>&yaw=<rad>&pitch=<rad>`, where `s` is the distance along the route in metres.
+Developer views:
+
+- `index.html?dev=1` adds a jump panel (`js/ui/devjump.js`, loaded only then) that goes straight to the title, the hero intro, any gate, any run, the vault or the finale.
+- `index.html?view=<s>&x=<lateral>&up=<height>&yaw=<rad>&pitch=<rad>` is a free camera with no game, where `s` is the distance along the route in metres.
 
 ## Folder layout
 
@@ -21,11 +24,12 @@ Developer camera (no game): `index.html?view=<s>&x=<lateral>&up=<height>&yaw=<ra
 | `js/main.js` | Boot: fonts, Figma-made images, textures, world, game loop |
 | `js/game/game.js` | Game state machine, input, camera, throws, collisions, water-slide camera |
 | `js/content/levels.js` | **Questions, choices, answers, hints, runs and obstacles** |
-| `js/ui/` | Narrator (captions), gate overlay, exact SVG diagrams, HUD, GSAP motion helpers |
-| `js/world/` | Route, chambers, architecture kit, flora, water, glass, obstacles, effects, explorer |
+| `js/ui/` | Narrator (captions and voice), gate overlay, exact SVG diagrams, HUD, coins, title, UI tour, hand hint, dev panel, GSAP motion helpers |
+| `js/world/` | Route, chambers, gates and gods, guardians, valley, architecture kit, flora, water, glass, obstacles, effects, explorer, vault |
 | `js/audio/` | Synthesised music, ambience and sound effects |
 | `locales/` | `locales.json` (all English text), plus `locales.js` and `voice.js` generated from it |
-| `assets/fonts/`, `assets/images/` | Marcellus and Nunito fonts; title logo, Play button and stone/fabric textures |
+| `assets/fonts/`, `assets/images/` | Marcellus and Nunito fonts; title logo, Play icon, coin, hero sprite and stone/fabric textures |
+| `assets/VO/en/` | Recorded voice clips, one `.m4a` per text key |
 | `tools/` | Local server, locale builder, texture processor, tests |
 
 ## Change a question
@@ -60,12 +64,49 @@ Sliding water elsewhere (stair gutters, chutes, the river cascade) uses `slideMa
 ## Replace an asset
 
 - **Textures:** put new 2×2 sheets in a source folder and run `tools/process_textures.py` (it makes them tileable and builds normal maps). Outputs go to `assets/images/textures/`.
-- **Title logo / Play button:** replace `assets/images/title-logo.webp` and `assets/images/play-button.webp`, keeping the same file names.
-- **Voice-over:** the game is caption-first. A recorded clip for a text key would go in `assets/VO/<lang>/<key>.mp3`, listed in `locales/voice.js`. None are recorded yet, so lines use timed captions and, if the player turns it on, the device voice.
+- **Title logo / Play button:** re-run `python3 tools/process_title.py <figma_dir>` (writes `assets/images/ui/title-logo.webp` and `assets/images/ui/play.webp`), or replace those two files keeping the names.
+- **Title logo / Play icon:** the title sits on gate 1's door. Its size and place are `DOOR_SEAT` in `js/ui/title.js`. The Play button is an icon only; its screen-reader label is the `btnPlay` key (`data-i18n-aria-label` in `index.html`).
+- **Coin:** `assets/images/ui/coin.webp`, made by `tools/process_coin.py`. Each gate won adds one coin to the HUD tally (`js/ui/coin.js`).
+- **Voice-over:** see the next section.
+
+## Voice-over
+
+Every spoken line is a text key with a clip at `assets/VO/en/<key>.m4a`. The narrator, the hero and each of the eight gods have their own voice. The god lines are keyed `god<N>Hi`, `god<N>Yes`, `god<N>No1` and `god<N>No2`, and the questions are `q1` to `q8`. `game.js` picks them with `godLine` and plays them through the narrator. Greetings and questions are captioned. Praise and wrong-answer lines are voice only, so a wrong answer never puts a hint on screen.
+
+Clips are made locally with the Kokoro model (no online service):
+
+```
+HF_HUB_OFFLINE=1 <kokoro venv python> tools/build_vo.py --model-dir <kokoro model dir> --only <key>
+python3 tools/build_locales.py        # refreshes locales/voice.js
+```
+
+Voices and pitch per speaker are `PITCH` and `GROUPS` in `tools/build_vo.py`. After changing a line's text in `locales.json`, re-record that key so the voice matches the caption.
+
+## Gate arrival and the god
+
+At each gate the camera makes a short drone move (`droneCam` in `game.js`, about 6.8 s): it pulls up and back for a wide view of the gate, then glides in close on the god, then returns to the player's eyes. The god forms from the crown down inside a light beam, with a turning rune circle behind it (`js/world/gate.js`). The cue times are `ASK` in `gate.js`; `ASK_QUICK` is the short version used for reduced motion and replays.
+
+The question then appears on a stone banner, the god draws the figure in gold (`js/ui/diagrams.js`), and the three answer crystals rise. A wrong hit gets the god's hint line; a right hit opens the gate.
+
+## Hero intro
+
+After Play, the camera holds the title view, glides down to the hero, shows a cheer, then cranes around and behind into first person (`heroCam`, `craneCam` and `introAnchor` in `game.js`). `S` skips it.
+
+## UI tour and hand hint
+
+- **Tour** (`js/ui/tour.js`): the first time the player reaches gate 1, the game pauses and the tour walks through each HUD control one at a time. It highlights that control and dims the rest. After that the `tourDone` setting is stored. The player can run it again from "How to play" in the pause sheet.
+- **Hand hint** (`js/ui/handhint.js`): a flat, single-path drawn hand. At gate 1 it shows the "ghost" demo: it glides to the right crystal and taps it, without showing a boomerang hit. On the first glass run it points at the first pane if the player has not hit it after a moment.
+
+## World dressing
+
+- **Guardians** (`js/world/guardians.js`): stone beast statues beside the doors, the runway and the chamber walls. They breathe and move their heads, wings and tails slowly. They cast no shadows, to save cost.
+- **Valley** (`js/world/valley.js`): dense jungle, seven distant temples and six waterfalls with moving water and mist (`js/world/water.js`) around the route.
+- **Birds** (`birds()` in `js/world/fx.js`): jointed wings that flap in bursts, then glide.
+- **Vault** (`js/world/vault.js`, `vaultFx.js`): the final chamber, in the temple style, with treasure and statues of the eight gods.
 
 ## Accessibility and motion
 
-Captions, full keyboard play (Space/Enter throw, 1–3 or A–C answer, P/Esc pause, M mute, R replay, S skip intro) and 44 px touch targets are built in. A reduced-motion setting (which follows `prefers-reduced-motion`) turns off walking bob, slide sway, spray and door debris, and opens gates instantly. Pause stops game time, audio, timers and all motion together.
+Captions, voice-over, full keyboard play (Space/Enter throw, 1–3 or A–C answer, P/Esc pause, M mute, R replay, S skip intro) and 44 px touch targets are built in. A reduced-motion setting (which follows `prefers-reduced-motion`) turns off walking bob, slide sway, spray and door debris, and opens gates instantly. Pause stops game time, audio, timers and all motion together.
 
 ## Tests
 

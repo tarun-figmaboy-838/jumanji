@@ -32,7 +32,8 @@
 
 /* the jade question banner: ivory serif lettering, lightly inset */
 .plq-jade .ink-text { fill: #FFF7E1; }
-.plq-jade .ink-q { font-family: 'Marcellus', serif; font-weight: 400; letter-spacing: .01em; }
+.plq-jade .ink-q { font-family: 'Nunito', system-ui, sans-serif; font-weight: 800; letter-spacing: .01em;
+  stroke: rgba(8, 10, 24, .88); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke fill; }   /* bold, outlined: reads on every god's banner */
 .plq-jade svg { filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, .55)) drop-shadow(0 0 6px rgba(216, 156, 69, .18)); }
 
 /* the ivory panel: deep-jade vector ink (diagram, values, triangles) */

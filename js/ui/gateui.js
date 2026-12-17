@@ -30,12 +30,12 @@ export class GateUI {
     const q = P.question, qs = svgFor(q.w, q.h);
     this.noteItem = null; this.noteShown = false;
     // the question alone, centred on the banner (the diagram carries every given fact)
-    textBlock(qs, window.T(L.question), { x: qs.W / 2, y: qs.H / 2, width: qs.W - 40, size: 36, maxLines: 1, cls: 'ink-text ink-q' });
+    textBlock(qs, window.T(L.question), { x: qs.W / 2, y: qs.H / 2, width: qs.W - 64, size: 36, maxLines: 1, cls: 'ink-text ink-q' });
     this.noteEl = null;
     add('question', qs);
 
-    if (L.diagram && P.diagram) { this.diagram = add('diagram', drawDiagram(L.diagram, P.diagram.w / 1.2, P.diagram.h / 1.2)); }
-    this.choices = L.choices.map((c, i) => add('choice' + i, drawChoice(c, P['choice' + i].w, P['choice' + i].h, i, { bare: P['choice' + i].bare })));
+    if (L.diagram && P.diagram) { this.diagram = add('diagram', drawDiagram(L.diagram, P.diagram.w / 1.2, P.diagram.h / 1.2, { theme: gate.theme })); }
+    this.choices = L.choices.map((c, i) => add('choice' + i, drawChoice(c, P['choice' + i].w, P['choice' + i].h, i, { bare: P['choice' + i].bare, set: L.choices })));
     // disc handles
     this.buttons = L.choices.map((c, i) => {
       const b = document.createElement('button');
@@ -54,6 +54,7 @@ export class GateUI {
   }
 
   unmount() {
+    if (this.build) { kill(this.build); this.build = null; }
     this.items.forEach((it) => { kill(it.el); it.el.remove(); });
     this.buttons.forEach((b) => b.remove());
     this.items = []; this.buttons = []; this.gate = null; this.visible = false; this.enabled = false; this.diagram = null;
@@ -85,6 +86,61 @@ export class GateUI {
   show(reduced) {
     this.visible = true;
     this.items.forEach((it, i) => { if ((it === this.noteItem && !this.noteShown) || it.gone) return; tween(it.el, { opacity: 1 }, { duration: reduced ? 0.01 : 0.45, delay: reduced ? 0 : i * 0.06, ease: 'power2.out' }); });
+  }
+  /** one plaque's ink fades in (the gate arrival shows them one by one, as each part appears) */
+  showItem(id, reduced) {
+    const it = this.items.find((x) => x.id === id); if (!it || it.gone) return;
+    if (id === 'diagram' && this.buildDiagram(it, reduced)) return;
+    tween(it.el, { opacity: 1 }, { duration: reduced ? 0.01 : 0.35, delay: reduced ? 0 : 0.08, ease: 'power2.out' });
+  }
+  /** the board's figure is built as if by the god's hand (about 1.25 s, on the game clock): a bright spark traces
+   *  each edge in turn, leaving a glowing gold line; the ticks, arcs and right-angle mark draw in; the values pop in,
+   *  each with a small sparkle; a soft glow runs over the whole figure and it settles. Only while the gate presents
+   *  itself: on a Skip (the cue comes after the jump), a retry or with reduced motion the board simply shows, whole.
+   *  Strokes draw with stroke-dashoffset; the spark, sparkles and values move by transform and opacity only. */
+  buildDiagram(it, reduced) {
+    const A = it.svg.anim, gate = this.gate;
+    if (reduced || !A || !gate || !gate.asking || gate.presentDone) return false;
+    if (this.build) kill(this.build);
+    const st = this.build = { t: 0 }, END = 1.25, TRACE = 0.62;
+    const seg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+    const out3 = (u) => 1 - (1 - u) ** 3, back = (u) => { const s = 2.2, v = u - 1; return 1 + (s + 1) * v ** 3 + s * v ** 2; };
+    const total = A.main.reduce((s, m) => s + m.len, 0) || 1; let acc = 0; // the edges one after another, by length
+    A.main.forEach((m) => { m.t0 = acc / total * TRACE; acc += m.len; m.t1 = acc / total * TRACE; });
+    const markT = (i) => 0.5 + i * 0.05, labT = (i) => 0.72 + i * 0.06;
+    const dash = (e, L, u) => {
+      e.style.opacity = u > 0 ? '' : '0';
+      if (u >= 1 || u <= 0) { e.style.strokeDasharray = ''; e.style.strokeDashoffset = ''; return; }
+      e.style.strokeDasharray = `${L.toFixed(2)} ${(L + 4).toFixed(2)}`; e.style.strokeDashoffset = (L * (1 - u)).toFixed(2);
+    };
+    const xf = (x, y, s, r = 0) => `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(1)}) scale(${s.toFixed(3)})`;
+    const apply = (t) => {
+      let head = null;
+      for (const m of A.main) { const u = seg(t, m.t0, m.t1); dash(m.el, m.len, u); if (u > 0 && u < 1) head = [m.a[0] + (m.b[0] - m.a[0]) * u, m.a[1] + (m.b[1] - m.a[1]) * u]; }
+      if (!head && t >= TRACE && A.main.length) head = A.main[A.main.length - 1].b;
+      const sv = t < TRACE ? Math.min(1, t / 0.06) : 1 - seg(t, TRACE, TRACE + 0.12);
+      A.spark.setAttribute('opacity', head ? sv.toFixed(3) : '0');
+      if (head) A.spark.setAttribute('transform', xf(head[0], head[1], 0.9 + 0.2 * Math.sin(t * 47)));
+      A.marks.forEach((els, i) => { const u = out3(seg(t, markT(i), markT(i) + 0.2)); els.forEach((m) => dash(m.el, m.len, u)); });
+      A.labels.forEach((L, i) => {
+        const u = seg(t, labT(i), labT(i) + 0.26), v = seg(t, labT(i), labT(i) + 0.36);
+        L.g.setAttribute('opacity', Math.min(1, u * 3).toFixed(3));
+        L.g.setAttribute('transform', u >= 1 ? '' : `translate(${L.x.toFixed(2)} ${L.y.toFixed(2)}) scale(${(0.3 + 0.7 * back(u)).toFixed(3)}) translate(${(-L.x).toFixed(2)} ${(-L.y).toFixed(2)})`);
+        const k = Math.sin(Math.PI * v);
+        L.star.setAttribute('opacity', (k * 0.95).toFixed(3));
+        L.star.setAttribute('transform', xf(L.sx, L.sy, 0.15 + 0.85 * k, 90 * v));
+      });
+      A.pulse.setAttribute('opacity', (0.9 * Math.sin(Math.PI * seg(t, 1.0, END))).toFixed(3));
+    };
+    const finish = () => {
+      if (this.build === st) this.build = null;
+      kill(st); apply(END + 1);
+      A.labels.forEach((L) => { L.g.removeAttribute('transform'); L.g.removeAttribute('opacity'); });
+    };
+    kill(it.el); it.el.style.opacity = '1';
+    apply(0);
+    tween(st, { t: END, onUpdate: () => { if (this.build !== st) return; if (!this.gate || this.gate.presentDone) finish(); else apply(st.t); } }, { duration: END, ease: 'none', onComplete: finish });
+    return true;
   }
   hide(reduced, cb) {
     this.visible = false;

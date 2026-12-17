@@ -44,7 +44,7 @@ const GLASS_F = `
     float spec = pow(max(dot(reflect(-uSunDir, nf), v), 0.0), 50.0);
     float sweep = smoothstep(0.9, 1.0, sin((vL.x * 0.9 + vL.y * 1.3) * 2.0 - uTime * 1.3)) * 0.55;
     float hue = fract(dot(vW, vec3(0.11, 0.19, 0.07)) + fres * 0.9 + uTime * 0.02);
-    vec3 rainbow = 0.5 + 0.5 * cos(6.2831 * (hue + vec3(0.0, 0.33, 0.67)));
+    vec3 rainbow = mix(uTint, vec3(1.0), 0.35 + 0.25 * sin(6.2831 * hue));   // single-colour sheen (never a rainbow)
     vec3 light = mix(uTint, vec3(1.0), 0.55);
     vec3 col = body + seam * light * 0.2 + rim * light * 0.7 + rainbow * fres * 0.12 + spec * 1.8 + sweep * light * 0.5;
     float a = 0.86 + fres * 0.1 + rim * 0.1 + spec * 0.2;
@@ -54,9 +54,12 @@ const GLASS_F = `
     #include <fog_fragment>
   }`;
 
+/** UniformsUtils.merge clones every uniform: put the shared clock back so the shimmer moves */
+const linkT = (u) => { u.uTime = uniforms.uTime; return u; };
+
 export function paneMaterial(tint = 0xffb347) {
   return new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: uniforms.uTime, uSunDir: sunDir, uFade: { value: 1 }, uTint: { value: new THREE.Color(tint) } }]),
+    uniforms: linkT(THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: uniforms.uTime, uSunDir: sunDir, uFade: { value: 1 }, uTint: { value: new THREE.Color(tint) } }])),
     vertexShader: `attribute vec2 aHalf; attribute vec3 aBary; varying vec3 vW; varying vec3 vN; varying vec2 vL; varying vec2 vHalf; varying float vEdge; varying vec3 vB; ${FOG_V}
       void main(){ vL = position.xy; vHalf = aHalf; vEdge = 0.0; vB = aBary; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>\n}`,
@@ -417,7 +420,7 @@ export class ShardPool {
       g.setAttribute('aAxis', attr(3)); g.setAttribute('aSpin', attr(1)); g.setAttribute('aDelay', attr(1)); g.setAttribute('aEdge', attr(1));
       g.setDrawRange(0, 0);
       const mat = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: uniforms.uTime, uSunDir: sunDir, uFade: { value: 1 }, uT: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uTint: { value: new THREE.Color(0xffb347) } }]),
+        uniforms: linkT(THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: uniforms.uTime, uSunDir: sunDir, uFade: { value: 1 }, uT: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uTint: { value: new THREE.Color(0xffb347) } }])),
         vertexShader: SHARD_V, fragmentShader: SHARD_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
       });
       const m = new THREE.Mesh(g, mat);

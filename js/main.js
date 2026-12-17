@@ -26,7 +26,7 @@ async function boot() {
   initMotion();
   const fonts = document.fonts ? Promise.all([document.fonts.load('900 64px Nunito'), document.fonts.load('800 32px Nunito'), document.fonts.load('400 32px Marcellus')]).catch(() => null) : Promise.resolve();
   const TEX = ['stone', 'stone_n', 'carve', 'carve_n', 'paving', 'paving_n', 'brick', 'brick_n', 'ikat', 'linen', 'canvas', 'leather'];
-  const [logo, sprites, tiger, tigerN, gem, , ...texList] = await Promise.all([loadTexture('assets/images/title-logo-jade.webp'),
+  const [logo, sprites, tiger, tigerN, gem, , ...texList] = await Promise.all([loadTexture('assets/images/ui/title-logo.webp'),
     loadTexture('assets/images/sprites/explorer.webp'), loadTexture('assets/images/obstacles/tiger.webp'), loadTexture('assets/images/obstacles/tiger_n.jpg'),
     loadTexture('assets/images/ui/gem.webp'), fonts,
     ...TEX.map((n) => loadTexture('assets/images/textures/' + n + '.jpg'))]);

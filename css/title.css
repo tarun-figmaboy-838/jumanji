@@ -1,17 +1,25 @@
 /* =====================================================================
-   Title - the logo and the round Play button, seated on the 3D title stele by js/ui/title.js.
+   Title - the logo and the round, icon-only Play button, mounted on gate 1's door by js/ui/title.js.
    No text on the button (its name is the localized aria-label). Animate only transform/opacity.
    ===================================================================== */
 
 /* ---------------------------------------------------------- logo */
 .title-seat { position: absolute; left: 0; top: 0; pointer-events: none; }
-.title-seat__pop { position: relative; width: 100%; height: 100%; transform-origin: 50% 58%; }
-/* a soft warm halo lifts the logo off the dark jade panel */
-.title-seat__pop::before { content: ''; position: absolute; inset: -6% -4%; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 226, 160, .34), rgba(216, 156, 69, .14) 55%, rgba(216, 156, 69, 0) 100%); }
+.title-seat__pop { position: relative; width: 100%; height: 100%; transform-origin: 50% 60%; }
+/* a faint warm backlight lifts the gold off the dark carved door */
+.title-seat__pop::before { content: ''; position: absolute; inset: -8% -5%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 214, 140, .24), rgba(216, 156, 69, .09) 60%, rgba(216, 156, 69, 0) 100%); }
+/* mounted: a soft contact shadow on the door below it */
 .title-seat__logo { position: relative; display: block; width: 100%; height: 100%; object-fit: contain;
-  -webkit-user-drag: none; user-select: none; transform-origin: 50% 60%;
-  filter: drop-shadow(0 4px 6px rgba(4, 18, 17, .55)); }
+  -webkit-user-drag: none; user-select: none; filter: drop-shadow(0 3px 4px rgba(12, 7, 2, .6)); }
+/* the idle glint: a soft band of light that crosses the letters (clipped to the logo's own shape) */
+.title-seat__glint { position: absolute; inset: 0; overflow: hidden;
+  -webkit-mask: url(../assets/images/ui/title-logo.webp) center / 100% 100% no-repeat;
+  mask: url(../assets/images/ui/title-logo.webp) center / 100% 100% no-repeat; }
+.title-seat__band { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; transform: translateX(-160%); }
+/* the band's slant is a static skew on its own layer, so the soft gradient never meets a hard box edge */
+.title-seat__band::before, .seat-play__band::before { content: ''; position: absolute; inset: -12% 0; transform: skewX(-20deg);
+  background: linear-gradient(90deg, rgba(255, 246, 214, 0), rgba(255, 246, 214, .6) 50%, rgba(255, 246, 214, 0)); }
 
 /* ---------------------------------------------------------- Play button */
 /* 1em = the button's diameter (js/ui/title.js sets width, height and font-size together, never below 64px) */
@@ -21,41 +29,37 @@
   pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 .seat-play.is-leaving { pointer-events: none; }
-.seat-play__pop, .seat-play__glow, .seat-play__lip, .seat-play__face { position: absolute; inset: 0; border-radius: 50%; }
+.seat-play__pop, .seat-play__glow, .seat-play__shadow, .seat-play__face, .seat-play__shine { position: absolute; inset: 0; border-radius: 50%; }
 .seat-play__pop { transform-origin: 50% 50%; }
-/* soft glow behind (pulses gently while the title idles) */
-.seat-play__glow { inset: -26%; opacity: .6;
-  background: radial-gradient(closest-side, rgba(255, 232, 170, .9) 0, rgba(241, 194, 122, .55) 52%, rgba(216, 156, 69, 0) 100%); }
-/* the solid darker lip under the face: the button's depth */
-.seat-play__lip { transform: translateY(8%);
-  background: linear-gradient(180deg, #9a6526, #6b4214 60%, #4e300d);
-  box-shadow: 0 .06em .12em rgba(0, 0, 0, .55); }
-/* the face: a thick brass rim around a jade gem, with a bold ivory triangle */
-.seat-play__face {
-  background: linear-gradient(180deg, #fff0c4 0%, #f3c77e 18%, var(--brass) 52%, #b87a2e 82%, #a06a26 100%);
-  box-shadow: inset 0 .025em 0 rgba(255, 255, 255, .75), inset 0 -.03em .02em rgba(90, 55, 15, .55);
-  transition: transform .16s cubic-bezier(.2, .8, .2, 1);
-}
-.seat-play__face::before { content: ''; position: absolute; inset: 12%; border-radius: 50%;
-  background: radial-gradient(circle at 50% 32%, #5fdcc0 0%, #26a690 34%, #12695e 70%, #0b3c37 100%);
-  box-shadow: 0 0 0 .014em #7a4c18, inset 0 .04em .05em rgba(0, 0, 0, .45), inset 0 -.035em .05em rgba(140, 255, 225, .3); }
-.seat-play__face::after { content: ''; position: absolute; left: 24%; right: 24%; top: 15%; height: 28%; border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0)); }
-.seat-play__face svg { position: absolute; left: 22%; top: 22%; width: 56%; height: 56%; overflow: visible;
-  filter: drop-shadow(0 .03em 0 rgba(6, 30, 28, .7)); }
-.seat-play__face path { fill: var(--ivory); stroke: var(--ivory); stroke-width: 10; stroke-linejoin: round; }
+/* a warm glow behind the medallion (breathes while the title idles) */
+.seat-play__glow { inset: -30%; opacity: .6;
+  background: radial-gradient(closest-side, rgba(255, 228, 160, .85) 0, rgba(241, 194, 122, .45) 50%, rgba(216, 156, 69, 0) 100%); }
+/* mounted on the door: a soft contact shadow just below the rim (it tightens when pressed) */
+.seat-play__shadow { inset: 6% 4% -7% 4%;
+  background: radial-gradient(closest-side, rgba(10, 6, 2, .7), rgba(10, 6, 2, .35) 70%, rgba(10, 6, 2, 0) 100%);
+  transition: transform .16s cubic-bezier(.2, .8, .2, 1), opacity .16s ease-out; }
+.seat-play__face { transition: transform .16s cubic-bezier(.2, .8, .2, 1); }
+.seat-play__img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-user-drag: none; user-select: none; }
+/* the idle shine: a band of light that sweeps across the medallion (clipped to its own shape) */
+.seat-play__shine { overflow: hidden;
+  -webkit-mask: url(../assets/images/ui/play.webp) center / 100% 100% no-repeat;
+  mask: url(../assets/images/ui/play.webp) center / 100% 100% no-repeat; }
+.seat-play__band { position: absolute; top: 0; bottom: 0; left: 0; width: 45%; transform: translateX(-140%); }
 
-/* hover lifts, press sinks the face onto its lip */
+/* hover lifts; press (pointer-down, mouse or touch, or Space held) sinks the medallion onto the door */
 @media (hover: hover) {
-  .seat-play:hover .seat-play__face { transform: translateY(-3%) scale(1.05); }
+  .seat-play:hover .seat-play__face { transform: translateY(-2%) scale(1.06); }
+  .seat-play:hover .seat-play__shadow { transform: translateY(2%) scale(1.04); opacity: .85; }
 }
-.seat-play:active .seat-play__face { transform: translateY(7%) scale(.97); transition-duration: .06s; }
+.seat-play:active .seat-play__face, .seat-play.is-pressed .seat-play__face { transform: translateY(3%) scale(.93); transition-duration: .07s; }
+.seat-play:active .seat-play__shadow, .seat-play.is-pressed .seat-play__shadow { transform: scale(.9); opacity: .5; transition-duration: .07s; }
 
-/* keyboard focus: an ivory ring with a jade edge, clear on any background */
+/* keyboard focus: a thick ivory ring with a deep sapphire edge, clear on the dark door */
 .seat-play:focus-visible { outline: none; }
-.seat-play:focus-visible::after { content: ''; position: absolute; inset: -16%; border-radius: 50%;
-  border: .05em solid var(--ivory); box-shadow: 0 0 0 .03em var(--jade), inset 0 0 0 .03em var(--jade); }
+.seat-play:focus-visible::after { content: ''; position: absolute; inset: -13%; border-radius: 50%;
+  border: .05em solid var(--ivory); box-shadow: 0 0 0 .03em #0f3f73, inset 0 0 0 .03em #0f3f73, 0 0 .18em rgba(255, 226, 160, .7); }
 
 @media (prefers-reduced-motion: reduce) {
-  .seat-play__face { transition: none; }
+  .seat-play__face, .seat-play__shadow { transition: none; }
+  .title-seat__glint, .seat-play__shine { display: none; }
 }

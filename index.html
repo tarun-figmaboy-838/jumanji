@@ -8,8 +8,11 @@
   <link rel="icon" href="assets/images/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/fonts.css" />
   <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/coin.css" />
   <link rel="stylesheet" href="css/gate.css" />
   <link rel="stylesheet" href="css/title.css" />
+  <link rel="stylesheet" href="css/handhint.css" />
+  <link rel="stylesheet" href="css/tour.css" />
   <script src="locales/locales.js"></script>
   <script src="locales/voice.js"></script>
   <script src="js/i18n.js"></script>
@@ -19,18 +22,22 @@
   <canvas id="view" class="view" aria-hidden="true"></canvas>
   <h1 class="sr-only" data-i18n="titleMain">Prism Break</h1>
 
-  <!-- seated on 3D surfaces: the title logo and Play button follow the title stele every frame (js/ui/title.js) -->
+  <!-- seated on 3D surfaces: the title logo and the icon-only Play button are mounted on gate 1's door, placed every frame (js/ui/title.js) -->
   <div class="seat-layer" id="seat-layer">
     <div class="title-seat" id="title-seat" hidden aria-hidden="true">
       <div class="title-seat__pop" id="title-pop">
-        <img class="title-seat__logo" id="title-logo" src="assets/images/title-logo-jade.webp" alt="" width="1400" height="760" decoding="async" draggable="false">
+        <img class="title-seat__logo" id="title-logo" src="assets/images/ui/title-logo.webp" alt="" width="1200" height="563" decoding="async" draggable="false">
+        <span class="title-seat__glint"><span class="title-seat__band"></span></span>
       </div>
     </div>
     <button class="seat-play" id="btn-play" type="button" hidden aria-label="Play" data-i18n-aria-label="btnPlay">
       <span class="seat-play__pop" aria-hidden="true">
         <span class="seat-play__glow"></span>
-        <span class="seat-play__lip"></span>
-        <span class="seat-play__face"><svg viewBox="0 0 100 100" focusable="false"><path d="M35 20L84 50L35 80Z" /></svg></span>
+        <span class="seat-play__shadow"></span>
+        <span class="seat-play__face">
+          <img class="seat-play__img" src="assets/images/ui/play.webp" alt="" width="512" height="512" decoding="async" draggable="false">
+          <span class="seat-play__shine"><span class="seat-play__band"></span></span>
+        </span>
       </span>
     </button>
     <div class="gate-ui" id="gate-ui" hidden></div>
@@ -38,10 +45,9 @@
 
   <!-- heads-up: progress, replay, sound, pause -->
   <header class="hud" id="hud" hidden>
-    <ol class="seals" id="seals" hidden aria-label="Seals" data-i18n-aria-label="progressLabel" data-i18n-vars='{"n":0}'></ol>
     <div class="tally" id="tally">
-      <span class="tally__item" id="tally-badge" role="img" aria-label="Badges: 0" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":0}'>
-        <img class="tally__icon" src="assets/images/ui/badge.webp" alt="" width="64" height="64" decoding="async">
+      <span class="tally__item" id="tally-badge" role="img" aria-label="Coins: 0" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":0}'>
+        <img class="tally__icon" src="assets/images/ui/coin.webp" alt="" width="64" height="64" decoding="async">
         <b id="badge-n">0</b>
       </span>
       <span class="tally__item" id="tally-gem" role="img" aria-label="Gems: 0" data-i18n-aria-label="gemsLabel" data-i18n-vars='{"n":0}'>
@@ -49,7 +55,6 @@
         <b id="gem-n">0</b>
       </span>
     </div>
-    <span class="streak" id="streak" aria-hidden="true"></span>
     <div class="hud__tools">
       <button class="tool" id="btn-replay" type="button" hidden aria-label="Replay narration" data-i18n-aria-label="btnReplay" title="Replay narration" data-i18n-title="btnReplay">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" /><path d="M5 4.2v3.6h3.6" /><path d="M10.4 9.4v5.2l4.2-2.6z" /></svg>
@@ -64,9 +69,9 @@
     </div>
   </header>
 
-  <!-- a badge earned at a gate: pops in the centre, then flies into the tally -->
+  <!-- a symbol coin earned at a gate: spins in at the centre, then flies into the coin tally (the coin: js/ui/coin.js) -->
   <div class="badge-pop" id="badge-pop" hidden aria-hidden="true">
-    <div class="badge-pop__medal"><img src="assets/images/ui/badge.webp" alt="" width="256" height="256" decoding="async"><svg viewBox="0 0 24 24"><path id="badge-pop-emblem" d="" /></svg></div>
+    <div class="badge-pop__stage" id="badge-pop-stage"><span class="badge-pop__rays"></span><span class="badge-pop__glow"></span><div class="badge-pop__coin" id="badge-pop-coin"></div></div>
     <p class="badge-pop__title" id="badge-pop-title"></p>
     <p class="badge-pop__name" id="badge-pop-name"></p>
   </div>
@@ -98,6 +103,7 @@
     <div class="sheet__card">
       <h2 class="sheet__title" id="pause-title" data-i18n="pausedTitle">Paused</h2>
       <button class="brass-btn" id="btn-resume" type="button" data-i18n="btnResume">Resume</button>
+      <button class="how-btn" id="btn-tour" type="button"><span class="how-btn__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.2 9.3a2.9 2.9 0 1 1 4.1 2.6c-.8.4-1.3 1.1-1.3 2v.6" /><path d="M12 17.6v.1" /></svg></span><span data-i18n="btnHowToPlay">How to play</span></button>
       <div class="toggles">
         <button class="toggle" id="tg-captions" type="button" role="switch" aria-checked="true"><span data-i18n="setCaptions">Captions</span><i aria-hidden="true"></i></button>
         <button class="toggle" id="tg-motion" type="button" role="switch" aria-checked="false"><span data-i18n="setReducedMotion">Reduced motion</span><i aria-hidden="true"></i></button>
@@ -108,12 +114,12 @@
     </div>
   </section>
 
-  <!-- the ending: the card over the collected golden gem (title, the badges and gems earned, Play again) -->
+  <!-- the ending: the card over the collected golden gem (title, the symbol coins and gems earned, Play again) -->
   <section class="finale" id="finale" hidden aria-labelledby="finale-title">
     <div class="finale__plate">
       <h2 class="finale__title" id="finale-title" data-i18n="finaleTitle">All eight gates unlocked!</h2>
       <div class="finale__recap">
-        <span class="finale__badges" id="finale-badges" role="img" aria-label="Badges: 8" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":8}'></span>
+        <span class="finale__badges" id="finale-badges" role="img" aria-label="Coins: 8" data-i18n-aria-label="badgesLabel" data-i18n-vars='{"n":8}'></span>
         <span class="finale__gems" id="finale-gems" role="img" aria-label="Gems: 0" data-i18n-aria-label="gemsLabel" data-i18n-vars='{"n":0}'>
           <img src="assets/images/ui/gem.webp" alt="" width="64" height="64" decoding="async">
           <b id="finale-gem-n">0</b>

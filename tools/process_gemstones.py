@@ -3,12 +3,12 @@
 
   python3 tools/process_gemstones.py <figma_dir>
 
-<figma_dir> holds crystal.png (teal crystal face), lintel.png (sandstone banner), gem.png and badge.png
-(icons on white). Writes:
+<figma_dir> holds crystal.png (teal crystal face), lintel.png (sandstone banner) and gem.png
+(icon on white). Writes:
   assets/images/gate/crystal.webp   crystal tablet face (texture)
   assets/images/gate/lintel.webp    question banner, 3-sliced so the carved ends keep their shape
   assets/images/ui/gem.webp         collectible gem (alpha), also the HUD gem icon
-  assets/images/ui/badge.webp       gold badge (alpha), HUD badge icon and the badge award medal
+  (the old gold badge is retired: the gates now give symbol coins, tools/process_coin.py)
 """
 import os, sys
 import numpy as np
@@ -91,8 +91,7 @@ def main():
     crystal(os.path.join(d, 'crystal.png'), out('gate', 'crystal.webp'))
     lintel(os.path.join(d, 'lintel.png'), out('gate', 'lintel.webp'))
     icon(os.path.join(d, 'gem.png'), out('ui', 'gem.webp'), edge_only=True)
-    icon(os.path.join(d, 'badge.png'), out('ui', 'badge.webp'))
-    for p in ('gate/crystal.webp', 'gate/lintel.webp', 'ui/gem.webp', 'ui/badge.webp'):
+    for p in ('gate/crystal.webp', 'gate/lintel.webp', 'ui/gem.webp'):
         f = out(*p.split('/')); print(p, os.path.getsize(f), Image.open(f).size)
 
 

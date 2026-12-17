@@ -1,0 +1,39 @@
+/* =====================================================================
+   Dev jump panel (?dev=1 only): added by js/ui/devjump.js, never loaded otherwise.
+   A round jade-and-brass toggle in the bottom-left corner; the panel opens above it.
+   Jade plate with brass trim, like the Try again banner. Animate only transform/opacity.
+   ===================================================================== */
+.devjump { position: fixed; left: calc(12px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); z-index: 40;
+  display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 8px; pointer-events: none; }
+.devjump > * { pointer-events: auto; }
+
+.devjump__toggle { flex: none; width: var(--tap); height: var(--tap); border-radius: 50%; padding: 0; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 35%, #15514b, var(--jade) 70%); border: 2px solid var(--brass);
+  box-shadow: inset 0 2px 0 rgba(255, 247, 225, .15), inset 0 -3px 6px rgba(0, 0, 0, .45), 0 4px 10px rgba(0, 0, 0, .35);
+  transition: transform .12s var(--ease-out); }
+.devjump__toggle svg { width: 24px; height: 24px; fill: none; stroke: var(--ivory); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.devjump__toggle[aria-expanded="true"] { background: radial-gradient(circle at 40% 32%, var(--brass-hi), var(--brass) 58%, var(--brass-lo)); border-color: var(--brass-hi); }
+.devjump__toggle[aria-expanded="true"] svg { stroke: var(--jade); }
+.devjump__toggle:active { transform: translateY(2px) scale(.96); }
+
+.devjump__panel { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 18px;
+  max-height: calc(100vh - var(--hud-h) - var(--safe-t) - var(--safe-b) - var(--tap) - 36px); overflow-y: auto; touch-action: pan-y;
+  border: 2px solid var(--brass); background: linear-gradient(180deg, rgba(29, 92, 85, .96) 0%, rgba(18, 64, 60, .96) 55%, rgba(10, 40, 38, .97) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 247, 225, .18), 0 4px 0 var(--brass-lo), 0 14px 30px rgba(0, 0, 0, .5); }
+.devjump__row { display: flex; align-items: center; gap: 8px; }
+.devjump__label { flex: none; width: 60px; font: 400 14px/1.1 var(--serif); letter-spacing: .06em; color: rgba(255, 247, 225, .8); }
+.devjump__btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.devjump__btn { min-width: 44px; min-height: 44px; padding: 0 11px; border-radius: 12px; border: 1.5px solid rgba(241, 194, 122, .7);
+  background: linear-gradient(180deg, #17504a, var(--jade)); color: var(--ivory); font: 800 15px/1 var(--sans); font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 247, 225, .14), 0 2px 0 rgba(0, 0, 0, .35); transition: transform .12s var(--ease-out); }
+.devjump__btn:active { transform: translateY(2px); }
+.devjump__btn.is-current { color: var(--jade); border-color: var(--brass-hi);
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass) 60%, #b97b34); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 2px 0 var(--brass-lo); }
+@media (hover: hover) { .devjump__btn:hover { border-color: var(--brass-hi); } }
+
+@media (max-height: 500px) {
+  .devjump { left: calc(8px + var(--safe-l)); bottom: calc(8px + var(--safe-b)); gap: 6px; }
+  .devjump__panel { gap: 4px; padding: 7px 10px; max-height: calc(100vh - var(--hud-h) - var(--safe-t) - var(--safe-b) - var(--tap) - 24px); }
+  .devjump__label { width: 52px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .devjump__toggle, .devjump__btn { transition: none; } }

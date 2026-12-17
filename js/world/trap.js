@@ -6,7 +6,7 @@
 // =====================================================================
 import * as THREE from '../vendor/three/three.module.min.js';
 import { rbox, xf, paint } from './geo.js';
-import { waterSurfaceMaterial } from './water.js';
+import { waterSurfaceMaterial, edgeAttr } from './water.js';
 import { clamp, smooth } from '../core/util.js';
 
 const HW = 1.2, HL = 2.4, FLOOR_TOP = 0.035;          // hatch half-width (two leaves) and length along the path
@@ -86,8 +86,9 @@ export class Trap {
     this.cave.add(new THREE.Mesh(new THREE.CircleGeometry(1.4, 32, 0, Math.PI).translate(0, 0.9, -L + 5.74), exitMat));
     this.cave.add(new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.9).translate(0, 0.45, -L + 5.74), exitMat));
     // the river
-    this.waterMat = waterSurfaceMaterial({ deep: 0x041c22, shallow: 0x0d4a50, flow: [0, -0.9], wall: 0xb07a45, roof: 0x0d0c0a }); this.waterMat.userData.owned = true; this.owned.push(this.waterMat);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.2, L, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, -L / 2 + 6), this.waterMat); this.cave.add(water);
+    this.waterMat = waterSurfaceMaterial({ deep: 0x041c22, shallow: 0x0d4a50, flow: [0, -0.9], wall: 0xb07a45, roof: 0x0d0c0a, edge: 0.5 }); this.waterMat.userData.owned = true; this.owned.push(this.waterMat);
+    const wg = new THREE.PlaneGeometry(W + 0.2, L, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, -L / 2 + 6); edgeAttr(wg, (i) => wg.attributes.uv.getX(i), W + 0.2);
+    const water = new THREE.Mesh(wg, this.waterMat); this.cave.add(water);
     // light falling from the hole above, and torch glows along the walls
     const beamMat = own(new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.cave.add(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.6, H + 4, 20, 1, true).translate(0, (H + 4) / 2 - 0.2, 0), beamMat));

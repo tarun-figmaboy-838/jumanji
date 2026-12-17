@@ -8,12 +8,14 @@ import { Builder, rbox, xf, contactAO, merge, tube, foliageBlob, swayByHeight, p
 import { Forest, scatter, species } from './flora.js';
 import * as K from './kit.js';
 import { groundRibbon, pathStrip, curbs, bankProfile } from './terrain.js';
-import { waterSurfaceMaterial, fallMaterial, waterfallGeo, Mist, slideMaterial, slideGeo, stepFlow, troughGeo } from './water.js';
+import { waterSurfaceMaterial, fallMaterial, waterfallGeo, Mist, slideMaterial, slideGeo, stepFlow, troughGeo, edgeAttr } from './water.js';
+import { buildValley, SKY_WATER } from './valley.js';
 import { Gate, TABLET } from './gate.js';
 import { createObstacle, createPracticePane } from './obstacles.js';
 import * as FX from './fx.js';
 import { GemTrail } from './collectibles.js';
 import { Vault } from './vault.js';
+import { guardians, attachGuardians, withGuardians, statuePair, bustPair } from './guardians.js';
 import { Temple, sunkFloor, stations, templeKeys, ST, CL, CV, DK } from './temple.js';
 import * as TX from './textures.js';
 import { LEVELS, RUN_RULES } from '../content/levels.js';
@@ -186,7 +188,8 @@ function waterPlane(route, s0, s1, x0, x1, yOff, matOpts) {
     if (i < rows) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const mat = waterSurfaceMaterial(matOpts); mat.userData.owned = true;
+  edgeAttr(g, (i) => i % 2, Math.abs(x1 - x0)); // foam lapping along both long banks (edge: metres, 0 = none)
+  const mat = waterSurfaceMaterial({ edge: 0.55, ...matOpts }); mat.userData.owned = true;
   const m = new THREE.Mesh(g, mat); m.receiveShadow = false; m.renderOrder = 1;
   return m;
 }
@@ -295,7 +298,7 @@ function buildEntry(ctx) {
     const xc = sx * 5.0;
     slideChannel(A, slide0, { sTop: 0.1, sBot: -17.2, xc, half: 0.45, level: gutterLevel, bedRange: [-STAIR_LEN, 0.1] });
     K.basinRim(b, at(-17.4, xc, 0, 0), { w: 1.9, d: 1.8, h: 0.45, groundY: 0 });
-    A.group.add(waterPlane(route, -18.2, -16.6, xc - 0.75, xc + 0.75, 0.3, { flow: [0.2, 0.3], deep: 0x1d5a52, shallow: 0x5aa592 }));
+    A.group.add(waterPlane(route, -18.2, -16.6, xc - 0.75, xc + 0.75, 0.3, { flow: [0.2, 0.3], deep: 0x1d5a52, shallow: 0x5aa592, ...SKY_WATER, edge: 0.25 }));
     b.add('stone', contactAO(xf(rbox(1.5, 1.2, 0.7, 0.06), [0, 0.55, 0]), 0, 1, 0.4).applyMatrix4(route.matrix(0.4, xc, LANDING_Y - route.y(0.4) + 0.2 - 0.12, 0, M4())));
     b.add('carve', xf(rbox(1.7, 0.24, 0.85, 0.04), [0, 1.25, 0]).applyMatrix4(route.matrix(0.4, xc, LANDING_Y - route.y(0.4) + 0.2 - 0.12, 0, M4())));
   }
@@ -306,13 +309,13 @@ function buildEntry(ctx) {
   // broken pillars flank the plinth just outside the title framing (the title shot stays clean)
   for (const sx of [-1, 1]) { K.umbrella(b, at(steleS - 0.6, steleX + sx * 5.2, 0, gy), { h: 3.6, r: 0.8, cloth: sx > 0 ? 'clothGold' : 'clothWhite' }); }
   // river on the ridge and the waterfall into the pool
-  A.group.add(waterPlane(route, -96, -51.6, -8.8, -3.2, 19.45, { flow: [0, -0.5] }));
+  A.group.add(waterPlane(route, -96, -51.6, -8.8, -3.2, 19.45, { flow: [0, -0.5], ...SKY_WATER }));
   const fallMat = fallMaterial({ speed: 1.5 }); A.owned.push(fallMat);
   const fall = new THREE.Mesh(waterfallGeo(5.6, 20.4, 1.6), fallMat);
   fall.position.copy(route.at(-51.6, -6, 19.5)); fall.rotation.y = Math.PI; fall.renderOrder = 2; A.group.add(fall);
   const fall2 = new THREE.Mesh(waterfallGeo(3.2, 20.6, 2.2), fallMat);
   fall2.position.copy(route.at(-51.4, -6.4, 19.4)); fall2.rotation.y = Math.PI + 0.1; fall2.renderOrder = 2; A.group.add(fall2);
-  A.group.add(waterPlane(route, -51, -38.5, -14.5, 0, -0.35, { flow: [0.3, 0.2] }));
+  A.group.add(waterPlane(route, -51, -38.5, -14.5, 0, -0.35, { flow: [0.3, 0.2], ...SKY_WATER }));
   const mist = new Mist(46, [8, 3, 5], 0xffffff, 4.5); mist.points.position.copy(route.at(-49.5, -6, 0)); A.group.add(mist.points);
   A.fx.push({ object: new THREE.Group(), update: (t) => mist.update(t), dispose: () => mist.points.geometry.dispose() });
   // cliff dressing: big boulders along the ridge face and pool
@@ -334,6 +337,8 @@ function buildEntry(ctx) {
   A.scatterPlant('grass', { s0: -95, s1: -53, xMin: 0, xMax: 14, count: 50, seed: 35, avoid: [{ s: -60, ds: 3, x: 2.4, dx: 3.6 }, { s: -70, ds: 25, x: -6, dx: 3.4 }] });
   A.fx.push(FX.birds({ center: route.at(-30, -10, 24), radius: 34, count: 7, seed: 5 }));
   A.fx.push(FX.shafts([{ p: route.at(-26, -6, 22), w: 4, h: 24, rx: 0.35, ry: 0.5 }, { p: route.at(-12, 7, 20), w: 3, h: 20, rx: 0.4, ry: -0.4 }], ctx.mats));
+  // the lost temple valley: layered jungle, far forested hills, ruined temples, more falls (js/world/valley.js)
+  buildValley(A, ctx, height);
   return finish(A, { stele });
 }
 
@@ -410,16 +415,18 @@ function buildChamber1(ctx) {
     K.guardian(b, at(1.2, sx * 5.4, sx > 0 ? -0.35 : 0.35, 0), { h: 2.4, pose: sx > 0 ? 0 : 1 });
     K.umbrella(b, at(4.5, sx * 5.9, 0, 0), { h: 4.0 });
     K.lantern(b, at(9.5, sx * 5.8, 0, 0));
-    K.urn(b, at(14.2, sx * 5.6, 0, 0));
+    K.urn(b, at(13.2, sx * 5.6, 0, 0));
   }
   K.pavilion(b, at(8, -12.5, Math.PI / 2), { w: 4.4, d: 3.2 });
   K.tieredRoof(b, at(10, 14.5, 0), { base: 3.4, tiers: 3, baseH: 2.0 });
   const gate = new Gate({ route, s: S, level: LEVELS[0], index: 0, mats: ctx.mats, builder: b });
   // practice pane between the practice stop and the gate
   const practice = createPracticePane(route, S - TABLET.front - ctx.dStop - 0.2, ctx.mats);
-  dress(A, { s0: -2, s1: S + 6, trees: 16, tall: 6, palms: 4, banana: 8, ferns: 20, bush: 12, grass: 18, rocks: 8, flower: 5, seed: 20, xMin: 9 });
+  dress(A, { s0: -2, s1: S + 6, trees: 16, tall: 6, palms: 4, banana: 8, ferns: 20, bush: 12, grass: 18, rocks: 8, flower: 5, seed: 20, xMin: 9, avoid: [-1, 1].map((sx) => ({ s: S - 2.55, ds: 2.4, x: sx * 5.25, dx: 1.6 })) }); // the guardians stand clear
   A.fx.push(FX.motes({ center: route.at(S - 6, 0, 0.5), area: [12, 5, 14], count: 90 }));
-  return finish(A, { gate, practice });
+  // two guardian beasts flank the first door, in front of the towers, turned toward the arriving player
+  const gd = guardians(ctx, { area: 1, gate, plinth: 0.85, statues: [-1, 1].map((sx) => ({ s: S - 2.55, x: sx * 5.25, y: 0, yaw: -sx * 0.44 })) });
+  return attachGuardians(finish(A, { gate, practice, objects: [gd.group], updates: [gd.update] }), gd);
 }
 
 // =========================================================================== 2: Root Court (temple hall, roots through the roof)
@@ -456,8 +463,11 @@ function buildChamber2(ctx) {
   const obstacles = runObstacles(ctx, LEVELS[1], S0);
   const gate = new Gate({ route, s: S, level: LEVELS[1], index: 1, mats: ctx.mats, builder: b });
   A.fx.push(FX.motes({ center: route.at(S0 + 18, 0, 0.5), area: [10, 6, 30], count: 110, color: 0xfff0c8 }));
+  // guardian griffins on piers in the channels (in front of the pillars), busts high on the walls
+  const gst = { y: -0.1, scale: 0.8 };
+  const gd = guardians(ctx, { area: 2, gate, q: 0.7, statues: [...statuePair(P[2], 5.625, gst), ...statuePair(P[5], 5.625, gst)], busts: bustPair(bays[2], W, { y: 6.2 }) });
   T.finish();
-  return finish(A, { gate, obstacles });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles }, gd)), gd);
 }
 
 /** roots pouring through cracks in the roof, down the wall face and into the floor (indoor Root Court) */
@@ -510,8 +520,11 @@ function buildChamber3(ctx) {
   const gate = new Gate({ route, s: S, level: LEVELS[2], index: 2, mats: ctx.mats, builder: b });
   T.plants({ s0: S0 + 1.6, s1: S - 0.5, sx: -1, W: WL, H, avoid: bays });
   for (let s = S0 + 2.6; s < S - 2; s += 2.9) A.forest.add(r() < 0.7 ? 'fern' : 'grass', route.matrix(s + r.range(-0.6, 0.6), r.range(4.3, 4.9), 0.03, r.range(0, TAU), M4()).scale(new THREE.Vector3(0.55, 0.55, 0.55)));
+  // guardian sphinxes on piers in the left channel; busts on the left wall answer busts on the far wall across the abyss
+  const gd = guardians(ctx, { area: 3, gate, q: 0.7, statues: [P[2], P[6]].map((s) => ({ s, x: -5.625, y: -0.1, yaw: Math.PI / 2, scale: 0.8 })),
+    busts: [bays[2], bays[5]].flatMap((s) => [{ s, sx: -1, W: WL, y: 6.4 }, { s, sx: 1, W: WR, y: 5.6, scale: 1.35 }]) });
   T.finish();
-  return finish(A, { gate, obstacles });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles }, gd)), gd);
 }
 
 // =========================================================================== 4: Wind Gallery (starts with the fallen-door bridge over the gorge)
@@ -554,8 +567,11 @@ function buildChamber4(ctx) {
   const gate = new Gate({ route, s: S, level: LEVELS[3], index: 3, mats: ctx.mats, builder: b });
   for (const sx of [-1, 1]) T.plants({ s0: S0 + 7, s1: S - 0.5, sx, W, H, avoid: bays });
   A.fx.push(FX.motes({ center: route.at((S0 + S) / 2, 0, 0.6), area: [8, 5, 34], count: 80 }));
+  // guardian chimeras on piers in the channels behind the colonnade, busts high on the walls
+  const gst = { y: -0.1, scale: 0.8 };
+  const gd = guardians(ctx, { area: 4, gate, q: 0.7, statues: [...statuePair(bays[2], 6.0, gst), ...statuePair(bays[4], 6.0, gst)], busts: bustPair(bays[3], W, { y: 6.6 }) });
   T.finish();
-  return finish(A, { gate, obstacles });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles }, gd)), gd);
 }
 
 // =========================================================================== 5: Sun Wheel hall (a hypostyle hall with the bronze sun on its wall)
@@ -607,8 +623,11 @@ function buildChamber5(ctx) {
   const obstacles = runObstacles(ctx, LEVELS[4], S0);
   const gate = new Gate({ route, s: S, level: LEVELS[4], index: 4, mats: ctx.mats, builder: b });
   for (const sx of [-1, 1]) T.plants({ s0: S0 + 2, s1: S - 0.5, sx, W, H, avoid: [...bays, pyS - 1, pyS + 1] });
+  // guardian lion-griffins on piers in the channels, big busts high on the far walls
+  const gst = { y: -0.1, scale: 0.9 }, gbu = { y: 7.3, scale: 1.3 };
+  const gd = guardians(ctx, { area: 5, gate, q: 0.55, qb: 0.4, statues: [...statuePair(P[1], 12.15, gst), ...statuePair(P[6], 12.15, gst)], busts: [...bustPair(bays[2], W, gbu), ...bustPair(bays[5], W, gbu)] });
   T.finish();
-  return finish(A, { gate, obstacles, updates: [(t) => { disc.rotation.z = t * 0.12; }] });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles, updates: [(t) => { disc.rotation.z = t * 0.12; }] }, gd)), gd);
 }
 
 // =========================================================================== 6: Lotus Vault (now roofed: a coffered vault over the lotus ponds)
@@ -673,8 +692,11 @@ function buildChamber6(ctx) {
     T.plants({ s0: a1, s1: S - 0.5, sx, W, H, vines: 99 });
     T.plants({ s0: a0, s1: a1, sx, W: 9.0, H, x0: 8.9, y: 0.06, every: 2.6, vines: 6 });
   }
+  // guardian griffins on pedestals in the ponds (in front of the vault pillars), busts on the vault walls
+  const gst = { y: -0.35, scale: 0.8 };
+  const gd = guardians(ctx, { area: 6, gate, q: 0.7, statues: [...statuePair(PW[2], 6.0, gst), ...statuePair(PW[5], 6.0, gst)], busts: bustPair(PW[2] + 2.75, 9.0, { y: 4.4 }) });
   T.finish();
-  return finish(A, { gate, obstacles, updates: [(t) => { lotus.rotation.y = t * 0.25; }] });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles, updates: [(t) => { lotus.rotation.y = t * 0.25; }] }, gd)), gd);
 }
 
 // =========================================================================== 7: River Steps (the river and the slide inside a descending hall)
@@ -755,8 +777,11 @@ function buildChamber7(ctx) {
   const gate = new Gate({ route, s: S, level: LEVELS[6], index: 6, mats: ctx.mats, builder: b });
   T.plants({ s0: S0 + 1.6, s1: S - 0.5, sx: -1, W: WL, H, avoid: [...bays, wS - 1.5, wS, wS + 1.5] });
   T.plants({ s0: S0 + 1.6, s1: S - 0.5, sx: 1, W: WR, H, x0: 12.9, y: -0.95, avoid: bays });
+  // guardian sphinxes beyond the river (left floor) and in the upper pool (right), clear of the slide; busts on the walls
+  const gd = guardians(ctx, { area: 7, gate, q: 0.7, statues: [P[5], P[8]].flatMap((s) => [{ s, x: -8.8, y: 0.02, yaw: Math.PI / 2, scale: 0.75 }, { s, x: 6.6, y: -0.32, yaw: -Math.PI / 2, scale: 0.8 }]),
+    busts: [{ s: bays[2], sx: -1, W: WL, y: 6.4 }, { s: bays[2], sx: 1, W: WR, y: 6.4, scale: 1.15 }] });
   T.finish();
-  return finish(A, { gate, obstacles, updates: [(t) => { rot.rotation.z = -t * 0.6; }] });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles, updates: [(t) => { rot.rotation.z = -t * 0.6; }] }, gd)), gd);
 }
 
 // =========================================================================== 8: Dawn Sanctuary (a tall sanctuary nave lined with guardians and fire bowls)
@@ -792,17 +817,20 @@ function buildChamber8(ctx) {
   const obstacles = runObstacles(ctx, LEVELS[7], S0);
   const gate = new Gate({ route, s: S, level: LEVELS[7], index: 7, mats: ctx.mats, builder: b });
   for (const sx of [-1, 1]) T.plants({ s0: S0 + 1.6, s1: S - 0.5, sx, W, H, avoid: bays });
+  // guardian chimeras on piers in the channels (between the fire bowls and the next robed guardian), busts on the walls
+  const gst = { y: -0.1, scale: 0.8 }, gbu = { y: 7.0 };
+  const gd = guardians(ctx, { area: 8, gate, q: 0.7, statues: [...statuePair(S0 + 17.35, 6.6, gst), ...statuePair(S0 + 43.35, 6.6, gst)], busts: [...bustPair(bays[5], W, gbu), ...bustPair(bays[8], W, gbu)] });
   T.finish();
-  return finish(A, { gate, obstacles });
+  return attachGuardians(finish(A, withGuardians({ gate, obstacles }, gd)), gd);
 }
 
 // =========================================================================== 9: the treasure vault behind gate 8 (the ending, js/world/vault.js)
 function buildExit(ctx) {
   const { route } = ctx, S0 = route.gates[7];
   const prof = bankProfile({ left: 2, right: 2, width: 30, amp: 1.2, seed: 11 });
-  const under = (s, x) => s > S0 + 1.6 && s < S0 + 19.2 && Math.abs(x) < 7; // ground sinks below the vault floor
+  const under = (s, x) => s > S0 + 1.6 && s < S0 + 20.2 && Math.abs(x) < 8.2; // ground sinks below the vault floor
   const A = area(ctx, 9, { s0: S0 - 0.5, s1: S0 + 30, height: (s, x) => (under(s, x) ? -0.6 : prof(s, x)), path: false, groundS0: S0 + 1.15, groundS1: S0 + 60 });
-  dress(A, { s0: S0 + 4, s1: S0 + 44, trees: 12, tall: 6, palms: 4, banana: 0, ferns: 0, bush: 0, grass: 0, rocks: 0, seed: 190, xMin: 9, avoid: [{ s: S0 + 10.4, ds: 10, x: 0, dx: 8.5 }] });
+  // no forest: the vault is sealed (no sky, no windows), so nothing outside it is ever seen
   const vault = new Vault(ctx, S0);
   const a = finish(A, { life: false, objects: [vault.group], updates: [(t, dt) => vault.update(t, dt)] });
   const drop = a.dispose; a.vault = vault; a.dispose = () => { vault.dispose(); drop(); };

@@ -20,3 +20,6 @@ export const EMBLEMS = [
   // 8 Dawn Sanctuary: rising sun inside three rings
   'M3 17 H21 M6 17 A6 6 0 0 1 18 17 M9 17 A3 3 0 0 1 15 17 M12 4.6 V7.2 M5.4 8.4 L7.2 10.2 M18.6 8.4 L16.8 10.2 M8 20.4 H16',
 ];
+
+/** each gate god's gem colour (the gem of THEME in js/world/gate.js): the enamel inlaid in the symbol coins */
+export const EMBLEM_GEMS = ['#2f9be8', '#e9a21b', '#336ee6', '#de7a28', '#4b3fd9', '#f2b81c', '#2bb6df', '#9449e0'];

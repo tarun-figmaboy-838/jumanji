@@ -167,9 +167,26 @@ function crystalTexture(i, glow = false) {
 function whenLoaded(tex, f) { if (tex.image && tex.image.width) f(); else (tex.userData.wait || (tex.userData.wait = [])).push(f); }
 /** the gate's question banner and diagram frame (Figma AI art, tools/process_panels.py), drawn 9-slice */
 const PANEL_TEX = {};
-function panelTexture(name) {
-  if (!PANEL_TEX[name]) { const t = new THREE.TextureLoader().load(`assets/images/ui/panel_${name}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; PANEL_TEX[name] = t; }
-  return PANEL_TEX[name];
+function panelTexture(name, index) {
+  const key = name + index;   // each god's colours (tools/process_panels.py): enamel and gems in his gem, gold kept
+  if (!PANEL_TEX[key]) { const t = new THREE.TextureLoader().load(`assets/images/ui/panel_${name}_${index + 1}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; PANEL_TEX[key] = t; }
+  return PANEL_TEX[key];
+}
+/** a slow sweep of light across a panel's gold and enamel (additive, the panel's own pixels as the mask); every ~4.5 s */
+function shineMat(tex, w) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, uT: { value: 0 }, uW: { value: w }, uK: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; varying vec2 vP; void main(){ vUv = uv; vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float uT; uniform float uW; uniform float uK; varying vec2 vUv; varying vec2 vP;
+      void main(){
+        vec4 s = texture2D(map, vUv);
+        float x = (vP.x + vP.y * 0.55) / uW, ph = fract(uT * 0.22) * 2.0 - 1.0;
+        float b = exp(-pow((x - ph) * 7.0, 2.0)) * smoothstep(0.02, 0.5, s.a);
+        float lum = max(s.r, max(s.g, s.b));
+        gl_FragColor = vec4(vec3(1.0, 0.92, 0.72) * b * (0.2 + 0.8 * lum) * 0.55 * uK, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
 }
 /** a 9-slice plane: w x h metres; corners l/r/t/b metres keep the art's uv insets ul/ur/vt/vb (fractions) */
 function nineSlice(w, h, [l, r, t, b], [ul, ur, vt, vb]) {
@@ -180,7 +197,50 @@ function nineSlice(w, h, [l, r, t, b], [ul, ur, vt, vb]) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   return g;
 }
-const CRYSTAL_ASPECT = 0.47; // the plaques are about this tall for their width; the mesh takes the true ratio on load
+const CRYSTAL_ASPECT = 0.47;
+/** the god's arrival: a shaft of light (soft-edged, brightest at its foot), a ray burst and a gold mote */
+let BEAM_TEX = null, RAYS_TEX = null, MOTE_TEX = null;
+function beamTex() {
+  return BEAM_TEX || (BEAM_TEX = canvasTex(64, 256, (g, w, h) => {
+    const gx = g.createLinearGradient(0, 0, w, 0); gx.addColorStop(0, 'rgba(255,236,190,0)'); gx.addColorStop(0.35, 'rgba(255,236,190,0.55)'); gx.addColorStop(0.5, 'rgba(255,250,230,1)'); gx.addColorStop(0.65, 'rgba(255,236,190,0.55)'); gx.addColorStop(1, 'rgba(255,236,190,0)');
+    g.fillStyle = gx; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-in';
+    const gy = g.createLinearGradient(0, 0, 0, h); gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.25, 'rgba(0,0,0,0.6)'); gy.addColorStop(0.92, 'rgba(0,0,0,1)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gy; g.fillRect(0, 0, w, h);
+  }));
+}
+function raysTex() {
+  return RAYS_TEX || (RAYS_TEX = canvasTex(256, 256, (g, w, h) => {
+    g.translate(w / 2, h / 2);
+    for (let i = 0; i < 16; i++) {
+      g.rotate(Math.PI * 2 / 16); const L = (i % 2 ? 0.34 : 0.48) * w, gr = g.createLinearGradient(0, 0, L, 0);
+      gr.addColorStop(0, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,200,110,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(0, -3); g.lineTo(L, 0); g.lineTo(0, 3); g.closePath(); g.fill();
+    }
+    const c = g.createRadialGradient(0, 0, 0, 0, 0, w * 0.2); c.addColorStop(0, 'rgba(255,250,235,1)'); c.addColorStop(1, 'rgba(255,220,150,0)');
+    g.fillStyle = c; g.fillRect(-w / 2, -h / 2, w, h);
+  }));
+}
+function moteTex() {
+  return MOTE_TEX || (MOTE_TEX = canvasTex(32, 32, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.3, 'rgba(255,220,140,0.8)'); gr.addColorStop(1, 'rgba(255,180,60,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }));
+}
+/** the god's rune circle: rings, rune ticks and diamonds (gold, drawn once) */
+let SIGIL_TEX = null;
+function sigilTex() {
+  return SIGIL_TEX || (SIGIL_TEX = canvasTex(256, 256, (g, w) => {
+    const c = w / 2; g.translate(c, c); g.strokeStyle = 'rgba(255,230,170,0.95)'; g.fillStyle = 'rgba(255,230,170,0.95)';
+    const ring = (r, lw) => { g.lineWidth = lw; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); };
+    ring(122, 3); ring(112, 1.5); ring(80, 2); ring(74, 1);
+    for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18; g.lineWidth = i % 3 ? 1.5 : 3; g.beginPath(); g.moveTo(Math.cos(a) * 112, Math.sin(a) * 112); g.lineTo(Math.cos(a) * (i % 3 ? 104 : 96), Math.sin(a) * (i % 3 ? 104 : 96)); g.stroke(); }
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; g.save(); g.rotate(a); g.translate(0, -93); g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 0); g.lineTo(0, 7); g.lineTo(-5, 0); g.closePath(); g.fill(); g.restore(); }
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.lineWidth = 1.2; g.beginPath(); g.moveTo(Math.cos(a) * 74, Math.sin(a) * 74); g.lineTo(Math.cos(a + 2 * Math.PI / 3) * 74, Math.sin(a + 2 * Math.PI / 3) * 74); g.stroke(); }
+  }));
+}
+/** ease out with a small overshoot (a pop) */
+const backOut = (x, k = 1.7) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + (k + 1) * Math.pow(x - 1, 3) + k * Math.pow(x - 1, 2));
+/** the arrival timeline (seconds from present()): the god, then the question, the board and the answers one by one */
+const ASK = { god: 1.5, ask: 3.3, banner: 5.15, board: 5.55, opt: 5.95, step: 0.24, dur: 0.6 };   // with the 6.8 s drone shot: wide as he comes, close as he asks, wide again for the answers
+const ASK_QUICK = { god: 0, ask: 0.05, banner: 0.05, board: 0.12, opt: 0.2, step: 0.1, dur: 0.32 }; // the plaques are about this tall for their width; the mesh takes the true ratio on load
 const GOD_TEX = [];
 function godTexture(i) {
   if (!GOD_TEX[i]) { const t = new THREE.TextureLoader().load(`assets/images/gods/god${i + 1}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; GOD_TEX[i] = t; }
@@ -190,11 +250,11 @@ function godTexture(i) {
  *  stretches, no tear at the corners) and the gap shows a dark mouth with a hint of tongue */
 function godMat(tex, mouth) {
   const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.03, depthWrite: false, roughness: 0.6, metalness: 0.05, emissive: 0xffffff, emissiveIntensity: 0.34 });
-  const u = { uOpen: { value: 0 }, uMouth: { value: new THREE.Vector4(...mouth) } };
+  const u = { uOpen: { value: 0 }, uMouth: { value: new THREE.Vector4(...mouth) }, uReveal: { value: 1 }, uEdge: { value: new THREE.Color(0xffd88a) } };
   m.userData.god = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uOpen; uniform vec4 uMouth; vec3 godCol;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uOpen; uniform vec4 uMouth; uniform float uReveal; uniform vec3 uEdge; vec3 godCol; float gEdge;')
       .replace('#include <map_fragment>', `
         vec2 guv = vMapUv; float gap = 0.0, depthK = 0.0;
         {
@@ -206,12 +266,16 @@ function godMat(tex, mouth) {
             if (below > o - 0.0035) guv.y += o * (1.0 - smoothstep(0.0, jaw, below - o));
           }
         }
+        // taking form: revealed from the crown down, a bright line of light at the edge
+        float rv = vMapUv.y - (1.0 - uReveal * 1.2);
+        if (rv < 0.0) discard;
+        gEdge = exp(-rv * rv * 900.0) * step(uReveal, 0.999);
         vec4 sampledDiffuseColor = texture2D(map, guv);
         vec3 inner = mix(vec3(0.13, 0.025, 0.02), vec3(0.45, 0.12, 0.1), smoothstep(0.5, 1.0, depthK));
         sampledDiffuseColor = mix(sampledDiffuseColor, vec4(inner, 1.0), gap);
         godCol = sampledDiffuseColor.rgb;
         diffuseColor *= sampledDiffuseColor;`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= godCol;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= godCol; totalEmissiveRadiance += uEdge * gEdge * 2.2 * sampledDiffuseColor.a;');
   };
   m.customProgramCacheKey = () => 'godTalk';
   return m;
@@ -254,11 +318,17 @@ export function tabletLayout(layout) {
   const asTargets = (choices) => choices.map((c) => ({ x: c.cx, y: c.cy, r: Math.min(c.w, c.h) / 2, bw: c.w, bh: c.h }));
   const X = [-2.4, 0, 2.4], question = { cx: 0, cy: 3.98, w: 5.0, h: 0.62 }, seal = { x: 0, y: 4.96, z: 0.27 };
   if (layout === 'triple') {
-    const choices = X.map((x) => ({ cx: x, cy: 1.98, w: 2.2, h: 2.0 })); // hanging crystals: their labels sit around them // square cards: room for a big figure
+    // hanging crystals and their labels: each card runs from just under the beam (3.42) down to 0.56, and the
+    // three cards meet edge to edge (diagrams.js keeps 0.06 inside each, so shapes and labels stay 0.12 apart); the
+    // outer edge (3.21) stays inside the door's inner edge (3.6) on screen even with the crystals' 0.34 m lift toward
+    // the camera (up to x1.085 bigger) and their idle sway (+-0.08 at the tip)
+    const choices = [-2.14, 0, 2.14].map((x) => ({ cx: x, cy: 1.91, w: 2.14, h: 2.7 }));
     return { question, diagram: null, choices, discs: asTargets(choices), seal };
   }
-  const choices = X.map((x) => ({ cx: x, cy: 0.98, w: 1.7, h: 1.3 }));
-  return { question, diagram: { cx: 0, cy: 2.56, w: 5.2, h: 1.72 }, choices, discs: asTargets(choices), seal };
+  // the board runs from under the banner (frame top 3.55) down to 1.33; the value crystals float below it (their
+  // visible tops stay under 1.32 at the top of their bob, their bottoms above 0.3: on screen at every aspect)
+  const choices = X.map((x) => ({ cx: x, cy: 0.82, w: 1.7, h: 1.3 }));
+  return { question, diagram: { cx: 0, cy: 2.44, w: 5.2, h: 2.0 }, choices, discs: asTargets(choices), seal };
 }
 
 export class Gate {
@@ -280,6 +350,7 @@ export class Gate {
     this.mech.update(0);
     this._owned = [];
     this._buildTablet(clean, cb, m);
+    this.presentT = null; this.presented = false; this._applyReveal(-99);   // the door stands plain until the player arrives
     this.phase = 'closed'; this.u = 0; this.cueIdx = 0; this.onCue = null;
     this.door.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   }
@@ -340,23 +411,33 @@ export class Gate {
     }
     { const deco = godDecor(this.index, { fz, TABLET, ARCH, mats, brass, own }); if (deco) T.add(deco); } // each door themed to its god
     // the question banner: a jade plaque in a gold rim with gem end caps (art, 9-slice: the caps never stretch)
-    const q = L.question, panelMat = (name) => own(new THREE.MeshBasicMaterial({ map: panelTexture(name), transparent: true, alphaTest: 0.02, toneMapped: false }));
+    const q = L.question, panelMat = (name) => own(new THREE.MeshBasicMaterial({ map: panelTexture(name, this.index), transparent: true, alphaTest: 0.02, toneMapped: false }));
+    // the panels' magic: a light sweep over each, and its gems twinkling (each god's own colour)
+    this.shines = []; this.twinkles = [];
+    const shine = (m, w) => { const sm = own(shineMat(m.material.map, w)); const o = new THREE.Mesh(m.geometry, sm); o.position.z = 0.003; o.renderOrder = m.renderOrder + 1; m.add(o); this.shines.push(sm); };
+    const twinkleMat = own(new THREE.SpriteMaterial({ map: moteTex(), color: new THREE.Color(this.theme.gem).lerp(new THREE.Color(0xffffff), 0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    const twinkle = (parent, x, y, sz) => { const sp = new THREE.Sprite(twinkleMat.clone()); own(sp.material); sp.position.set(x, y, 0.01); sp.renderOrder = 7; sp.userData = { sz, ph: this.twinkles.length * 2.17 + this.index }; parent.add(sp); this.twinkles.push(sp); };
     { const bh = q.h + 0.34, bw = q.w + 0.8, cap = bh * 0.85;
-      const m = new THREE.Mesh(nineSlice(bw, bh, [cap, cap, 0, 0], [0.172, 0.172, 0, 0]), panelMat('banner')); m.position.set(q.cx, q.cy, fz + 0.075); m.renderOrder = 2; T.add(m); }
+      const m = new THREE.Mesh(nineSlice(bw, bh, [cap, cap, 0, 0], [0.172, 0.172, 0, 0]), panelMat('banner')); m.position.set(q.cx, q.cy, fz + 0.075); m.renderOrder = 2; T.add(m); this.banner = m;
+      shine(m, bw); for (const sx of [-1, 1]) twinkle(m, sx * (bw / 2 - cap * 0.23), 0, 0.42); }
     void jade;
     this.plaques.question = { ...q, z: fz + 0.095 };
     // the diagram: one clean crystal (exact vector ink), gold frame - not a target
     if (L.diagram) { // the figure: a recessed display, deep jade, not a button (only the three cards are tapped)
-      const r = L.diagram;
+      const r = L.diagram, n0 = T.children.length;
       add(ext(rr(r.w + 0.26, r.h + 0.26, 0.24, r.cx, r.cy), 0.03, 0, fz - 0.06), this._outlineMat || (this._outlineMat = own(new THREE.MeshStandardMaterial({ color: 0x170d04, roughness: 0.7 }))), false);
-      const screen = own(new THREE.MeshStandardMaterial({ color: this.theme.screen, roughness: 0.55, metalness: 0.05, emissive: 0x05221f, emissiveIntensity: 1 }));
+      const screen = own(new THREE.MeshStandardMaterial({ color: this.theme.screen, roughness: 0.55, metalness: 0.05, emissive: new THREE.Color(this.theme.dark).multiplyScalar(0.55), emissiveIntensity: 1 }));
       add(ext(rr(r.w, r.h, 0.12, r.cx, r.cy), 0.04, 0, fz - 0.02), screen, false);
       const sh = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.06, 0.22).translate(r.cx, r.cy + r.h / 2 - 0.13, fz + 0.022), this._innerShadow || (this._innerShadow = own(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(4, 64, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,10,8,0.6)'); gr.addColorStop(1, 'rgba(0,10,8,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }) }))));
       sh.renderOrder = 2; T.add(sh);
       // the gold frame with gem corners (art, 9-slice, hollow centre: the god's screen colour shows through)
       { const c = 0.36, bw = r.w + 0.22, bh = r.h + 0.22;
-        const m = new THREE.Mesh(nineSlice(bw, bh, [c, c, c * 0.965, c * 0.965], [0.113, 0.113, 0.175, 0.176]), panelMat('board')); m.position.set(r.cx, r.cy, fz + 0.08); m.renderOrder = 3; T.add(m); }
+        const m = new THREE.Mesh(nineSlice(bw, bh, [c, c, c * 0.965, c * 0.965], [0.113, 0.113, 0.175, 0.176]), panelMat('board')); m.position.set(r.cx, r.cy, fz + 0.08); m.renderOrder = 3; T.add(m);
+        shine(m, bw); for (const sx of [-1, 1]) for (const sy of [-1, 1]) twinkle(m, sx * (bw / 2 - c * 0.07), sy * (bh / 2 - c * 0.07), 0.34); }
       this.plaques.diagram = { ...r, z: fz + 0.06 };
+      // everything of the board in one group about its centre, so it can pop in on arrival
+      const bg = this.boardGrp = new THREE.Group(), inner = new THREE.Group(); bg.position.set(r.cx, r.cy, fz); inner.position.set(-r.cx, -r.cy, -fz); bg.add(inner);
+      T.children.slice(n0).forEach((o) => inner.add(o)); T.add(bg);
     }
     // The answers. Shape answers (triangles) are cut crystals in their true shape, hanging on gold chains from a
     // bronze beam: a hit swings them back. Value answers are glowing crystal tokens floating in front of the
@@ -367,7 +448,7 @@ export class Gate {
       const rod = [new THREE.CylinderGeometry(0.05, 0.05, TABLET.w - 0.3, 16).rotateZ(Math.PI / 2).translate(0, BEAM_Y, PZ)];
       for (const sx of [-1, 1]) { rod.push(new THREE.SphereGeometry(0.1, 16, 12).translate(sx * (TABLET.w / 2 - 0.12), BEAM_Y, PZ)); rod.push(xf(rbox(0.12, 0.14, PZ - fz + 0.05, 0.03), [sx * (TABLET.w / 2 - 0.12), BEAM_Y, (PZ + fz) / 2])); }
       const rg = merge(rod.map((g) => { paint(g, 0xffffff); return g; })); rod.forEach((g) => g.dispose());
-      add(rg, brass);
+      this.rod = add(rg, brass);
     }
     this.discs = L.discs.map((d, i) => {
       const c = this.level.choices[i], th = this.theme;
@@ -382,7 +463,7 @@ export class Gate {
         kind = 'hang';
         pivot.position.set(d.x, BEAM_Y, PZ);
         // the crystal in the exact shape the labels are laid out for (same layout as the overlay svg)
-        const svg = drawChoice(c, d.bw, d.bh, i, { bare: true }), p = svg.tri || [];
+        const svg = drawChoice(c, d.bw, d.bh, i, { bare: true, set: this.level.choices }), p = svg.tri || [];
         const ly = d.y - BEAM_Y, raw = p.map((q) => [q[0] / 100 - d.bw / 2, ly + d.bh / 2 - q[1] / 100]);
         const ax = raw[raw.map((q) => q[1]).indexOf(Math.max(...raw.map((q) => q[1])))][0]; // hang it straight down from its apex
         pivot.position.x = d.x + ax;
@@ -479,7 +560,22 @@ export class Gate {
     // a soft golden aura behind him that swells while he speaks
     this.auraMat = own(new THREE.SpriteMaterial({ map: haloMat().map, color: 0xffd890, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35 }));
     this.aura = new THREE.Sprite(this.auraMat); this.aura.scale.setScalar(S * 1.35); this.aura.position.set(0, cy + 0.08, fz + 0.046); this.aura.renderOrder = 1; T.add(this.aura);
-    this.godOpen = 0; this.talking = false;
+    this.godOpen = 0; this.talking = false; this.godVis = 1; this.godRise = 0;
+    // his arrival: a shaft of light from above, a ray burst as he takes form, gold motes spiralling round him
+    const fx = this.askFx = new THREE.Group(); fx.position.set(0, cy, fz + 0.12); T.add(fx);
+    const beamM = own(new THREE.MeshBasicMaterial({ map: beamTex(), color: 0xffe2a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.beam = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 5.2).translate(0, -2.6, 0), beamM); this.beam.position.y = 4.65; this.beam.renderOrder = 5; fx.add(this.beam); // grows down from above
+    const burstM = own(new THREE.SpriteMaterial({ map: raysTex(), color: 0xffe0a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.burst = new THREE.Sprite(burstM); this.burst.renderOrder = 6; fx.add(this.burst);
+    const N = 28, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), gem = new THREE.Color(this.theme.gem), gold = new THREE.Color(0xffd27a);
+    for (let i = 0; i < N; i++) { const c = i % 3 ? gold : gem.clone().lerp(new THREE.Color(0xffffff), 0.25); col.set([c.r, c.g, c.b], i * 3); }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.motes = new THREE.Points(pg, own(new THREE.PointsMaterial({ map: moteTex(), size: 0.16, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
+    this.motes.renderOrder = 6; this.motes.frustumCulled = false; fx.add(this.motes);
+    this.moteSeed = Array.from({ length: N }, (_, i) => ({ a: i * 2.399, r: 0.55 + (i * 0.137 % 1) * 0.55, y: -0.9 + (i * 0.311 % 1) * 1.2, sp: 1.2 + (i * 0.53 % 1) * 1.1 }));
+    // his rune circle opens behind him and keeps turning, faint, while he waits for the answer
+    const sigM = own(new THREE.MeshBasicMaterial({ map: sigilTex(), color: new THREE.Color(this.theme.gem).lerp(new THREE.Color(0xffe2a0), 0.55), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.sigil = new THREE.Mesh(new THREE.PlaneGeometry(S * 1.75, S * 1.75), sigM); this.sigil.position.set(0, cy + 0.05, fz + 0.03); this.sigil.renderOrder = 1; T.add(this.sigil);
   }
 
   /** raycast targets for the gate: disc proxies first, then the tablet surface */
@@ -523,7 +619,83 @@ export class Gate {
   /** jump to fully open (skip / tests) */
   finishOpen() { this.phase = 'unlocking'; this.u = 1.8 + this.mech.duration + 0.01; this.cueIdx = 99; this.update(0, 0); }
 
+  /** the arrival: the door stands plain, then the god comes in a shaft of light and asks, then the board and the
+   *  answers appear one by one. quick: the short version (reduced motion). onCue(name, i) is called at
+   *  'god' (he takes form), 'ask' (start the question), 'banner', 'board', 'option' (i), 'done' (all shown) */
+  present({ quick = false, onCue = null } = {}) {
+    this.presentT = 0; this.presentDone = false; this.presented = true; this.onAsk = onCue;
+    this.askQuick = quick || REDUCED; const tl = this.askTL = this.askQuick ? ASK_QUICK : ASK;
+    this._askCues = [[tl.god + (this.askQuick ? 0 : 0.35), 'god'], [tl.ask, 'ask'], [tl.banner + 0.2, 'banner'], ...(this.boardGrp ? [[tl.board + 0.2, 'board']] : []),
+      ...this.discs.map((d, i) => [tl.opt + i * tl.step + tl.dur * 0.45, 'option', i]), [this._askEnd(), 'done']];
+    this._askCue = 0;
+    this._applyReveal(0);
+  }
+  _askEnd() { const tl = this.askTL || ASK; return tl.opt + (this.discs.length - 1) * tl.step + tl.dur; }
+  get asking() { return this.presentT != null && this.presentT < this._askEnd(); }
+  /** skip to the end of the arrival: the cues not yet fired fire now, in order */
+  finishPresent() { if (this.presentT == null || this.presentDone) return; this.presentT = this._askEnd() + 2.6; this._stepPresent(0); }
+  /** back to the plain door (a replay) */
+  unpresent() { this.presentT = null; this.presentDone = false; this.presented = false; this.onAsk = null; this._applyReveal(-99); }
+  _stepPresent(dt) {
+    this.presentT += dt;
+    const T = this.presentT;
+    while (this._askCue < this._askCues.length && T >= this._askCues[this._askCue][0]) { const [, n, i] = this._askCues[this._askCue++]; if (this.onAsk) this.onAsk(n, i); }
+    this._applyReveal(T);
+    if (T >= this._askEnd() + 2.6) this.presentDone = true;   // the light has faded too
+  }
+  _applyReveal(T) {
+    const tl = this.askTL || ASK, q = this.askQuick, cl = (x) => clamp(x, 0, 1);
+    // the god: the shaft of light lands; gold motes spiral in; his rune circle opens; he takes form from the crown
+    // down (a bright edge of light running over him); at the touch a burst of rays and the motes fly out; the light fades
+    if (this.god) {
+      const g0 = tl.god, rev = q ? cl((T - g0) / 0.3) : cl((T - g0 - 0.5) / 1.1), ee = easeOut(rev);
+      this.godVis = ee; this.god.visible = this.aura.visible = rev > 0;
+      this.godMat.opacity = q ? ee : 1; this.godMat.userData.god.uReveal.value = q ? 1 : rev;
+      this.godRise = q ? 0 : (1 - ee) * 0.3;
+      this.god.scale.setScalar(Math.max(1e-3, q ? 1 : 0.92 + 0.08 * backOut(rev, 1.4)));
+      this.godMat.emissiveIntensity = 0.34 + (q ? 0 : 0.45 * Math.sin(Math.PI * cl((T - g0 - 1.1) / 0.8)));
+      const sg = q ? cl((T - g0) / 0.3) : cl((T - g0 - 0.2) / 0.8);
+      this.sigil.visible = sg > 0; this.sigilK = sg;
+      this.sigil.scale.setScalar(Math.max(1e-3, q ? 1 : backOut(sg, 1.3)));
+      const fxOn = !q && T >= g0 && T < this._askEnd() + 2.6;
+      this.askFx.visible = fxOn;
+      if (fxOn) {
+        const d = cl((T - g0) / 0.5), fade = cl((T - g0 - 1.0) / 1.1);
+        this.beam.material.opacity = 0.8 * easeOut(d) * (1 - fade) * (1 - fade); this.beam.scale.y = Math.max(1e-3, easeOut(d));
+        this.beam.scale.x = 1 + 0.3 * Math.sin(Math.PI * cl((T - g0 - 0.4) / 1.2));
+        const b = (T - g0 - 1.15) / 0.9; this.burst.visible = b > 0 && b < 1;
+        if (this.burst.visible) { this.burst.scale.setScalar(0.6 + 3.6 * easeOut(b)); this.burst.material.opacity = Math.pow(1 - b, 2); this.burst.material.rotation = b * 0.7; }
+        const mt = T - g0, mo = cl(mt / 0.3) * (1 - cl((mt - 2.6) / 0.8)); this.motes.material.opacity = mo;
+        if (mo > 0) {
+          const P = this.motes.geometry.attributes.position, inT = 1.15;
+          this.moteSeed.forEach((m, i) => {
+            const a = m.a + mt * m.sp * 1.6;
+            const r = mt < inT ? (m.r + 0.9) * (1 - 0.75 * easeOut(mt / inT)) : (m.r + 0.9) * 0.25 + (mt - inT) * 1.5 * (0.6 + m.r * 0.5);   // in, then out at the touch
+            const y = mt < inT ? m.y * 1.4 * (1 - easeOut(mt / inT)) : m.y * 0.3 + (mt - inT) * 0.5;
+            P.setXYZ(i, Math.cos(a) * r, y, Math.sin(a) * r * 0.35);
+          });
+          P.needsUpdate = true;
+        }
+      }
+    }
+    // the question banner unrolls from its centre; the board pops in
+    if (this.banner) { const p = cl((T - tl.banner) / (q ? 0.25 : 0.5)); this.banner.visible = p > 0; this.banner.scale.set(Math.max(1e-3, backOut(p, 1.2)), Math.max(1e-3, Math.min(1, 0.4 + p * 1.5)), 1); this.banner.material.opacity = Math.min(1, p * 2); }
+    if (this.boardGrp) { const p = cl((T - tl.board) / (q ? 0.25 : 0.45)); this.boardGrp.visible = p > 0; this.boardGrp.scale.setScalar(Math.max(1e-3, 0.6 + 0.4 * backOut(p))); }
+    // the answers: the beam slides out, then each crystal grows down its chain / rises into its float, one by one
+    if (this.rod) { const p = cl((T - tl.opt + 0.2) / 0.4); this.rod.visible = p > 0; this.rod.scale.x = Math.max(1e-3, easeOut(p)); }
+    (this.discs || []).forEach((d, i) => {
+      const p = cl((T - tl.opt - i * tl.step) / tl.dur);
+      d.pivot.visible = p > 0; d.pivot.scale.setScalar(Math.max(1e-3, backOut(p)));
+      d.rise = d.kind === 'float' ? -(1 - easeOut(p)) * 0.5 : 0;
+    });
+  }
+
   update(dt, time) {
+    if (this.presentT != null && !this.presentDone) this._stepPresent(dt);
+    // the panels: the light sweep and the gems' twinkle (reduced motion: a steady soft sparkle, no sweep)
+    { const t = time || 0;
+      for (const sm of this.shines || []) { sm.uniforms.uT.value = t + this.index * 0.7; sm.uniforms.uK.value = REDUCED ? 0 : 1; }
+      for (const sp of this.twinkles || []) { const k = REDUCED ? 0.35 : Math.pow(Math.max(0, Math.sin(t * 1.4 + sp.userData.ph)), 6); sp.scale.setScalar(sp.userData.sz * (0.35 + 0.9 * k)); sp.material.opacity = 0.25 + 0.75 * k; } }
     // the gatekeepers' eyes glow while the gate waits for an answer; the asker's palm glows toward the question
     if (this.god) {
       const t = time || 0, talking = this.talking && this.phase === 'closed';
@@ -533,8 +705,9 @@ export class Gate {
       this.godOpen += (want - this.godOpen) * Math.min(1, dt * 24);
       this.godMat.userData.god.uOpen.value = this.godOpen;
       this.talkK = (this.talkK || 0) + ((talking ? 1 : 0) - (this.talkK || 0)) * Math.min(1, dt * 4);
-      this.auraMat.opacity = 0.3 + this.talkK * (0.22 + 0.08 * Math.sin(t * 6));
-      this.god.position.y = this.godY + (REDUCED ? 0 : Math.sin(t * 1.4 + this.index) * 0.012 + this.talkK * Math.sin(t * 9) * 0.004);
+      this.auraMat.opacity = (0.3 + this.talkK * (0.22 + 0.08 * Math.sin(t * 6))) * this.godVis;
+      if (this.sigil && this.sigil.visible) { const k = this.sigilK || 0, settle = this.presentT == null ? 1 : clamp((this.presentT - (this.askTL || ASK).god - 1.4) / 1.2, 0, 1); this.sigil.rotation.z = REDUCED ? 0 : t * 0.25; this.sigil.material.opacity = k * (0.95 - 0.7 * settle) + this.talkK * 0.12; }
+      this.god.position.y = this.godY + this.godRise + (REDUCED ? 0 : Math.sin(t * 1.4 + this.index) * 0.012 + this.talkK * Math.sin(t * 9) * 0.004);
     }
     // torch flames: a lively flicker (scale only)
     for (const f of this.flames || []) {
@@ -551,7 +724,7 @@ export class Gate {
       } else { // floating: bob and drift; a hit pushes it back and it springs forward
         const target = d.locked ? -0.05 : 0;
         if (dt > 0) { [d.px, d.pv] = spring(d.px, d.pv, target, 380, 16, step); d.px = clamp(d.px, -0.12, 0.04); }
-        d.pivot.position.y = d.y + (REDUCED ? 0 : Math.sin(tt * 1.6 + d.ph) * 0.05);
+        d.pivot.position.y = d.y + (d.rise || 0) + (REDUCED ? 0 : Math.sin(tt * 1.6 + d.ph) * 0.05);
         d.pivot.position.z = 0.15 + 0.34 + d.px;
         d.pivot.rotation.z = REDUCED ? 0 : Math.sin(tt * 1.1 + d.ph) * 0.025;
         if (d.face) d.face.position.y = -d.lip * 0.75 * clamp(-d.px / 0.08, 0, 1); // a hit presses the face down onto its lip

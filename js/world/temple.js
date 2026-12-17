@@ -16,7 +16,7 @@ import { Builder, rbox, xf, paint, contactAO, lathe, merge } from './geo.js';
 import { uniforms } from './materials.js';
 import * as TX from './textures.js';
 import * as K from './kit.js';
-import { waterSurfaceMaterial, fallMaterial } from './water.js';
+import { waterSurfaceMaterial, fallMaterial, edgeAttr } from './water.js';
 import { rng, clamp, TAU } from '../core/util.js';
 
 const M4 = () => new THREE.Matrix4();
@@ -463,7 +463,7 @@ export class Temple {
     const gl = this.glows.build(); if (gl) A.group.add(gl);
     if (this.water.length) {
       const list = this.water.map((w) => waterStrip(this.route, w));
-      const mat = waterSurfaceMaterial({ deep: 0x075a56, shallow: 0x1fa596, flow: [0.05, 0.35], sunDir: [0.2, 0.9, 0.3] });
+      const mat = waterSurfaceMaterial({ deep: 0x075a56, shallow: 0x1fa596, flow: [0.05, 0.35], sunDir: [0.2, 0.9, 0.3], edge: 0.32 });
       mat.uniforms.uSky.value.set(0x48b8aa); mat.userData.owned = true; A.owned.push(mat);
       const wm = new THREE.Mesh(merge(list), mat); wm.renderOrder = 1; wm.receiveShadow = false; A.group.add(wm);
       list.forEach((g) => g.dispose());
@@ -486,7 +486,7 @@ function waterStrip(route, { s0, s1, x0, x1, y }) {
     if (i < rows) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  return g;
+  return edgeAttr(g, (i) => i % 2, Math.abs(x1 - x0)); // foam along both kerbs
 }
 
 /** a falling sheet of water along pts ([x, y, z] in route-local space at the spout), side sx */

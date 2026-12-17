@@ -20,12 +20,17 @@ import { Hud } from '../ui/hud.js';
 import { TitleScreen } from '../ui/title.js';
 import { tween, pauseMotion } from '../ui/motion.js';
 import { ROPE } from '../world/trap.js';
+import { HandHint } from '../ui/handhint.js';
+import { Tour } from '../ui/tour.js';
 
 export const PRESET = ['ridge', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'exit']; // light + ambience per area (js/ui/devjump.js reads it too)
 const A = RUN_RULES.accel;
 const v3 = () => new THREE.Vector3();
 const _a = v3(), _b = v3(), _c = v3(), _d = v3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0);
+const _cp = v3(), _cl = v3();   // craneCam's own temps
+const HERO_T = 4.3;   // the hero's introduction before the intro fly-over (seconds)
+const CRANE_T0 = 3.7; // from here one continuous orbit-and-crane move carries the camera round and up behind him
 
 /** position along a run of distance D at cruise v (smooth start and stop, each over A seconds) */
 function runPos(t, v, D) {
@@ -44,7 +49,7 @@ export class Game {
     this.narr = new Narrator();
     this.hud = new Hud({
       toggleSound: () => this.toggleSound(), pause: () => this.setPaused(true), resume: () => this.setPaused(false),
-      replay: () => this.narr.replay(), skip: () => this.skipIntro(), restart: () => location.reload(), again: () => this.playAgain(),
+      replay: () => this.narr.replay(), skip: () => this.skipAny(), restart: () => location.reload(), again: () => this.playAgain(),
     });
     this.ui = new GateUI(document.getElementById('gate-ui'), (i, via) => this.throwAtDisc(i, via));
     this.btnPlay = document.getElementById('btn-play');
@@ -63,6 +68,7 @@ export class Game {
       if (k === 'muted') this.hud.syncSound();
     });
     this.bindInput();
+    this.hand = new HandHint(this); this.tour = new Tour(this); // the hint hand and the paused UI tour (js/ui/handhint.js, js/ui/tour.js)
     this.w3d.onResize = () => { if (this.state === 'gate' || this.state === 'demo') this.reframe(); };
     window.__pbGame = this;
   }
@@ -78,8 +84,7 @@ export class Game {
     this.titleCam();
     this.cam.position.copy(this.camPos); this.cam.quaternion.copy(this.camQuat);
     this.world.compile();
-    this.hud.setProgress(0, 0);
-    this.title.enter(this.stele, this.reduced);
+    this.title.enter(this.world.gate(0), this.reduced); // mounted on gate 1's door
   }
 
   setState(s) { this.state = s; this.st = 0; document.body.dataset.state = s; if (s !== 'trap') this.tryBanner(false); }
@@ -110,9 +115,10 @@ export class Game {
     if (k === 'm' || k === 'M') { this.toggleSound(); return; }
     if ((k === 'p' || k === 'P' || k === 'Escape') && this.canPause()) { e.preventDefault(); this.setPaused(true); return; }
     if ((k === 'r' || k === 'R') && this.narr.last) { this.narr.replay(); return; }
-    if ((k === 's' || k === 'S') && !this.hud.skip.hidden) { this.skipIntro(); return; }
+    if ((k === 's' || k === 'S') && !this.hud.skip.hidden) { this.skipAny(); return; }
     if (this.state === 'title' && (k === 'Enter' || k === ' ')) { if (document.activeElement === this.btnPlay) return; e.preventDefault(); this.play(); return; }
     if (this.state === 'trap') { if ((k === ' ' || k === 'Enter') && this._tb && !this._tb.hidden) { e.preventDefault(); this.tryAgain(); } return; }
+    if ((this.state === 'gate' || this.state === 'demo') && this.arriving()) { if (k === ' ' || k === 'Enter') { e.preventDefault(); this.skipArrive(); } return; }
     if (this.state === 'gate') {
       const idx = { 1: 0, 2: 1, 3: 2, a: 0, b: 1, c: 2, A: 0, B: 1, C: 2 }[k];
       if (idx != null) { e.preventDefault(); this.throwAtDisc(idx, 'key'); return; }
@@ -136,12 +142,13 @@ export class Game {
     const m = !settings.muted; settings.set('muted', m); audio.setMuted(m); this.narr.setMuted(m); this.hud.syncSound();
   }
 
-  setPaused(on) {
+  /** quiet: pause without the pause sheet (the UI tour holds the game this way) */
+  setPaused(on, quiet = false) {
     if (on === !!this.paused) return;
     if (on && !this.canPause()) return;
     this.paused = on;
-    if (on) { this.narr.pause(); audio.suspend(); pauseMotion(true); this.hud.openPause(); }
-    else { this.hud.closePause(); pauseMotion(false); audio.resume(); this.narr.resume(); }
+    if (on) { this.narr.pause(); audio.suspend(); pauseMotion(true); if (!quiet) this.hud.openPause(); }
+    else { if (!quiet) this.hud.closePause(); pauseMotion(false); audio.resume(); this.narr.resume(); }
   }
 
   /** pointer tap at client coords: aim the camera ray */
@@ -150,11 +157,12 @@ export class Game {
     const W = this.w3d.width, H = this.w3d.height;
     const ndc = new THREE.Vector2((x / W) * 2 - 1, -(y / H) * 2 + 1);
     this.ray.setFromCamera(ndc, this.cam);
-    if (this.state === 'title') {
-      const hit = this.ray.intersectObject(this.stele, true)[0];
+    if (this.state === 'title') { // a tap on the door itself plays too (a big target for small hands)
+      const g = this.world.gate(0), hit = g && this.ray.intersectObject(g.surfaceProxy, false)[0];
       if (hit) this.play();
       return;
     }
+    if ((this.state === 'gate' || this.state === 'demo') && this.arriving()) { this.skipArrive(); return; }   // a tap skips the arrival
     if (!this.canThrow()) return;
     const targets = this.targets();
     const hit = this.ray.intersectObjects(targets, false)[0];
@@ -274,13 +282,14 @@ export class Game {
     if (this.state !== 'title') return;
     audio.init(); audio.setMuted(settings.muted); audio.setScene('ridge', 0.5); audio.music('title');
     audio.sfx('ui');
-    if (this.stele) { this.stele.userData.disc.position.z -= 0.06; this.timers.after(0.18, () => { this.stele.userData.disc.position.z += 0.06; }); }
+    { const pp = this.practicePane(); if (pp) pp.group.visible = true; } // titleCam hid it
     this.title.leave(this.reduced);
-    this.hud.show(true); this.hud.setProgress(0, 0);
-    this.introFrom = { pos: this.camPos.clone(), quat: this.camQuat.clone() };
+    this.hud.show(true);
+    this.introFrom = { pos: this.camPos.clone(), quat: this.camQuat.clone() }; this._anc = null;
     this.setState('intro');
+    if (!this.reduced) this.veilTo(1, 0.3, () => this.veilTo(0, 0.55));   // a soft dip to dark, out of the title, into the hero shot
     this.hud.setSkip(true);
-    this.timers.after(0.9, () => { if (this.state === 'intro') this.narr.say('voIntro'); });
+    this.timers.after(0.9, () => { if (this.state === 'intro') { this.narr.say('voIntro'); this.heroSay('heroHello', () => this.state === 'intro'); } }); // then the hero, wonder and goal
     audio.music('run');
     if (this.reduced) this.skipIntro(true);
   }
@@ -372,7 +381,6 @@ export class Game {
     const g = this.curGate();
     if (snap) { this.s = this.stopS(k); this.lens = this.lensTarget = this.gateLens(); }
     this.world.explorer.setVisible(false); this.world.arm.setVisible(true);
-    this.hud.setProgress(this.earned, k);
     if (k === 0 && this.state !== 'demo' && this.needDemo) { this.needDemo = false; this.beginDemo(); return; }
     // arriving at gate 1 without the practice (intro skipped on a replay, Play Again): clear the practice crystal,
     // whose plinth stands where the gate-1 camera stops
@@ -381,21 +389,107 @@ export class Game {
     this.lensTarget = this.gateLens();
     this.ui.mount(g);
     this.ui.layout(this.cam, this.w3d.width, this.w3d.height);
-    this.timers.after(0.25, () => this.ui.show(this.reduced));
     audio.duck(true); audio.music('gate');
-    this.narr.say(LEVELS[k].question, { caption: false }); this.hud.say(window.T(LEVELS[k].question));
     this.hud.setReplay(true);
+    this.arrive(g, k);
     // build the next stretch while the player reads
     this.timers.after(0.6, () => { this.world.ensure(k + 1); this.world.build(k + 2); this.world.compile(); });
   }
 
-  /** after the practice hit: walk to gate 1 and demonstrate a neutral hit on the centre disc */
+  /** the arrival at gate k: the door stands plain; a drone shot pulls back and up to show the whole door, then
+   *  glides back in; the god comes down in a shaft of light and asks the question (his mouth moves with it); the
+   *  question banner, the board and the answers appear one by one; then the answers can be hit. A tap, Space or
+   *  Skip jumps to the end. After the gate-1 demo the god is already there: straight to the question.
+   *  onDone: called when everything is shown (the demo uses it) */
+  arrive(g, k, onDone) {
+    const ask = () => {
+      if ((this.state !== 'gate' && this.state !== 'demo') || this.gateIdx !== k) return;
+      const q = () => { if (this.state === 'gate' && this.gateIdx === k && !this.solved) { this.narr.say(LEVELS[k].question, { caption: false }); this.hud.say(window.T(LEVELS[k].question)); } };
+      // the first arrival at this gate: the god introduces himself, then asks (a retry or a repeat: just the question;
+      // in the gate-1 demo just the greeting). An arrival skipped before he speaks skips the greeting too
+      const met = this.godsMet || (this.godsMet = new Set()), skipped = g.presentT != null && !!g.askTL && g.presentT > g.askTL.ask + 1;
+      if (!met.has(k)) { met.add(k); if (!skipped) { this.narr.say(this.godLine(k, 'Hi'), { replayable: false, onEnd: q }); return; } }
+      q();
+    };
+    if (this.presentedGate === k && g.presented) { if (!g.asking) { this.timers.after(0.25, () => this.ui.show(this.reduced)); ask(); } return; }
+    this.presentedGate = k;
+    this.drone = this.reduced ? null : { t: 0, T: 6.8, k: 0 };
+    if (!this.reduced) { audio.sfx('whoosh'); this.hud.setSkip(true, 'btnSkip'); }
+    g.present({ quick: this.reduced, onCue: (n, i) => {
+      if ((this.state !== 'gate' && this.state !== 'demo') || this.gateIdx !== k) return;
+      if (n === 'god') audio.sfx('seal', { index: k });
+      else if (n === 'ask') ask();
+      else if (n === 'banner') this.ui.showItem('question', this.reduced);
+      else if (n === 'board') this.ui.showItem('diagram', this.reduced);
+      else if (n === 'option') { this.ui.showItem('choice' + i, this.reduced); audio.sfx('gem', { k: 3 + i * 2 }); }
+      else if (n === 'done') { this.ui.visible = true; this.hud.setSkip(false); if (onDone) onDone(); }
+    } });
+  }
+  arriving() { const g = this.curGate(); return !!(g && g.asking); }
+  skipArrive() { const g = this.curGate(); if (this.drone) this.drone.t = this.drone.T; if (g) g.finishPresent(); this.hud.setSkip(false); }
+  skipAny() { if (this.state === 'intro') this.skipIntro(); else if (this.arriving()) this.skipArrive(); }
+
+  // ------------------------------------------------------------------ the hero's and the gods' voices
+  /** gate k's god line by part: 'Hi' (greeting), 'Yes' (praise), 'No1' / 'No2' (a wrong answer): god1Hi .. god8No2 */
+  godLine(k, part) { return 'god' + (k + 1) + part; }
+  /** is `key` spoken by gate k's god (greeting, question, praise or wrong-answer line)? His mouth moves with it */
+  godSays(key, k) {
+    if (!key || !LEVELS[k]) return false;
+    if (key === LEVELS[k].question) return true;
+    const p = 'god' + (k + 1);
+    return key.startsWith(p) && ['Hi', 'Yes', 'No1', 'No2'].includes(key.slice(p.length));
+  }
+  /** a line that must not cut another: after the line now playing (one voice at a time), else at once. ok(): checked
+   *  as it starts (a moment that has passed is dropped). A line cut short drops what waits on it; the flow never
+   *  waits on a line (input and the next steps wait only for quiet), so nothing blocks */
+  sayNext(key, opts = {}, ok = null) {
+    const go = () => { if (!ok || ok()) this.narr.say(key, opts); };
+    const n = this.narr.cur;
+    if (!n) { go(); return; }
+    const prev = n.onEnd;
+    n.onEnd = () => { if (prev) prev(); if (this.narr.busy) this.sayNext(key, opts, ok); else go(); };
+  }
+  /** the explorer speaks (after any line playing); captions follow the setting; R / Replay keep the last instruction */
+  heroSay(key, ok = null) { this.sayNext(key, { replayable: false }, ok); }
+
+  /** the arrival drone shot (three beats on one smooth spline): it zooms OUT, back and up over the path, to the
+   *  whole door and its chamber while the god comes down in his shaft of light; zooms IN to the god's face as he
+   *  speaks; then zooms back out to the framed door as the board and the answers appear. Starts and ends at rest;
+   *  the gate's lens shift eases out and back with it */
+  droneCam(dt) {
+    const D = this.drone; D.t += dt;
+    if (D.t >= D.T) { this.drone = null; return; }
+    if (!D.K) this.droneKeys(D);
+    const K = D.K, n = K.length, T = D.T, t1 = K[1][0], tn = K[n - 2][0], ein = (x) => 2 * x * x - x * x * x;
+    let t = D.t;
+    if (t < t1) t = t1 * ein(t / t1);                                            // eased from rest into the spline
+    else if (t > tn) { const x = (t - tn) / (T - tn); t = tn + (T - tn) * (1 - ein(1 - x)); }   // and out of it to rest
+    const P = catmull(K, t), L = catmull(D.L, t);
+    this.camPos.copy(P);
+    _m.lookAt(P, L, UP); this.camQuat.setFromRotationMatrix(_m);
+    D.k = Math.min(1, P.distanceTo(D.F) / 1.2);
+  }
+  droneKeys(D) {
+    const R = this.route, s = this.s, gs = R.gates[this.gateIdx], g = this.curGate(), gy = g && g.godY != null ? g.godY : 4.9;
+    const F = D.F = this.camPos.clone(), L0 = F.clone().add(_b.set(0, 0, -10).applyQuaternion(this.camQuat));
+    const bk = this.gateIdx === 0 ? 5.0 : 6.0, up = this.gateIdx === 0 ? 5.4 : 2.5;   // gate 1: the practice frame stands behind, so look down over it from high
+    D.K = [[0, F], [1.7, R.at(s - bk, 0, EYE + up)], [3.1, R.at(s - bk + 1.1, 0, EYE + up - 0.3)], [4.3, R.at(gs - 5.0, 0, gy - 0.55)], [5.0, R.at(gs - 4.6, 0, gy - 0.6)], [D.T, F.clone()]];
+    D.L = [[0, L0], [1.7, R.at(gs, 0, 2.9)], [3.1, R.at(gs, 0, 3.6)], [4.3, R.at(gs, 0, gy - 0.45)], [5.0, R.at(gs, 0, gy - 0.5)], [D.T, L0.clone()]];
+  }
+
+  /** after the practice hit: walk to gate 1, the god arrives, then the hint hand shows a tap on the centre answer */
   beginDemo() {
     this.setState('demo');
     this.lensTarget = this.gateLens();
     this.demoHit = false;
-    this.narr.say('voDemo');
-    this.timers.after(0.9, () => { if (this.state === 'demo') { const g = this.curGate(); this.world.arm.throwStart(); this.pendingThrow = { target: { obj: g.discs[1].proxy, local: new THREE.Vector3(0, 0, 0.16), kind: 'disc' }, t: 0 }; } });
+    const g0 = this.curGate();
+    this.arrive(g0, 0, () => {
+      if (this.state !== 'demo') return;
+      this.sayNext('voDemo', {}, () => this.state === 'demo'); // after the god's greeting if he is still speaking
+      // the ghost demo: the hint hand taps the centre answer (no throw, nothing selected); when it has gone, on to the
+      // question exactly as after a demo hit (update: demoHit -> beginGate(0)). A player's own hit still counts too.
+      this.hand.demo(() => { if (this.state === 'demo') this.demoHit = true; });
+    });
   }
 
   answer(i) {
@@ -413,14 +507,16 @@ export class Game {
         audio.sfx('crack', { size: 1 }); audio.sfx('heavy', { seconds: 0.5, weight: 0.3 });
       });
       this.ui.clearHighlight();
-      this.earned = Math.max(this.earned, k + 1); this.hud.earn(k, this.reduced);
+      this.earned = Math.max(this.earned, k + 1); this.hud.earn(k);
       this.hud.say(window.T('a11yCorrect'));
+      this.narr.say(this.godLine(k, 'Yes'), { replayable: false, caption: false }); // the god's praise (voice only); the gate opens once he is done
       this.hud.flash('ivory', this.reduced);
       this.solvedAt = this.t; // no on-screen text: the shatter and the badge carry the moment
       this.quietSince = null;
     } else {
       this.wrong++;
       g.wrong(i); audio.sfx('wrong');
+      this.narr.say(this.godLine(k, this.wrong > 1 ? 'No2' : 'No1'), { replayable: false, caption: false }); // gentle, voice only: never a hint on screen
       this.hud.say(window.T('a11yWrong'));
       const hint = lv.hints[Math.min(1, this.wrong - 1)];
       this.hud.say(window.T(hint)); // screen readers only: no hint text on screen (visual cues: trap, highlight on retry)
@@ -441,6 +537,7 @@ export class Game {
   beginTrap() {
     if (this.state !== 'gate') return;
     this.setState('trap');
+    this.heroSay(this.falls ? 'heroFall2' : 'heroFall1', () => this.state === 'trap'); this.falls = (this.falls || 0) + 1; // after the god's line
     this.world.boom.end(); this.queued = null; this.pendingThrow = null;
     this.ui.hide(this.reduced);
     this.world.trap.place(this.s);
@@ -512,7 +609,7 @@ export class Game {
     if (this.wrong >= 2) this.ui.highlight(LEVELS[k].highlight, this.reduced);
     this.setState('gate');
     this.veilTo(0, this.reduced ? 0.2 : 0.45);
-    this.timers.after(0.5, () => { if (this.state === 'gate' && !this.solved) this.narr.say(LEVELS[k].question, { caption: false }); });
+    this.timers.after(0.5, () => this.sayNext(LEVELS[k].question, { caption: false }, () => this.state === 'gate' && !this.solved && this.gateIdx === k)); // after the hero's line
   }
 
   /** a full-screen fade (black) used by the trap; game-clock tween, opacity only */
@@ -546,6 +643,7 @@ export class Game {
     F.go = true; F.goT = this.st;
     audio.sfx('ui');
     this.tryBanner(false);
+    this.retries = (this.retries || 0) + 1; this.heroSay(this.retries % 2 ? 'heroRetry1' : 'heroRetry2');
     if (this.reduced) this.retryGate();
   }
   /** the underwater flash as the explorer goes under */
@@ -564,6 +662,7 @@ export class Game {
     if (!this.badged.has(k)) { this.badged.add(k); this.hud.awardBadge(k, this.reduced, () => audio.sfx('badge')); }
     this.ui.hide(this.reduced, () => this.ui.unmount());
     this.hud.setReplay(false);
+    this.heroSay('heroOpen' + (k % 4 + 1)); // the explorer cheers (four lines in turn)
     g.unlock((name, opts) => {
       if (name === 'opening') { audio.sfx('opening', { index: k }); audio.sfx('heavy', { seconds: 2.2, weight: 0.8 }); if (!this.reduced) { g.group.updateMatrixWorld(true); this.world.debris.burst(g.group.matrixWorld); } }
       else audio.sfx(name, opts);
@@ -575,7 +674,7 @@ export class Game {
     const k = this.gateIdx;
     if (k >= 7) { this.beginFinale(); return; }
     const lv = LEVELS[k + 1];
-    this.narr.say(lv.run.instruction);
+    this.sayNext(lv.run.instruction); // after the explorer's cheer
     this.beginRun(k + 1, lv.run.speed, () => this.beginGate(k + 1));
   }
 
@@ -596,10 +695,12 @@ export class Game {
       shown: false, entered: false, room: false, card: false, lifted: false, landed: false,
       P: v3(), look: v3(), lookSet: false, t: [v3(), v3(), v3(), v3(), v3(), v3(), v3()],
     };
+    // the vault's beats (js/world/vault.js plan): the light wave, the eight crystals, the awakening, lift and landing
+    const plan = V ? V.plan(walkT) : null;
+    if (plan) { F.plan = plan; F.lift = plan.lift; F.fly = plan.fly; F.hold = plan.hold; F.cues = new Set(); }
     F.land = F.lift + F.fly; F.cardAt = F.cut ? F.cutAt + 1.8 : F.land + F.hold;
     this.move = null; this.speed = 0;
     audio.music('finale');
-    this.hud.setProgress(8, -1);
   }
 
   playAgain() {
@@ -608,10 +709,9 @@ export class Game {
     this.world.boom.end(); this.queued = null; this.pendingThrow = null;
     this.world.disposeAll();
     this.world.ensure(1);
-    this.earned = 0; this.streak = 0; this.hud.setStreak(0); this.hud.setProgress(0, 0);
+    this.earned = 0; this.streak = 0; this.hud.setStreak(0);
     this.gems = 0; this.hud.setGems(0); this.hud.setBadges(0); this.badged = new Set();
     this.hud.show(true);
-    for (let i = 0; i < 8; i++) this.hud.seals[i].classList.remove('is-earned');
     this.lens = 0;
     // leave the ending: the vault (area 9) is disposed above (its light, overlay and gem with it)
     this.fin = null; this.speed = 0;
@@ -622,10 +722,25 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ camera poses
+  /** the title: gate 1's door, square on and level (vertical lines stay vertical), the logo and the Play button
+   *  mounted on it (js/ui/title.js); a slow idle drift (none with reduced motion). The door stands plain: its god
+   *  only comes at the arrival (js/world/gate.js present). */
   titleCam() {
-    const st = this.stele; st.updateMatrixWorld(true);
-    const c = st.localToWorld(_a.set(0, 1.95, 0));
-    const p = st.localToWorld(_b.set(0, 1.55, 5.2));
+    const g = this.world.gate(0); if (!g) return; // gate 1 not built (yet): keep the last pose
+    g.group.updateMatrixWorld(true);
+    const pane = this.practicePane(); if (pane) pane.group.visible = false; // it stands in the shot: hidden while the title holds (play() shows it)
+    const H = this.w3d.height, tv = Math.tan(this.cam.fov * Math.PI / 360), th = tv * this.cam.aspect;
+    const hud = Math.min(64, 0.1 * H) / H; // the top strip kept clear for the HUD (fraction of the height)
+    // the door (panel, gold rim and the nagas' crown: y -0.1 .. 5.75 m) fills 60-82% of the height below that strip
+    // (short screens 75-86%, so the logo and the button stay big); within that, back far enough to bring in the
+    // guardian statues at its sides (out to x +-6.3 m, about 2.4 m in front of the door face)
+    const Y0 = -0.1, Y1 = 5.75, fit = (f) => (Y1 - Y0) / (f * 2 * tv * (1 - hud)), short = H < 600;
+    const d = clamp(5.9 / th + 2.35, fit(short ? 0.86 : 0.82), fit(short ? 0.75 : 0.6));
+    const y = (Y0 + Y1) / 2 + hud * d * tv; // level camera, raised so the door centres in the space below the HUD
+    const k = this.reduced ? 0 : 1, t = this.t;
+    const dx = k * Math.sin(t * 0.21) * 0.35, dy = k * Math.sin(t * 0.17 + 1.3) * 0.07, dz = -k * (0.5 + 0.5 * Math.sin(t * 0.13)) * 0.22;
+    const p = g.group.localToWorld(_b.set(dx, y + dy, TABLET.front + d + dz));
+    const c = g.group.localToWorld(_a.set(dx * 0.25, y + dy, TABLET.front));
     this.camPos.copy(p);
     _m.lookAt(p, c, UP); this.camQuat.setFromRotationMatrix(_m);
   }
@@ -660,46 +775,102 @@ export class Game {
 
   /** the intro camera: fly over the falls and canopy, descend behind the explorer, follow the climb, into the eyes */
   introCam(t, dt) {
+    if (t < HERO_T) { this.heroCam(t, dt); this._heroEnd = false; return; }
+    if (!this._heroEnd) {
+      this._heroEnd = true; this.introFrom = { pos: this.camPos.clone(), quat: this.camQuat.clone() };
+      const sp = this.world.explorer.sprite; if (sp) { sp.setClip('walk'); sp.mesh.scale.setScalar(1); }
+      // where the hero shot left the camera, in his frame: the drone starts from exactly there
+      const r = this.world.explorer.root.position, hf = this.route.frame(this.sOf(r), {}), d = this.camPos.clone().sub(r);
+      this._heroRel = { b: -d.dot(hf.fwd), r: d.dot(hf.right), h: d.y };
+    }
+    t -= HERO_T;
     const ex = this.world.explorer, R = this.route;
     // explorer: gait position (step index) over time, plants generated along the route
     const gait = t < 1.5 ? 0 : t < 5.73 ? (t - 1.5) * 2.6 : t < 9.85 ? 11 + (t - 5.73) * 3.4 : 25 + (t - 9.85) * 2.4;
     ex.ready = smooth((t - 9.0) / 1.2); ex.gaze = smooth((t - 9.4) / 1.0);
     ex.pose(R, gait, (n) => this.plant(n), dt, { climb: gait > 10.5 && gait < 25.5 });
     const head = ex.eye(_d);
-    const f = R.frame(this.sOf(ex.root.position), this._f || (this._f = {}));
+    this.introAnchor(dt);
+    const A = this._anc, AH = this._ahd;
+    const f = R.frame(this.sOf(A), this._f || (this._f = {}));
     // spline over the falls and canopy (route-space keys)
     const st = this.stele; st.updateMatrixWorld(true);
     const K = [
       [0.0, this.introFrom.pos.clone()],
-      [1.5, R.at(-57.5, 0.4, 25.8)],
-      [3.0, R.at(-45, -4.5, 21.5)],
+      // from the hero: the drone rises over the path (clear of the trees) and pulls back high, the stairs and the
+      // temple ahead, then swoops in behind him; without the hero (never now) the old fly-over from the title
+      ...(this._heroEnd ? [[1.3, R.at(-28.5, 0, 6.0)], [3.0, R.at(-37, -2.5, 14.5)]] : [[1.5, R.at(-57.5, 0.4, 25.8)], [3.0, R.at(-45, -4.5, 21.5)]]),
       [4.6, R.at(-30, -1.2, 9.0)],
       [6.0, ex.root.position.clone().addScaledVector(f.fwd, -3.4).add(_a.set(0, 2.3, 0))],
     ];
     const pos = catmull(K, Math.min(t, 6));
-    const follow = ex.root.position.clone().addScaledVector(f.fwd, -2.9).add(_a.set(0, 2.05, 0));
+    // the follow camera rides a smoothed anchor on him, so it glides instead of pulsing with his footsteps
+    const follow = A.clone().addScaledVector(f.fwd, -2.9).add(_a.set(0, 2.05, 0));
     let P, look;
-    if (t < 6) {
+    if (t < 6 && this._heroEnd) { this.craneCam(t + HERO_T); return this.introLanding(t, head); }
+    else if (t < 6) {
       const w = smooth((t - 5.0) / 1.0);
       P = pos.lerp(follow, w);
-      const lookFly = R.at(lerp(-40, -16, smooth(t / 5)), 0, lerp(8, 3.5, smooth(t / 5)));
+      const lookFly = this._heroEnd ? R.at(lerp(-8, -14, smooth(t / 5)), 0, lerp(4, 3.2, smooth(t / 5))) : R.at(lerp(-40, -16, smooth(t / 5)), 0, lerp(8, 3.5, smooth(t / 5)));
       look = lookFly.lerp(head.clone().addScaledVector(f.fwd, 3), smooth((t - 3.6) / 2.2));
     } else if (t < 9.8) {
-      P = follow; look = head.clone().addScaledVector(f.fwd, 3).add(_a.set(0, -0.2, 0));
+      P = follow; look = AH.clone().addScaledVector(f.fwd, 3).add(_a.set(0, -0.2, 0));
     } else {
       const u = smoother(clamp((t - 9.8) / 1.5, 0, 1));
       const sh = head.clone().addScaledVector(f.right, 0.32).addScaledVector(f.fwd, -0.45).add(_a.set(0, 0.06, 0));
       P = bez(follow, sh, head, u);
-      look = head.clone().addScaledVector(f.fwd, 6).lerp(head.clone().addScaledVector(f.fwd, 3).add(_a.set(0, -0.2, 0)), 1 - u);
+      look = head.clone().addScaledVector(f.fwd, 6).lerp(AH.clone().addScaledVector(f.fwd, 3).add(_a.set(0, -0.2, 0)), 1 - u);
       if (P.distanceTo(head) < 0.5 && ex.root.visible) { ex.setVisible(false); this.world.arm.setVisible(true); this.world.arm.lower = 1; this.world.arm.lowerTarget = 0; }
     }
     this.camPos.copy(P);
     _m.lookAt(P, look, UP); this.camQuat.setFromRotationMatrix(_m);
-    if (t < 1.4) this.camQuat.slerpQuaternions(this.introFrom.quat, this.camQuat.clone(), smoother(t / 1.4));
-    if (t >= 11.3) {
-      const s = this.sOf(head);
-      this.beginLanding(s, false);
-    }
+    if (t < 1.4 && !this._heroEnd) this.camQuat.slerpQuaternions(this.introFrom.quat, this.camQuat.clone(), smoother(t / 1.4));
+    this.introLanding(t, head);
+  }
+  introLanding(t, head) { if (t >= 11.3) this.beginLanding(this.sOf(head), false); }
+  /** a smoothed copy of the hero's root and eye (two exponential stages, 6/s each); reset at each Play */
+  introAnchor(dt) {
+    const ex = this.world.explorer;
+    if (!this._anc) { this._anc = ex.root.position.clone(); this._anc1 = this._anc.clone(); this._ahd = ex.eye(new THREE.Vector3()); this._ahd1 = this._ahd.clone(); return; }
+    const k = 1 - Math.exp(-6 * dt), eye = ex.eye(this._eyeTmp || (this._eyeTmp = new THREE.Vector3()));   // two stages: the steps fade out
+    this._anc1.lerp(ex.root.position, k); this._anc.lerp(this._anc1, k); this._ahd1.lerp(eye, k); this._ahd.lerp(this._ahd1, k);
+  }
+  /** one continuous move (T = seconds since Play, CRANE_T0 .. HERO_T + 6): from his front the camera swings round him
+   *  (a small orbit, done by about half way) while it cranes up and back over the path (the stairs and the temple ahead),
+   *  and settles exactly into the follow pose behind him. Eased in and out; relative to the smoothed anchor */
+  craneCam(T) {
+    const A = this._anc, AH = this._ahd, f = this.route.frame(this.sOf(A), this._f || (this._f = {}));
+    const u = clamp((T - CRANE_T0) / (HERO_T + 6 - CRANE_T0), 0, 1), s = smoother(u), bump = Math.sin(Math.PI * s);
+    const a = lerp(0.2, Math.PI, smoother(u / 0.6)), rr = lerp(2.6, 2.9, s);
+    const P = _cp.copy(A).addScaledVector(f.fwd, Math.cos(a) * rr - 6.0 * bump).addScaledVector(f.right, Math.sin(a) * rr); P.y = A.y + lerp(1.3, 2.05, s) + 5.0 * bump;
+    const look = _cl.copy(A); look.y += 1.05;
+    look.lerp(_b.copy(AH).addScaledVector(f.fwd, 3).add(_a.set(0, -0.2, 0)), s).addScaledVector(f.fwd, 7 * bump); look.y += 0.4 * bump;
+    this.camPos.copy(P); _m.lookAt(P, look, UP); this.camQuat.setFromRotationMatrix(_m);
+  }
+
+  /** the hero's introduction, before the fly-over: out of a dip to dark the camera glides down from a wide view of the
+   *  valley to his front; he grins and punches the air; then craneCam swings round him and lifts away behind him */
+  heroCam(t, dt) {
+    const ex = this.world.explorer, R = this.route;
+    ex.ready = 0; ex.gaze = 0;
+    ex.pose(R, 0, (n) => this.plant(n), dt, {});
+    this.introAnchor(dt);
+    if (ex.sprite) ex.sprite.setClip(t > 2.7 && t < 3.9 ? 'frontCheer' : 'idle');
+    // the cheer: a small pop as the fist goes up (scale only)
+    if (ex.sprite) { const k = clamp((t - 2.7) / 0.5, 0, 1); ex.sprite.mesh.scale.setScalar(t > 2.7 && t < 3.2 ? 1 + 0.05 * Math.sin(Math.PI * k) : 1); }
+    if (t >= CRANE_T0) { this.craneCam(t); return; }
+    if (t < 0.3 && !this.reduced) { this.camPos.copy(this.introFrom.pos); this.camQuat.copy(this.introFrom.quat); return; }   // the veil is closing
+    const c = ex.root.position, f = R.frame(this.sOf(c), this._f || (this._f = {}));
+    const dist = lerp(3.1, 2.6, smooth((t - 1.8) / (CRANE_T0 - 1.8)));
+    const shot = _c.copy(c).addScaledVector(f.fwd, Math.cos(0.2) * dist).addScaledVector(f.right, Math.sin(0.2) * dist); shot.y = c.y + 1.3;
+    const look = _d.copy(c); look.y += 1.05;
+    const u = smoother((t - 0.3) / 2.3);
+    if (u < 1) {
+      const wide = _a.copy(c).addScaledVector(f.fwd, 10).addScaledVector(f.right, 4); wide.y = c.y + 6.5;
+      const mid = _b.copy(wide).lerp(shot, 0.55); mid.y += 1.2;
+      this.camPos.copy(bez(wide, mid, shot, u));
+    } else this.camPos.copy(shot);
+    _m.lookAt(this.camPos, look, UP); this.camQuat.setFromRotationMatrix(_m);
   }
 
   /** foot plant n for the intro walk + climb */
@@ -720,12 +891,7 @@ export class Game {
     const W = this.world;
     // movement
     switch (this.state) {
-      case 'title': {
-        this.titleCam();
-        const sway = Math.sin(this.t * 0.35) * 0.08;
-        this.camPos.x += sway; this.camPos.y += Math.sin(this.t * 0.27) * 0.04;
-        break;
-      }
+      case 'title': this.titleCam(); break; // its slow drift is part of titleCam
       case 'intro': this.introCam(this.st, dt); break;
       case 'landing': {
         const m = this.move; m.t += dt;
@@ -738,9 +904,10 @@ export class Game {
       case 'practice': case 'gate': case 'demo': case 'opening': case 'landing-wait': {
         if (this.state === 'gate' || this.state === 'demo') { const to = this.stopS(this.gateIdx); this.s = damp(this.s, to, 6, dt); }
         this.speed = 0; this.fpCam(this.s, dt);
+        if (this.drone && (this.state === 'gate' || this.state === 'demo')) this.droneCam(dt);
         if (this.state === 'practice') { const p = this.practicePane(); if (p && !p.intact && this.st > 0.1) this.afterPractice(); }
         const quiet = !this.narr.busy;
-        if (this.state === 'gate' && !this.solved && !this.trapping && !this.ui.enabled && quiet && this.st > 0.6) { this.ui.setEnabled(true); if (this.keyboardUser) this.ui.focusFirst(); }
+        if (this.state === 'gate' && !this.solved && !this.trapping && !this.ui.enabled && quiet && this.st > 0.6 && !this.arriving() && !this.tour.holds()) { this.ui.setEnabled(true); if (this.keyboardUser) this.ui.focusFirst(); }
         if (this.state === 'gate' && this.solved) { if (quiet) { if (this.quietSince == null) this.quietSince = this.t; if (this.t - this.quietSince >= 0.5 && this.t - (this.solvedAt ?? 0) >= 1.4) this.openGate(); } else this.quietSince = null; }
         if (this.state === 'demo' && this.demoHit && quiet && this.st > 2.2) { this.demoHit = false; this.timers.after(0.5, () => { if (this.state === 'demo') this.beginGate(0); }); }
         if (this.state === 'opening') { const g = this.curGate(); if (g.clear && !this.leaving) { this.leaving = true; this.timers.after(0.1, () => { this.leaving = false; this.afterOpen(); }); } }
@@ -770,14 +937,14 @@ export class Game {
     // lens shift eases toward the gate framing when stopped there, else 0
     const atGate = this.state === 'gate' || this.state === 'demo';
     let want = 0;
-    if (atGate) want = this.gateLens();
+    if (atGate) want = this.gateLens() * (this.drone ? 1 - this.drone.k : 1);
     else if (this.state === 'run' && this.move) want = this.gateLens() * smooth(1 - (this.move.T - this.move.t) / 1.4);
     else if (this.state === 'opening') { const g = this.curGate(); want = g && g.openT > 0 ? 0 : this.gateLens(); }
-    this.lens = damp(this.lens, want, atGate ? 5 : 2.5, dt || dtReal);
+    this.lens = this.drone ? want : damp(this.lens, want, atGate ? 5 : 2.5, dt || dtReal);
     this.w3d.setLensShift(this.state === 'title' || this.state === 'intro' ? 0 : this.lens);
     this.cam.position.copy(this.camPos); this.cam.quaternion.copy(this.camQuat);
     this.cam.updateMatrixWorld(true);
-    this.placePlayButton(); // the title's logo + Play button follow the stele (a no-op once the title is gone)
+    this.placePlayButton(); // the title's logo + Play button ride gate 1's door (a no-op once the title is gone)
     // throw timing: release ~0.12 s into the throw animation
     const arm = W.arm;
     if (this.pendingThrow) { this.pendingThrow.t += dt; if (this.pendingThrow.t >= 0.12) { const t = this.pendingThrow.target; this.pendingThrow = null; this.launch(t); } }
@@ -785,22 +952,22 @@ export class Game {
     W.boom.update(dt, arm.handWorld(_a));
     if (W.boom.busy && W.boom.phase === 'back' && this.returnSfx) { this.returnSfx = false; audio.sfx('return'); }
     // gates
-    const ask = (this.state === 'gate' || this.state === 'demo') && this.narr.busy && this.narr.cur && LEVELS[this.gateIdx] && this.narr.cur.key === LEVELS[this.gateIdx].question;
+    const ask = this.narr.busy && this.godSays(this.narr.cur.key, this.gateIdx); // his greeting, question, praise or wrong-answer line
     for (let k = 0; k < 8; k++) { const g = W.gate(k); if (g) { g.talking = ask && k === this.gateIdx; g.update(dt, this.t); } }
-    // stele disc spring back
     // scenes: light + ambience per area
     const id = this.state === 'title' || this.state === 'intro' ? 0 : this.route.chamberAt(this.s + 2);
     if (id !== this.areaId) { this.areaId = id; this.w3d.setPreset(PRESET[id]); audio.setScene(PRESET[id]); }
     W.update(this.t, dt);
     audio.update(dt, { speed: this.speed, footsteps: (this.state === 'run' && !this.sliding) || this.state === 'landing' || this.state === 'finale' });
     if (this.ui.gate) this.ui.layout(this.cam, this.w3d.width, this.w3d.height);
+    this.hand.update(dt); this.tour.update(dtReal);
   }
 
 
   afterPractice() {
     if (this.state !== 'practice') return;
     this.setState('landing-wait');
-    this.narr.say('voPracticeDone');
+    this.narr.say('voPracticeDone'); this.heroSay('heroHit'); // then the explorer, pleased
     this.timers.after(0.9, () => {
       this.needDemo = true;
       this.beginRun(0, 2.6, () => { this.gateIdx = 0; this.beginGate(0); });
@@ -866,8 +1033,10 @@ export class Game {
     const f = R.frame(sE, this._f || (this._f = {})), up = lift(sE);
     R.at(sE, 0, EYE + up, eye); R.at(sE, 0, 1.62 + up, head);
     R.at(sE - 2.0, 0.85, 1.86 + up, ots);
-    const push = cut ? 0 : smooth((t - F.land + 0.4) / (F.hold + 1.2)) * 0.3;
-    V.local(0.92, 1.72, L.stopZ + 1.95 - push, hold);
+    // the hero framing for the awakening, the flight and the landing: straight behind the explorer, the golden gem
+    // raised into the middle of the golden sun portal; a slow push-in through the hold
+    const push = cut ? 0 : smooth((t - F.land + 0.6) / (F.hold + 1.6)) * 0.42;
+    V.local(0.06, 1.78, L.stopZ + 2.9 - push, hold);
     const u = cut ? 1 : smoother((t - F.sep0) / (F.sep1 - F.sep0));
     const k = cut ? 1 : smoother((t - F.walkT + 0.8) / 2.0);
     const P = F.P;
@@ -880,10 +1049,10 @@ export class Game {
     const gp = cut ? 1 : clamp((t - F.lift) / F.fly, 0, 1);
     V.gemTo(gp, hand);
     V.gem.getWorldPosition(tmp);
-    look.copy(eye).addScaledVector(f.fwd, 6).add(_a.set(0, 0.35 * smooth(t / 1.6), 0));
+    look.copy(eye).addScaledVector(f.fwd, 6).add(_a.set(0, 0.8 * smooth(t / 1.8), 0));   // up a little: the hall lighting up
     const lookOts = _b.copy(head).addScaledVector(f.fwd, 3).lerp(tmp, smooth((t - F.sep0) / 3.5));
     look.lerp(lookOts, u);
-    const lookHold = V.local(0.12, 1.6, L.stopZ - 2.6, _c).lerp(tmp, 0.35);   // aimed low: the gem and hands sit above the end card
+    const lookHold = V.local(0.06, 2.05, L.stopZ - 2.4, _c).lerp(tmp, 0.25);   // aimed so the gem and hands sit above the end card
     look.lerp(lookHold, k);
     if (!F.lookSet || cut) { F.look.copy(look); F.lookSet = true; } else F.look.lerp(look, 1 - Math.exp(-7 * dt));
     this.camPos.copy(P);
@@ -894,25 +1063,38 @@ export class Game {
     this.s = Math.max(F.s0, sE - 2.0 * u);
     if (!F.entered && (cut || sE > F.S + 0.6)) { F.entered = true; V.enter(this.world.scene); if (cut) { this.s = F.S + 6; this.lens = 0; this.w3d.setPreset('exit', true); } }   // a clean cut: no lens ease either
     if (!F.room && this.areaId === 9) { F.room = true; audio.setScene('c6', 2.5); }
+    // the sealed vault hides the last chamber completely once the camera is inside: stop drawing it
+    if (!F.hid8 && V.group.worldToLocal(_a.copy(P)).z < L.zf - 0.8) { F.hid8 = true; const a8 = this.world.area(8); if (a8) a8.group.visible = false; }
     // the gem's light runs over the hands and scarf as it lands; a flare at the touch
     const band = cut ? 2 : lerp(-0.3, 1.5, clamp((t - F.land + 0.3) / 1.4, 0, 1));
     const glow = cut ? 0.55 : 0.55 * smooth((t - F.land + 0.6) / 0.7);
     const boost = cut ? 0.06 : Math.exp(-Math.pow((t - F.land) / 0.32, 2)) + 0.06 * smooth((t - F.land) / 0.6);
     V.light(band, glow, boost);
-    if (!cut && !F.lifted && t >= F.lift) { F.lifted = true; audio.sfx('gem', { k: 0 }); }
-    if (!cut && !F.landed && t >= F.land) { F.landed = true; audio.sfx('gem', { k: 6 }); audio.sfx('seal', { index: 7 }); }
+    // the vault's beats: the room wakes, the eight crystals light with a rising chime each, the gem awakens
+    V.stage(t, cut);
+    const pl = F.plan, cue = (id, at, fn) => { if (!cut && pl && t >= at && !F.cues.has(id)) { F.cues.add(id); fn(); } };
+    if (pl) {
+      cue('wave', pl.wave, () => audio.sfx('whoosh'));
+      for (let i = 0; i < 8; i++) cue('c' + i, pl.c0 + i * pl.dc, () => audio.sfx('gem', { k: i }));
+      cue('awake', pl.awake, () => audio.sfx('badge'));
+    }
+    if (!cut && !F.lifted && t >= F.lift) { F.lifted = true; audio.sfx('gem', { k: 8 }); }
+    if (!cut && !F.landed && t >= F.land) { F.landed = true; audio.sfx('gem', { k: 9 }); audio.sfx('seal', { index: 7 }); }
+    // the explorer: as the gem awakens, then with it in his hands (reduced motion: at the cut); not on a jump past them
+    if (!F.saw && pl && !cut && t >= pl.awake) { F.saw = true; if (t < F.land) this.heroSay('heroVault', () => this.state === 'finale'); }
+    if (!F.won && t >= (cut ? F.cutAt : F.land)) { F.won = true; if (t < F.cardAt - 0.5) this.heroSay('heroGem', () => this.state === 'finale'); }
     // hold on the collected gem, then the card (title, the badges and gems earned, Play again)
     if (!F.card && t >= F.cardAt) {
       F.card = true;
       audio.sfx('finale');
-      this.narr.say('finaleTitle', { replayable: false, caption: false }); // the card shows the title: no caption on top of it
+      this.sayNext('finaleTitle', { replayable: false, caption: false }); // the card shows the title: no caption on top of it (after the explorer)
       this.hud.say(window.T('finaleTitle'));
       this.hud.show(false);
       this.hud.showFinale(this.reduced, { badges: [...(this.badged || [])], gems: this.gems || 0 });
     }
   }
 
-  /** seat the title logo and Play button on the stele (js/ui/title.js) */
+  /** seat the title logo and Play button on gate 1's door (js/ui/title.js) */
   placePlayButton() { this.title.layout(this.cam, this.w3d.width, this.w3d.height); }
 }
 

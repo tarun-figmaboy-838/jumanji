@@ -3,10 +3,12 @@
 open-source Kokoro-82M text-to-speech model. A build tool only: the game never needs it (the clips are committed
 and load by relative path), and it needs no network once the model files are on disk.
 
-Which lines: every key that reaches the narrator (Narrator.say in js/game/game.js), in two voices
+Which lines: every key that reaches the narrator (Narrator.say in js/game/game.js), in ten voices (VOICES)
     NARRATOR    (warm guide)          voIntro, voPractice, voKeyboardPractice, voDemo, voPracticeDone,
                                       run2 .. run8 (the run instruction before each gate), finaleTitle
-    GATEKEEPER  (the god at each gate) q1 .. q8 (the gate questions), with a light stone-hall echo
+    HERO        (the explorer)        heroHello, heroHit, heroOpen1-4, heroFall1-2, heroRetry1-2, heroVault, heroGem
+    GOD1 .. GOD8 (one per gate)       godNHi (greeting), qN (the gate question), godNYes (praise),
+                                      godNNo1 / godNNo2 (gentle wrong-answer lines), with a light stone-hall echo
 The words come from locales/locales.json ("en"), the same key as the text. SPOKEN below only respells a line
 for the voice when its written form is not speakable (e.g. "x = ∠DAC"); it never changes the text on screen.
 
@@ -41,18 +43,36 @@ SR = 24000
 # transcribed back correctly by a speech recogniser; af_heart is the warmest, am_onyx the deepest and calmest
 VOICES = {
     'narrator': 'af_heart',    # warm, clear American female (Kokoro's best-graded voice)
-    'gatekeeper': 'am_onyx',   # deep (about 90 Hz), calm male: the god who asks each gate's question
+    'hero': 'am_michael',      # the explorer: warm, confident American male (about 120 Hz), upbeat
+    # the eight gods, one voice each to fit the art (js/world/gate.js THEME); every line transcribed back correctly
+    # by a local speech recogniser (faster-whisper small.en). hm_ / hf_ packs speak English through the 'a' pipeline
+    'god1': 'bm_george',       # the Serpent King: smooth British male, a semitone down
+    'god2': 'am_santa',        # the Sun King: warm, jolly
+    'god3': 'bf_emma',         # the Moon Queen: cool, clear British female
+    'god4': 'am_fenrir',       # the Lion Guardian: strong male, three semitones down (a bigger chest)
+    'god5': 'hm_omega',        # the Stone Giant: slow and deep, four semitones down
+    'god6': 'am_puck',         # the Eagle Guardian: crisp, quick, a semitone up (sharper)
+    'god7': 'hf_beta',         # the River Queen: soft, flowing female
+    'god8': 'am_onyx',         # the Tiger King: the deepest (about 90 Hz), calm
 }
-SPEED = {'narrator': 0.9, 'gatekeeper': 0.95}  # about 3 words / 4 syllables a second: clear for children
+SPEED = {'narrator': 0.9, 'hero': 1.0,  # about 3 words / 4 syllables a second: clear for children
+         'god1': 0.95, 'god2': 0.95, 'god3': 0.95, 'god4': 0.95, 'god5': 0.92, 'god6': 1.0, 'god7': 0.95, 'god8': 0.95}
+PITCH = {'god1': -1, 'god4': -3, 'god5': -4, 'god6': 1}  # semitones (same length: rendered faster, then resampled slower)
 GROUPS = {
     'narrator': ['voIntro', 'voPractice', 'voKeyboardPractice', 'voDemo', 'voPracticeDone',
                  'run2', 'run3', 'run4', 'run5', 'run6', 'run7', 'run8', 'finaleTitle'],
-    'gatekeeper': ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8'],
+    'hero': ['heroHello', 'heroHit', 'heroOpen1', 'heroOpen2', 'heroOpen3', 'heroOpen4',
+             'heroFall1', 'heroFall2', 'heroRetry1', 'heroRetry2', 'heroVault', 'heroGem'],
+    # each god: the greeting (first arrival), the gate question, the praise, two gentle wrong-answer lines
+    **{'god%d' % n: ['god%dHi' % n, 'q%d' % n, 'god%dYes' % n, 'god%dNo1' % n, 'god%dNo2' % n] for n in range(1, 9)},
 }
+# the paused UI tour (js/ui/tour.js): one narrator line per part of the screen it lights
+GROUPS['narrator'] += ['tourQuestion', 'tourBoard', 'tourAnswers', 'tourCoins', 'tourGems', 'tourReplay', 'tourPause']
 # how a line is said when its written form does not read aloud well (screen text is unchanged):
 #   key: (the English it respells, as in locales.json, what the voice says). The build stops if the English changed.
 SPOKEN = {
     'q6': ('Find x = ∠DAC.', 'Find x equals angle DAC.'),   # DAC read as the letters D, A, C
+    'q7': ('Find the hypotenuse x.', 'Find the hypotenuse, x.'),   # a breath before x (else heard as 'eggs')
 }
 
 TARGET_RMS_DB = -18.0   # active-speech RMS, dBFS
@@ -139,7 +159,8 @@ class Kokoro:
         if not path.is_file():
             sys.exit('missing voice file %s' % path)
         self.torch.manual_seed(0)  # the vocoder adds a little noise: seed it so every build is identical
-        parts = [r.audio.numpy() for r in self.pipes[voice[0]](text, voice=str(path), speed=speed, split_pattern=None)
+        pipe = self.pipes.get(voice[0], self.pipes['a'])  # other packs (hm_, hf_) speak English through 'a'
+        parts = [r.audio.numpy() for r in pipe(text, voice=str(path), speed=speed, split_pattern=None)
                  if r.audio is not None]
         if not parts:
             sys.exit('no audio for %r' % text)
@@ -151,10 +172,14 @@ class Kokoro:
 
 
 def render(tts, key, text, group):
-    y = tts.say(text, VOICES[group], SPEED[group])
+    p = PITCH.get(group, 0)
+    r = 2 ** (-p / 12.0)                      # a pitch shift that keeps the length: speak faster by r, play slower by r
+    y = tts.say(text, VOICES[group], SPEED[group] * r)
+    if p:
+        y = np.interp(np.arange(0, len(y) - 1, 1 / r), np.arange(len(y)), y).astype(np.float32)
     y = y - y.mean()
     y = trim(y)
-    if group == 'gatekeeper':
+    if group.startswith('god'):               # the gods speak in a stone hall
         y = trim(stone_hall(y), floor_db=-40.0)
     return normalize(y)
 

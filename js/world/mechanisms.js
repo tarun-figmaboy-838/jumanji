@@ -103,6 +103,10 @@ const BUILDERS = {
       splitTower(b, tm, { w: 3.8, d: 3.0, h: 11.5, sx, tiers: 6 });
       wall(b, m, { x0: sx > 0 ? OW / 2 + 2.2 : -16, x1: sx > 0 ? 16 : -OW / 2 - 2.2, z: -0.5, h: 2.4, t: 0.7 });
     }
+    // the split towers are joined above the door by a stone panel and a carved band, set back behind the leaves:
+    // seen from high up (the arrival drone, the title) there is no slot looking into the hall beyond
+    put(b, 'stone', xf(rbox(OW + 0.3, 2.2, 1.1, 0.05), [0, OH + 1.1, -1.3]), m, false);
+    put(b, 'carve', xf(rbox(OW + 0.5, 0.45, 1.3, 0.05), [0, OH + 2.2 + 0.22, -1.3]), m, false);
     const slabs = [-1, 1].map((sx) => {
       const g = new THREE.Group();
       const s = ashlar(mats, OW / 2, OH, { cx: sx * OW / 4, seed: 11 + sx });
@@ -187,11 +191,14 @@ const BUILDERS = {
     for (let i = -2; i <= 2; i++) put(b, 'stone', xf(finialGeo(0.9 - Math.abs(i) * 0.12, 0.2), [i * 2.0, OH + 4.55, -0.4]), m, false);
     // the gorge lip beyond the door
     put(b, 'stoneDark', xf(rbox(OW + 2, 0.6, 0.8, 0.05), [0, -0.3, -0.85]), m, false);
+    // a carved tympanum closes the arch above the door (it used to look through to empty space); set behind the
+    // arch and beyond the falling slab's reach (radius ~6.7 m about the hinge)
+    put(b, 'carve', xf(rbox(OW + 1.0, 3.7, 0.6, 0.05), [0, OH + 0.3 + 1.85, -1.5]), m, false);
     const brace = new THREE.Group(); brace.position.set(-OW / 2 + 0.3, 0.3, 0.14); door.add(brace);
-    const blen = Math.hypot(OW - 0.6, OH - 0.6);
+    const blen = Math.hypot(OW - 0.6, OH - 2.6);   // kept low enough to stay behind the question tablet's arch
     brace.add(mesh(xf(rbox(blen, 0.26, 0.14, 0.04), [blen / 2, 0, 0]), mats.bronzeMove));
     brace.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 14).rotateX(Math.PI / 2), mats.bronzeMove));
-    const ang0 = Math.atan2(OH - 0.6, OW - 0.6);
+    const ang0 = Math.atan2(OH - 2.6, OW - 0.6);
     brace.rotation.z = ang0;
     const hinge = new THREE.Group(); hinge.position.set(0, -0.45, -0.45); door.add(hinge);
     const slab = ashlar(mats, OW - 0.1, OH + 0.45, { back: 0, front: 0.45, seed: 23 }); hinge.add(slab);

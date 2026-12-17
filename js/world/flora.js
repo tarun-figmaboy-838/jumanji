@@ -140,6 +140,59 @@ export function species(name) {
       add('leaf', merge(L));
       return { parts, r: 0.5, h: 6 };
     }
+    if (name === 'treeMid') {
+      // the middle storey: a short, leaning trunk and a broad low crown (fills the view between the floor and the canopy)
+      const H = 7.5, lean = r.range(-0.5, 0.5);
+      const pts = []; for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push([lean * t * t * 1.6 + Math.sin(t * 4) * 0.18, t * H, Math.cos(t * 3) * 0.15]); }
+      const trunk = tube(pts, 0.36, 10, 7, (t) => 1 - t * 0.6);
+      const br = [], tops = [];
+      for (let k = 0; k < 5; k++) {
+        const a = k / 5 * TAU + r.range(0, 0.8), y0 = H * r.range(0.45, 0.7), len = r.range(2.2, 3.4);
+        const e = [Math.cos(a) * len + lean, y0 + len * 0.55, Math.sin(a) * len];
+        br.push(tube([[lean * 0.6, y0, 0], [Math.cos(a) * len * 0.5 + lean * 0.8, y0 + len * 0.35, Math.sin(a) * len * 0.5], e], 0.13, 4, 5, (t) => 1 - t * 0.6));
+        tops.push(e);
+      }
+      tops.push([lean * 1.6, H + 0.4, 0]);
+      const tg = merge([trunk, ...br]); contactAO(tg, 0, 2, 0.45); swayByHeight(tg, H * 0.4, H * 1.3, 2, 0.3);
+      add('trunk', tg);
+      const blobs = tops.map((p, i) => xf(foliageBlob(r.range(2.0, 2.7) * (i === tops.length - 1 ? 1.2 : 1), 1, (x, y, z) => noise3(x + i * 2.3, y, z + 4), 0xa3c457, 0x2b5221, 0.58), p));
+      const cg = merge(blobs); swayByHeight(cg, H * 0.4, H * 1.4, 1.5, 0.45);
+      add('foliage', cg);
+      return { parts, r: 1.8, h: H + 2.5 };
+    }
+    if (name === 'crown' || name === 'crownLo') {
+      // a far canopy crown: a cluster of foliage blobs with no trunk (it stands in the canopy carpet of the far
+      // hills). crownLo uses the coarsest blobs for the farthest hills. Unlit by shadows, never swaying.
+      const det = name === 'crown' ? 1 : 0, blobs = [];
+      const spec = [[0, 0.62, 0, 1.0], [0.55, 0.42, 0.25, 0.68], [-0.45, 0.38, -0.35, 0.72], [0.05, 0.5, 0.6, 0.6]];
+      spec.slice(0, det ? 4 : 3).forEach(([x, y, z, s], i) => blobs.push(xf(foliageBlob(s, det, (a, b2, c) => noise3(a * 2 + i * 3.1, b2 * 2, c * 2), 0x93b850, 0x1d3c19, 0.66), [x, y, z])));
+      const g = merge(blobs); swayConst(g, 0);
+      add('foliageStill', g);
+      return { parts, r: 1, h: 1.4 };
+    }
+    if (name === 'taro') {
+      // elephant ears: big heart-shaped leaves on long arching stalks
+      const L = [], st = [];
+      for (let k = 0; k < 6; k++) {
+        const yaw = k / 6 * TAU + r.range(-0.3, 0.3), h = r.range(0.9, 1.5), out = r.range(0.25, 0.5);
+        const tip = [Math.sin(yaw) * out, h, -Math.cos(yaw) * out];
+        st.push(tube([[0, 0, 0], [tip[0] * 0.4, h * 0.6, tip[2] * 0.4], tip], 0.03, 4, 4));
+        const f = frond(3, yaw, r.range(-0.35, 0.15), r.range(0.9, 1.25), 0.95, 0.25, 0.4, 0xffffff, 5, (t) => Math.sin(t * Math.PI * 0.95 + 0.15) * 0.95 + 0.05);
+        xf(f, tip); L.push(f);
+      }
+      const sg = merge(st); paint(sg, 0x5f8a36); swayByHeight(sg, 0, 1.5, 2, 0.15);
+      add('leaf', merge([...L, sg]));
+      return { parts, r: 1.2, h: 2 };
+    }
+    if (name === 'fernTree') {
+      // tree fern: a slim shaggy trunk with a crown of long arching fronds
+      const H = r.range(2.6, 3.4), lean = r.range(-0.3, 0.3);
+      const trunk = tube([[0, 0, 0], [lean * 0.4, H * 0.5, 0], [lean, H, 0.1]], 0.16, 6, 6, (t) => 1.25 - t * 0.35);
+      contactAO(trunk, 0, 1.2, 0.5); swayByHeight(trunk, 0, H, 2, 0.15); add('trunk', trunk);
+      const L = []; for (let k = 0; k < 9; k++) { const f = frond(1, k / 9 * TAU + r.range(-0.2, 0.2), r.range(0.1, 0.5), r.range(1.9, 2.5), 0.8, 0.5, 0.2, 0xffffff, 7); xf(f, [lean, H, 0.1]); L.push(f); }
+      add('leaf', merge(L));
+      return { parts, r: 1.6, h: H + 1 };
+    }
     if (name === 'rock') {
       const g = rockGeo(1, 3.1, 0.6); contactAO(g, -0.15, 0.6, 0.55); swayConst(g, 0); add('stoneDark', g);
       return { parts, r: 1, h: 0.8 };
@@ -154,16 +207,21 @@ export function species(name) {
 
 /** collects instance placements per species and builds InstancedMeshes */
 export class Forest {
-  constructor(mats) { this.mats = mats; this.items = new Map(); }
-  add(name, matrix) { if (!this.items.has(name)) this.items.set(name, []); this.items.get(name).push(matrix.clone()); }
+  constructor(mats) { this.mats = mats; this.items = new Map(); this.tints = new Map(); }
+  /** color (optional): a per-instance tint multiplied into the vertex colours (variety at no draw-call cost) */
+  add(name, matrix, color = null) {
+    if (!this.items.has(name)) { this.items.set(name, []); this.tints.set(name, []); }
+    this.items.get(name).push(matrix.clone()); this.tints.get(name).push(color);
+  }
   build({ shadows = true } = {}) {
-    const group = new THREE.Group();
+    const group = new THREE.Group(), white = new THREE.Color(1, 1, 1);
     for (const [name, list] of this.items) {
-      const sp = species(name);
+      const sp = species(name), tints = this.tints.get(name), tinted = tints.some(Boolean);
       for (const { key, geo } of sp.parts) {
         const mat = this.mats[key];
         const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach((m, i) => im.setMatrixAt(i, m));
+        if (tinted) tints.forEach((c, i) => im.setColorAt(i, c || white));
         im.instanceMatrix.needsUpdate = true;
         im.computeBoundingSphere();
         im.castShadow = shadows && (key === 'trunk' || key === 'foliage' || key === 'stone' || key === 'stoneDark') && sp.h > 3;

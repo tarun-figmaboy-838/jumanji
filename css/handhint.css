@@ -1,0 +1,17 @@
+/* =====================================================================
+   The hint hand (js/ui/handhint.js): a simple drawn hand (one flat SVG path) that taps the thing to hit. A screen overlay that never
+   takes input. Moved by transform only (translate the fingertip onto the target, scale for the press);
+   the ripple at the fingertip scales and fades. Animate only transform/opacity.
+   ===================================================================== */
+.handhint { position: fixed; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; --hw: 72px; }
+.handhint.is-held { visibility: hidden; }
+/* the fingertip sits at the element's origin: translate3d(x, y) puts it on the target */
+.handhint__hand { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; }
+.handhint__press { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.handhint__svg { position: absolute; display: block; width: var(--hw); height: calc(var(--hw) * 1.2); overflow: visible;
+  left: calc(var(--hw) * -0.4); top: calc(var(--hw) * -0.05);
+  transform: rotate(-14deg); transform-origin: 40% 4.17%; }
+/* the tap ripple: a gold ring with a jade rim, centred on the fingertip */
+.handhint__ripple { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; opacity: 0;
+  border: 4px solid #ffd98a; box-shadow: 0 0 0 2px rgba(10, 40, 38, .55), 0 0 14px rgba(255, 210, 120, .75), inset 0 0 10px rgba(255, 230, 160, .6); }
+@media (max-height: 500px) { .handhint { --hw: 60px; } .handhint__ripple { width: 50px; height: 50px; margin: -25px 0 0 -25px; border-width: 3px; } }

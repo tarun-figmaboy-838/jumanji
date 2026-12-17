@@ -11,16 +11,25 @@ import { rng, TAU } from '../core/util.js';
 export function birds({ center, radius = 30, height = 0, count = 9, seed = 3, color = 0x2b2a24 }) {
   const r = rng(seed);
   const wing = new THREE.BufferGeometry();
-  // body + two wings (wing tips flagged by aTip)
-  const pos = [0, 0, -0.35, 0, 0.04, 0.3, 0, -0.03, 0.3, /* L */ 0, 0, -0.12, -0.9, 0.0, 0.05, 0, 0, 0.18, /* R */ 0, 0, -0.12, 0, 0, 0.18, 0.9, 0.0, 0.05];
-  const tip = [0, 0, 0, 0, 1, 0, 0, 0, 1];
+  // body, tail fan, and two jointed wings (inner + swept outer); aTip: 0 at the root, 0.45 at the wrist, 1 at the tip
+  const W = (sx) => { const rf = [sx * 0.06, 0, -0.14], rb = [sx * 0.06, 0, 0.12], mf = [sx * 0.55, 0, -0.08], mb = [sx * 0.55, 0, 0.15], tp = [sx * 1.08, 0, 0.26];
+    return { p: [...rf, ...mf, ...rb, ...rb, ...mf, ...mb, ...mf, ...tp, ...mb], t: [0, 0.45, 0, 0, 0.45, 0.45, 0.45, 1, 0.45] }; };
+  const L = W(-1), Rw = W(1);
+  const pos = [0, 0.02, -0.46, 0.08, 0, 0.06, -0.08, 0, 0.06, /* tail */ 0, 0, 0.04, 0.14, 0, 0.44, -0.14, 0, 0.44, ...L.p, ...Rw.p];
+  const tip = [0, 0, 0, 0, 0, 0, ...L.t, ...Rw.t];
   wing.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   wing.setAttribute('aTip', new THREE.Float32BufferAttribute(tip, 1));
   wing.computeVertexNormals();
+  const u = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uC: { value: new THREE.Color(color) } }]); u.uTime = uniforms.uTime;   // the shared clock (merge would freeze it)
   const mat = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: uniforms.uTime, uC: { value: new THREE.Color(color) } }]),
+    uniforms: u,
     vertexShader: `attribute float aTip; uniform float uTime;\n#include <fog_pars_vertex>\n
-      void main(){ vec3 p = position; float ph = float(gl_InstanceID) * 1.7; p.y += aTip * sin(uTime * 7.0 + ph) * 0.55;
+      void main(){ vec3 p = position; float ph = float(gl_InstanceID) * 1.7;
+        // bursts of flapping, then long glides on slightly raised wings; the outer wing bends more than the inner
+        float g = smoothstep(-0.1, 0.5, sin(uTime * 0.42 + ph * 2.3));
+        float flap = sin(uTime * (7.5 + mod(ph, 2.5)) + ph) * 0.62 * g + (1.0 - g) * 0.1;
+        p.y += (aTip * 0.45 + aTip * aTip * 0.55) * flap * 1.1;
+        p.x *= 1.0 - aTip * abs(flap) * 0.12;
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>\n}`,
     fragmentShader: `uniform vec3 uC;\n#include <fog_pars_fragment>\nvoid main(){ gl_FragColor = vec4(uC, 1.0);\n#include <colorspace_fragment>\n\n#include <fog_fragment>\n}`,
     side: THREE.DoubleSide, fog: true,
