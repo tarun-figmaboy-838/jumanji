@@ -73,6 +73,10 @@ assets/               fonts/, audio/, VO/en/, models/ (GLB), images/
 tools/                serve.py, build_locales.py, build_vo.py, blender/, tests/, check.mjs, qa/
 ```
 
+## Deploy
+
+The game is static files served from the repository root; the built `js/prism-break.js` is committed, so a host needs no install or build. `vercel.json` tells Vercel exactly that (no install, no build, serve `.`).
+
 ## Build and test (development only)
 
 Node 20+ and the dev dependencies (`npm install`) are needed only to rebuild. The game itself needs neither.
