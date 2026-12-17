@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Build the English voice-over: assets/VO/en/<key>.m4a, one clip per narrated key, made LOCALLY with the
+open-source Kokoro-82M text-to-speech model (Apache-2.0). A build tool only: the game never needs it (the clips are
+committed and load by relative path) and it needs no network once the model files are on disk.
+
+The words come from locales/locales.json ("en"): the key's '<key>Say' variant when there is one (a respelling that
+reads aloud well, e.g. "forty degrees" for "40°"), else the key's own text. The text on screen is never changed.
+
+Setup (once, outside the game folder):
+    uv venv --python 3.11 <venv>
+    uv pip install --python <venv> "kokoro==0.9.4" soundfile numpy
+    Model files from Hugging Face hexgrad/Kokoro-82M in one folder: config.json, kokoro-v1_0.pth, voices/af_heart.pt
+Run (macOS: AAC is encoded with /usr/bin/afconvert):
+    <venv>/bin/python tools/build_vo.py --model-dir <model-dir>             # all clips
+    <venv>/bin/python tools/build_vo.py --model-dir <model-dir> --only g4Success
+    python3 tools/build_locales.py                                          # list them (with seconds) in locales/voice.js
+
+Each clip: Kokoro af_heart at 24 kHz, a little slower than normal (SPEED) -> silence trimmed -> loudness matched
+(speech about -18 dBFS RMS, peaks no higher than -1 dBFS) -> AAC-LC, mono, 24 kHz, 48 kbps in .m4a.
+"""
+import argparse, json, os, pathlib, shutil, subprocess, sys, tempfile
+
+os.environ.setdefault('HF_HUB_OFFLINE', '1')  # local files only: never reach for the network
+
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+LOCALES = ROOT / 'locales' / 'locales.json'
+OUT = ROOT / 'assets' / 'VO' / 'en'
+SR = 24000
+VOICE = 'af_heart'   # warm, clear narrator
+SPEED = 0.9
+KEYS = (['s02Mission', 's03Practice', 's04Demo']
+        + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2', 'Success')]
+        + ['s20Voice'])
+
+TARGET_RMS_DB, PEAK_DB = -18.0, -1.0
+LEAD, TAIL = 0.04, 0.10
+
+
+def db(x):
+    return 20 * np.log10(max(float(x), 1e-12))
+
+
+def frame_rms(y, n):
+    k = len(y) // n
+    if k == 0:
+        return np.array([np.sqrt(np.mean(y ** 2))]) if len(y) else np.zeros(1)
+    return np.sqrt(np.mean(y[:k * n].reshape(k, n) ** 2, axis=1))
+
+
+def trim(y, floor_db=-42.0):
+    n = SR // 100
+    e = frame_rms(y, n)
+    on = np.nonzero(e > e.max() * 10 ** (floor_db / 20))[0]
+    if not len(on):
+        return y
+    a = max(0, on[0] * n - int(LEAD * SR))
+    b = min(len(y), (on[-1] + 1) * n + int(TAIL * SR))
+    y = y[a:b].copy()
+    fi, fo = int(0.005 * SR), int(0.03 * SR)
+    y[:fi] *= np.linspace(0, 1, fi)
+    y[-fo:] *= np.linspace(1, 0, fo)
+    return y
+
+
+def active_rms(y):
+    e = frame_rms(y, SR // 100)
+    act = e[e > e.max() * 10 ** (-30 / 20)]
+    return float(np.sqrt(np.mean(act ** 2))) if len(act) else 1e-9
+
+
+def normalize(y):
+    g = 10 ** ((TARGET_RMS_DB - db(active_rms(y))) / 20)
+    g = min(g, 10 ** (PEAK_DB / 20) / max(np.abs(y).max(), 1e-9))
+    return (y * g).astype(np.float32)
+
+
+class Kokoro:
+    def __init__(self, model_dir):
+        import warnings
+        warnings.filterwarnings('ignore')
+        import torch
+        from kokoro import KModel, KPipeline
+        self.torch = torch
+        self.dir = pathlib.Path(model_dir)
+        model = KModel(repo_id='hexgrad/Kokoro-82M', config=str(self.dir / 'config.json'),
+                       model=str(self.dir / 'kokoro-v1_0.pth')).to('cpu').eval()
+        self.pipe = KPipeline(lang_code='a', repo_id='hexgrad/Kokoro-82M', model=model)
+
+    def say(self, text):
+        path = self.dir / 'voices' / (VOICE + '.pt')
+        if not path.is_file():
+            sys.exit('missing voice file %s' % path)
+        self.torch.manual_seed(0)  # the vocoder adds a little noise: seed it so every build is identical
+        parts = [r.audio.numpy() for r in self.pipe(text, voice=str(path), speed=SPEED, split_pattern=None)
+                 if r.audio is not None]
+        if not parts:
+            sys.exit('no audio for %r' % text)
+        gap = np.zeros(int(0.12 * SR), np.float32)
+        out = parts[0]
+        for p in parts[1:]:
+            out = np.concatenate([out, gap, p])
+        return out.astype(np.float32)
+
+
+def encode(y, wav, m4a):
+    import soundfile as sf
+    sf.write(str(wav), y, SR, subtype='PCM_16')
+    subprocess.run(['afconvert', '-f', 'm4af', '-d', 'aac@%d' % SR, '-b', '48000', '-q', '127', '-c', '1',
+                    str(wav), str(m4a)], check=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--model-dir', default=os.environ.get('KOKORO_MODEL_DIR'))
+    ap.add_argument('--only', default='', help='comma-separated keys to build (default: all)')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+
+    en = json.loads(LOCALES.read_text(encoding='utf-8'))['en']
+    only = set(filter(None, a.only.split(',')))
+    if only - set(KEYS):
+        sys.exit('not a voiced key: %s' % ', '.join(sorted(only - set(KEYS))))
+    jobs = []
+    for key in KEYS:
+        if key not in en:
+            sys.exit('key %r is not in locales.json "en"' % key)
+        if not only or key in only:
+            jobs.append((key, en.get(key + 'Say', en[key])))
+    if a.dry_run:
+        for key, text in jobs:
+            print('%-12s %s' % (key, text))
+        return
+    if not a.model_dir:
+        sys.exit('give --model-dir (or KOKORO_MODEL_DIR)')
+    if not shutil.which('afconvert'):
+        sys.exit('afconvert (macOS) is needed to encode AAC')
+
+    tts = Kokoro(a.model_dir)
+    OUT.mkdir(parents=True, exist_ok=True)
+    total = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for key, text in jobs:
+            y = normalize(trim(tts.say(text) - 0))
+            m4a = OUT / (key + '.m4a')
+            encode(y, pathlib.Path(tmp) / (key + '.wav'), m4a)
+            total += m4a.stat().st_size
+            print('%-12s %5.2f s  %5.1f KB  %s' % (key, len(y) / SR, m4a.stat().st_size / 1024, text), flush=True)
+    print('%d clips, %.2f MB -> %s' % (len(jobs), total / 1048576, OUT.relative_to(ROOT)))
+    print('next: python3 tools/build_locales.py')
+
+
+if __name__ == '__main__':
+    main()

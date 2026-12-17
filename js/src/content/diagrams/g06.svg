@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" role="img" data-i18n-aria-label="g6Diag" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
+<path data-part="region" d="M110.000,265.000 L110.000,43.000 L302.258,154.000 Z" stroke="none" stroke-width="0" fill="#154665" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ab" d="M110.000,265.000 L110.000,43.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="bc" d="M110.000,43.000 L494.515,265.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ca" d="M494.515,265.000 L110.000,265.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ad" d="M110.000,265.000 L302.258,154.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="tick" d="M100.000,154.000 L120.000,154.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="tick" d="M211.129,89.840 L201.129,107.160" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="tick" d="M201.129,200.840 L211.129,218.160" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="square" d="M132.000,265.000 v-22 h-22" stroke="#8BE6FF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M172.354,229.000 A72 72 0 0 1 182.000,265.000" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="84.00" y="282.84" font-size="26" fill="#F5FAFF">A</text>
+<text x="84.00" y="42.84" font-size="26" fill="#F5FAFF">B</text>
+<text x="520.00" y="282.84" font-size="26" fill="#F5FAFF">C</text>
+<text x="317.00" y="141.84" font-size="26" fill="#F5FAFF">D</text>
+<text x="207.00" y="251.54" font-size="31" fill="#F5FAFF">x</text>
+</svg>

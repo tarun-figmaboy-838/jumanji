@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" role="img" data-i18n-aria-label="g3Diag" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
+<path data-part="ab" d="M128.000,58.000 L472.000,58.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="bc" d="M472.000,58.000 L472.000,264.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ca" d="M472.000,264.000 L128.000,58.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="square" d="M450,58 v22 h22" stroke="#8BE6FF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="300.00" y="37.54" font-size="31" fill="#F5FAFF">A</text>
+<text x="278.00" y="201.54" font-size="31" fill="#F5FAFF">B</text>
+<text x="504.00" y="171.54" font-size="31" fill="#F5FAFF">C</text>
+</svg>

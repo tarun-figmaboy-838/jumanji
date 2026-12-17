@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#071A20" />
+  <title data-i18n="docTitle">Prism Break</title>
+  <link rel="icon" href="assets/images/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/fonts.css" />
+  <link rel="stylesheet" href="css/game.css" />
+  <link rel="stylesheet" href="css/gate.css" />
+  <script src="locales/locales.js"></script>
+  <script src="locales/voice.js"></script>
+  <script src="js/i18n.js"></script>
+</head>
+<body class="is-booting">
+  <!-- the whole course: one Three.js renderer -->
+  <canvas id="view" class="view" aria-hidden="true"></canvas>
+  <div class="edge" id="edge" aria-hidden="true"></div>
+  <div class="fade" id="fade" aria-hidden="true"></div>
+  <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+  <div class="reticle" id="reticle" aria-hidden="true" hidden></div>
+
+  <!-- S01 title -->
+  <section class="title" id="title" hidden>
+    <!-- the wordmark (designed with Figma AI, assets/images/title.svg); its name comes from the locale -->
+    <h1 class="title__logo" id="title-logo" role="img" data-i18n-aria-label="titleWord">
+      <svg class="logo" id="logo-svg" viewBox="40 60 1130 180" aria-hidden="true" focusable="false">
+        <defs>
+          <clipPath id="logo-clip"><path d="M89.25 85H145.25L164.1 106L158.25 145L133.1 166H108.1L100.75 215H69.75L89.25 85ZM116.05 113L112.15 139H128.15L132.05 113H116.05Z"/><path d="M182.25 85H240.25L259.1 106L253.7 142L233 160L248.75 215H213.75L201.1 166L193.75 215H162.75L182.25 85ZM209.05 113L205.15 139H223.15L227.05 113H209.05Z"/><path d="M282.25 85H313.25L293.75 215H262.75L282.25 85Z"/><path d="M349.25 85H408.25L404.05 113H355.05L351.75 135H380.75L397.75 155L391.9 194L367.75 215H308.75L312.95 187H361.95L365.55 163H337.55L319.7 142L325.1 106L349.25 85Z"/><path d="M404.75 215L424.25 85H455.25L468.8 128L495.25 85H526.25L506.75 215H476.75L487.7 142L460.55 183L445.7 142L434.75 215H404.75Z"/><path d="M565.25 85H625.25L643.1 106L638.45 137L623.5 150L636.25 165L631.9 194L607.75 215H545.75L565.25 85ZM592.2 112L588.45 137H608.45L612.2 112H592.2ZM584.55 163L580.8 188H601.8L605.55 163H584.55Z"/><path d="M663.25 85H721.25L740.1 106L734.7 142L714 160L729.75 215H694.75L682.1 166L674.75 215H643.75L663.25 85ZM690.05 113L686.15 139H704.15L708.05 113H690.05Z"/><path d="M763.25 85H833.25L829.05 113H790.05L786.6 136H820.6L816.55 163H782.55L778.95 187H817.95L813.75 215H743.75L763.25 85Z"/><path d="M940.55 83H844.55L824.45 217H920.45L940.55 83Z"/><path d="M844.35 151L865.7 162L880.9 154L897.65 169L924 160L897.45 177L878.85 161L863.65 169L841.45 157L844.35 151Z"/><path d="M897.2 172L884.35 191L887.75 215H880.75L880.5 190L897.2 172Z"/><path d="M865.25 165L854.4 184L858.65 169L865.25 165Z"/><path d="M826.75 215L872.25 85H910.25L916.75 215H885.75L885.95 187H864.95L856.75 215H826.75ZM873 160H886L886.45 117L873 160Z"/><path d="M951.25 85H982.25L974.9 134L1009.25 85H1044.25L999.8 148L1026.75 215H990.75L970.55 163L962.75 215H931.75L951.25 85Z"/><path d="M1088 107L1141 144L1103 195L1053 156L1088 107Z"/><path d="M1088 107L1094 149L1053 156L1088 107Z"/><path d="M1088 107L1141 144L1094 149L1088 107Z"/><path d="M1094 149L1141 144L1103 195L1094 149Z"/><path d="M1053 156L1094 149L1103 195L1053 156Z"/><path d="M1053 156L1094 149M1094 149L1088 107M1094 149L1141 144M1094 149L1103 195"/></clipPath>
+          <linearGradient id="logo-sheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0" /><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.95" /><stop offset="1" stop-color="#FFFFFF" stop-opacity="0" /></linearGradient>
+<linearGradient id="paint0_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint2_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint3_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint4_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint5_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint6_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint7_linear_0_1" x1="19.2501" y1="85" x2="19.2501" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint8_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+<linearGradient id="paint9_linear_0_1" x1="19.25" y1="85" x2="19.25" y2="215" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.76" stop-color="#7FF3FF"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+</defs>
+        <g class="logo__word"><g>
+<g>
+<g>
+<path d="M89.25 85H145.25L164.1 106L158.25 145L133.1 166H108.1L100.75 215H69.75L89.25 85ZM116.05 113L112.15 139H128.15L132.05 113H116.05Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint0_linear_0_1)"/>
+</g>
+<g>
+<path d="M182.25 85H240.25L259.1 106L253.7 142L233 160L248.75 215H213.75L201.1 166L193.75 215H162.75L182.25 85ZM209.05 113L205.15 139H223.15L227.05 113H209.05Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint1_linear_0_1)"/>
+</g>
+<g>
+<path d="M282.25 85H313.25L293.75 215H262.75L282.25 85Z" fill="url(#paint2_linear_0_1)"/>
+</g>
+<g>
+<path d="M349.25 85H408.25L404.05 113H355.05L351.75 135H380.75L397.75 155L391.9 194L367.75 215H308.75L312.95 187H361.95L365.55 163H337.55L319.7 142L325.1 106L349.25 85Z" fill="url(#paint3_linear_0_1)"/>
+</g>
+<g>
+<path d="M404.75 215L424.25 85H455.25L468.8 128L495.25 85H526.25L506.75 215H476.75L487.7 142L460.55 183L445.7 142L434.75 215H404.75Z" fill="url(#paint4_linear_0_1)"/>
+</g>
+<g>
+<path d="M565.25 85H625.25L643.1 106L638.45 137L623.5 150L636.25 165L631.9 194L607.75 215H545.75L565.25 85ZM592.2 112L588.45 137H608.45L612.2 112H592.2ZM584.55 163L580.8 188H601.8L605.55 163H584.55Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint5_linear_0_1)"/>
+</g>
+<g>
+<path d="M663.25 85H721.25L740.1 106L734.7 142L714 160L729.75 215H694.75L682.1 166L674.75 215H643.75L663.25 85ZM690.05 113L686.15 139H704.15L708.05 113H690.05Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint6_linear_0_1)"/>
+</g>
+<g>
+<path d="M763.25 85H833.25L829.05 113H790.05L786.6 136H820.6L816.55 163H782.55L778.95 187H817.95L813.75 215H743.75L763.25 85Z" fill="url(#paint7_linear_0_1)"/>
+</g>
+<g>
+<mask style="mask-type:luminance" maskUnits="userSpaceOnUse" x="824" y="83" width="117" height="134">
+<g>
+<path d="M940.55 83H844.55L824.45 217H920.45L940.55 83Z" fill="white"/>
+<path d="M844.35 151L865.7 162L880.9 154L897.65 169L924 160L897.45 177L878.85 161L863.65 169L841.45 157L844.35 151Z" fill="black"/>
+<path d="M897.2 172L884.35 191L887.75 215H880.75L880.5 190L897.2 172Z" fill="black"/>
+<path d="M865.25 165L854.4 184L858.65 169L865.25 165Z" fill="black"/>
+</g>
+</mask>
+<g mask="url(#mask0_0_1)">
+<g>
+<path d="M826.75 215L872.25 85H910.25L916.75 215H885.75L885.95 187H864.95L856.75 215H826.75ZM873 160H886L886.45 117L873 160Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint8_linear_0_1)"/>
+</g>
+</g>
+</g>
+<g>
+<path d="M951.25 85H982.25L974.9 134L1009.25 85H1044.25L999.8 148L1026.75 215H990.75L970.55 163L962.75 215H931.75L951.25 85Z" fill="url(#paint9_linear_0_1)"/>
+</g>
+</g>
+<g>
+<path d="M1088 107L1141 144L1103 195L1053 156L1088 107Z" fill="#7FF3FF"/>
+<path d="M1088 107L1094 149L1053 156L1088 107Z" fill="white"/>
+<path d="M1088 107L1141 144L1094 149L1088 107Z" fill="#DFFFFF"/>
+<path d="M1094 149L1141 144L1103 195L1094 149Z" fill="#3DBCCF"/>
+<path d="M1053 156L1094 149L1103 195L1053 156Z" fill="#7FF3FF"/>
+<path d="M1053 156L1094 149M1094 149L1088 107M1094 149L1141 144M1094 149L1103 195" stroke-width="2" stroke-linejoin="round" stroke="white"/>
+</g>
+</g></g>
+        <g clip-path="url(#logo-clip)"><rect class="logo__sheen" id="logo-sheen" x="-160" y="60" width="140" height="180" fill="url(#logo-sheen)" transform="skewX(-18)" /></g>
+      </svg>
+    </h1>
+    <div class="title__actions">
+      <!-- one gem play button (Figma AI, assets/images/play.svg): continues a saved game when there is one -->
+      <button class="btn btn--icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><img class="btn__icon" src="assets/images/play.svg" alt="" draggable="false" /></button>
+    </div>
+  </section>
+
+  <!-- S02 the eight empty facets, folded into the progress display -->
+  <div class="mission-facets" id="mission-facets" aria-hidden="true"></div>
+
+  <!-- heads-up display -->
+  <header class="hud" id="hud" hidden>
+    <div class="hud__left">
+      <div class="progress" id="progress" role="img" data-i18n-aria-label="progressLabel" data-i18n-vars='{"n":0,"total":8}'></div>
+      <div class="runbar" id="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
+    </div>
+    <div class="ammo" id="ammo" role="status" aria-live="off">
+      <span class="ammo__ball" aria-hidden="true"></span>
+      <b class="ammo__n" id="ammo-n">25</b>
+      <span class="ammo__dots" id="ammo-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="sr-only" id="ammo-sr"></span>
+    </div>
+    <div class="hud__right">
+      <button class="tool" id="btn-voice" type="button" hidden data-i18n-aria-label="btnReplayVoice" data-i18n-title="btnReplayVoice">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6" /><path d="M18 6.5a7.6 7.6 0 0 1 0 11" /></svg>
+      </button>
+      <button class="tool" id="btn-pause" type="button" data-i18n-aria-label="btnPause" data-i18n-title="btnPause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1" /><rect x="13.9" y="5" width="3.6" height="14" rx="1" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="run-note" id="run-note" aria-live="polite"><span class="run-note__label" id="run-note-label"></span><span class="run-note__text" id="run-note-text"></span></div>
+  <div class="toast" id="toast" aria-live="polite"></div>
+
+  <!-- banked boost: one thumb-sized control, bottom left -->
+  <button class="boost" id="boost" type="button" hidden>
+    <svg class="boost__ring" viewBox="0 0 72 72" aria-hidden="true"><circle class="boost__track" cx="36" cy="36" r="32" /><circle class="boost__arc" id="boost-arc" cx="36" cy="36" r="32" /></svg>
+    <span class="boost__icon" id="boost-icon" aria-hidden="true"></span>
+    <span class="boost__name" id="boost-name"></span>
+  </button>
+
+  <!-- gate overlay: placed over the two real panels every time the camera stops -->
+  <div class="gate-ui" id="gate-ui" hidden></div>
+
+  <!-- captions: always on -->
+  <div class="caption" id="caption" aria-live="polite"><span id="caption-text"></span></div>
+
+  <button class="btn btn--skip" id="btn-skip" type="button" hidden><span id="btn-skip-text" data-i18n="btnSkipIntro"></span></button>
+
+  <!-- panels -->
+  <div class="panel-wrap" id="pause-panel" hidden>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <h2 class="panel__title" id="pause-title" data-i18n="pausedTitle"></h2>
+      <button class="btn btn--primary" id="btn-resume" type="button" data-i18n="btnResume"></button>
+      <div class="panel__row">
+        <button class="btn btn--ghost" id="btn-sound" type="button"></button>
+        <button class="btn btn--ghost" id="btn-voice-toggle" type="button"></button>
+        <button class="btn btn--ghost" id="btn-motion" type="button"></button>
+      </div>
+      <button class="btn btn--ghost" id="btn-replay" type="button" data-i18n="btnReplayVoice"></button>
+      <button class="btn btn--ghost btn--quiet" id="btn-startover" type="button" data-i18n="btnStartOver"></button>
+      <p class="panel__note" data-i18n="keysHelp"></p>
+    </div>
+  </div>
+
+  <div class="panel-wrap" id="confirm-panel" hidden>
+    <div class="panel" role="alertdialog" aria-modal="true" aria-describedby="confirm-text">
+      <p class="panel__text" id="confirm-text" data-i18n="confirmStartOver"></p>
+      <button class="btn btn--primary" id="btn-confirm" type="button" data-i18n="btnConfirmStartOver"></button>
+      <button class="btn btn--ghost" id="btn-cancel" type="button" data-i18n="btnCancel"></button>
+    </div>
+  </div>
+
+  <div class="panel-wrap panel-wrap--clear" id="fail-panel" hidden>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fail-title">
+      <h2 class="panel__title" id="fail-title" data-i18n="outOfBalls"></h2>
+      <p class="panel__stat" id="fail-distance"></p>
+      <p class="panel__stat panel__stat--muted" id="fail-best"></p>
+      <button class="btn btn--primary" id="btn-retry" type="button" data-i18n="btnRetryRun"></button>
+      <p class="panel__note" id="fail-note"></p>
+      <button class="btn btn--ghost btn--quiet" id="btn-fail-startover" type="button" data-i18n="btnStartOver"></button>
+    </div>
+  </div>
+
+  <section class="final" id="final" hidden>
+    <button class="btn btn--icon" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"><img class="btn__icon" src="assets/images/play.svg" alt="" draggable="false" /></button>
+  </section>
+
+  <div class="panel-wrap" id="error-panel" hidden>
+    <div class="panel" role="alertdialog" aria-modal="true" aria-labelledby="error-title">
+      <h2 class="panel__title" id="error-title"></h2>
+      <p class="panel__text" id="error-text"></p>
+      <button class="btn btn--primary" id="btn-error-retry" type="button" data-i18n="btnRetry"></button>
+    </div>
+  </div>
+
+  <div class="loading" id="loading" role="status"><span class="loading__bar"><i id="loading-fill"></i></span><span class="loading__text" data-i18n="loading"></span></div>
+  <div class="resume-tap" id="resume-tap" hidden><span data-i18n="tapToResume"></span></div>
+
+  <script src="js/prism-break.js"></script>
+</body>
+</html>

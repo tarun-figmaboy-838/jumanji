@@ -1,0 +1,25 @@
+{
+  "name": "prism-break",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Prism Break: a first-person glass-breaking game with eight triangle challenges (offline, Three.js).",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node tools/check.mjs && node tools/tests/run.mjs",
+    "locales": "python3 tools/build_locales.py",
+    "preview": "python3 tools/serve.py 8080",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "5.3.2",
+    "@fontsource/space-grotesk": "5.3.1",
+    "@types/three": "0.187.0",
+    "gsap": "3.15.1",
+    "three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.4"
+  }
+}

@@ -1,0 +1,22 @@
+<svg width="320" height="320" viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Generated icon">
+<g id="crystal-badge">
+<path id="Vector" d="M147 35C155.667 30.3333 164.333 30.3333 173 35L270 89C277.333 93 281 99.3333 281 108V212C281 220.667 277.333 227 270 231L173 285C164.333 289.667 155.667 289.667 147 285L50 231C42.6667 227 39 220.667 39 212V108C39 99.3333 42.6667 93 50 89L147 35Z" fill="#0E4A55"/>
+<path id="Vector_2" d="M147 35C155.667 30.3333 164.333 30.3333 173 35L270 89C277.333 93 281 99.3333 281 108V193C281 201.667 277.333 208 270 212L173 266C164.333 270.667 155.667 270.667 147 266L50 212C42.6667 208 39 201.667 39 193V108C39 99.3333 42.6667 93 50 89L147 35Z" fill="url(#paint0_linear_0_1)"/>
+<path id="Vector_3" d="M147 35C155.667 30.3333 164.333 30.3333 173 35L270 89C277.333 93 281 99.3333 281 108V212C281 220.667 277.333 227 270 231L173 285C164.333 289.667 155.667 289.667 147 285L50 231C42.6667 227 39 220.667 39 212V108C39 99.3333 42.6667 93 50 89L147 35Z" stroke-width="12" stroke-linejoin="round" stroke="white"/>
+</g>
+<g id="glossy-facets">
+<path id="Vector_4" d="M65 105L139 61L89 113L65 105Z" fill="white"/>
+<path id="Vector_5" d="M62 119L81 122L62 166V119Z" fill="white"/>
+</g>
+<g id="play-symbol">
+<path id="Vector_6" d="M130 112C130 106 132.667 104.667 138 108L211 152C217 156 217 160 211 164L138 208C132.667 211.333 130 210 130 204V112Z" fill="#0A2A33"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_1" x1="2.28616e-06" y1="32" x2="2.28616e-06" y2="270" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="1" stop-color="#7FF3FF"/>
+</linearGradient>
+</defs>
+</svg>

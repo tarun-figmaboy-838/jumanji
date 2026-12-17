@@ -1,0 +1,37 @@
+id,speak,display,timing
+s02,Eight gates stand between you and the exit,Eight gates stand between you and the exit,3 s target
+s03,Tap a glass barrier to smash it,Tap a glass barrier to smash it,3 s target
+s04,Hit the button below the correct answer,Hit the button below the correct answer,4 s target
+G01_question,Which triangle is equilateral?,Which triangle is equilateral?,once at rest
+G01_hint1,Compare the three side lengths.,Compare the three side lengths.,hold until retry
+G01_hint2,An equilateral triangle has three equal sides.,An equilateral triangle has three equal sides.,hold until retry
+G01_success,All three sides are 5 centimetres. Gate unlocked!,All three sides are 5 cm. Gate unlocked!,end + 0.5 s
+G02_question,Which triangle is isosceles?,Which triangle is isosceles?,once at rest
+G02_hint1,Look for equal angles.,Look for equal angles.,hold until retry
+G02_hint2,An isosceles triangle has equal angles opposite its equal sides.,An isosceles triangle has equal angles opposite its equal sides.,hold until retry
+G02_success,The two fifty-degree angles show two equal opposite sides.,The two 50° angles show two equal opposite sides.,end + 0.5 s
+G03_question,Which side is the hypotenuse?,Which side is the hypotenuse?,once at rest
+G03_hint1,First locate the right-angle marker.,First locate the right-angle marker.,hold until retry
+G03_hint2,The hypotenuse is the side opposite the right angle.,The hypotenuse is the side opposite the right angle.,hold until retry
+G03_success,Side B is opposite 90 degrees. Gate unlocked!,Side B is opposite 90°. Gate unlocked!,end + 0.5 s
+G04_question,Find the missing angle x,Find the missing angle x,once at rest
+G04_hint1,Use the equal base angles.,Use the equal base angles.,hold until retry
+G04_hint2,"Subtract 40 degrees from 180 degrees, then divide the remaining angle equally.","Subtract 40° from 180°, then divide the remaining angle equally.",hold until retry
+G04_success,Subtract forty degrees from one hundred and eighty degrees. Divide by two. x equals seventy degrees.,x = (180° − 40°) ÷ 2 = 70°.,end + 0.5 s
+G05_question,Find the perimeter,Find the perimeter,once at rest
+G05_hint1,All three sides have matching marks.,All three sides have matching marks.,hold until retry
+G05_hint2,Each side is 9 centimetres. Add the three side lengths.,Each side is 9 cm. Add the three side lengths.,hold until retry
+G05_success,9 plus 9 plus 9 equals 27 centimetres.,9 + 9 + 9 = 27 cm.,end + 0.5 s
+G06_question,Find the missing angle x,Find the missing angle x,once at rest
+G06_hint1,Look for the smaller equilateral triangle.,Look for the smaller equilateral triangle.,hold until retry
+G06_hint2,Its angle at A is sixty degrees. The whole angle at A is ninety degrees.,Its angle at A is 60°. The whole angle at A is 90°.,hold until retry
+G06_success,x equals ninety degrees minus sixty degrees. That gives thirty degrees.,x = 90° − 60° = 30°.,end + 0.5 s
+G07_question,Find the missing side x,Find the missing side x,once at rest
+G07_hint1,Use Pythagoras’ theorem.,Use the Pythagoras theorem.,hold until retry
+G07_hint2,The hypotenuse satisfies x squared equals 6 squared plus 8 squared.,The hypotenuse satisfies x² = 6² + 8².,hold until retry
+G07_success,"x squared equals one hundred, so x equals ten centimetres.","x² = 100, so x = 10 cm.",end + 0.5 s
+G08_question,Find the missing side x,Find the missing side x,once at rest
+G08_hint1,13 centimetres is the hypotenuse. x is a leg.,13 cm is the hypotenuse. x is a leg.,hold until retry
+G08_hint2,x squared plus 5 squared equals 13 squared. Subtract 5 squared from 13 squared.,x² + 5² = 13². Subtract 5² from 13².,hold until retry
+G08_success,"x squared equals one hundred and forty-four, so x equals twelve centimetres.","x² = 144, so x = 12 cm.",end + 0.5 s
+s20,All eight gates unlocked. You made it out!,All eight gates unlocked,once on reward

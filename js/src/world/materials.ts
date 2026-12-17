@@ -1,0 +1,283 @@
+// Shared materials. The kit's GLBs name their Blender materials (Cobalt, Pearl, Accent, Glacier, Breakable, Edge,
+// Facet, Spark, Refill); each name maps to one cached Three.js material here, tuned to the brief's palette.
+// Breakable glass uses a small custom shader: a solid (not see-through) prism crystal, its face split into tilted
+// facets that each catch the light differently, with crisp lit facet edges, in a deep shade of its tint; a sky
+// reflection that grows at grazing angles, a bright keyline at the very edge (so the sheet reads over mist), a bright
+// rim just inside it, a faint diagonal glint, and an optional reflection sweep (the idle hint on the practice pane).
+// uFocus < 1 hazes it into the horizon colour (the far shutter of run 4 until the near one clears).
+import * as THREE from 'three'
+import { BEND_GLSL, bendUniforms } from './bend.ts'
+import { edgeVectors, shapePts } from './shapes.ts'
+
+export const PALETTE = {
+  sky: '#8ACFF4', pearl: '#F1F7FF', cobalt: '#12345E', glass: '#39CADA', white: '#F5FAFF', coral: '#FF775B',
+}
+
+const GLASS_VERT = /* glsl */ `
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vTanW;
+varying vec3 vBitW;
+#include <fog_pars_vertex>
+${BEND_GLSL}
+void main() {
+  vLocal = position;
+  vTanW = mat3(modelMatrix) * vec3(1.0, 0.0, 0.0);
+  vBitW = mat3(modelMatrix) * vec3(0.0, 1.0, 0.0);
+  vec4 w = bendWorld(modelMatrix * vec4(position, 1.0));
+  vWorld = w.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vec4 mvPosition = viewMatrix * w;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`
+const GLASS_FRAG = /* glsl */ `
+uniform vec3 uTint;
+uniform vec3 uRim;
+uniform vec3 uKey;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHor;
+uniform vec3 uSun;
+uniform vec2 uHalf;
+uniform vec3 uEdge[8];
+uniform float uFocus;
+uniform float uSweep;
+uniform float uFade;
+uniform float uGlow;
+uniform float uPattern;
+uniform float uCrack;
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vTanW;
+varying vec3 vBitW;
+#include <fog_pars_fragment>
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// the facet under q for cut s: three random numbers for that facet and the distance (m) to its nearest edge.
+// cut = s mod 3: 0 triangle cut, 1 brilliant cut (sectors in two rings round a centre), 2 kite cut;
+// the size, angle and centre also follow s, so no two obstacles are cut alike
+vec4 facet(vec2 q, float s) {
+  float cut = mod(s, 3.0);
+  float m = min(uHalf.x, uHalf.y);
+  vec2 k;
+  float ed;
+  if (cut < 0.5) {
+    float cell = clamp(m * (0.8 + 0.14 * mod(s, 4.0)), 0.2, 1.25);
+    float an = s * 0.61;
+    vec2 p = mat2(cos(an), -sin(an), sin(an), cos(an)) * q / cell;
+    vec2 sk = vec2(p.x - p.y * 0.5773503, p.y * 1.1547005);
+    vec2 id = floor(sk); vec2 f = fract(sk);
+    float up = step(1.0, f.x + f.y);
+    ed = min(min(f.x, f.y), abs(1.0 - f.x - f.y)) * cell * 0.866;
+    k = id * 2.0 + up;
+  } else if (cut < 1.5) {
+    vec2 c = vec2(uHalf.x * 0.3 * sin(s * 2.3), uHalf.y * 0.2 * cos(s * 1.7));
+    vec2 d = q - c;
+    float n = 6.0 + 2.0 * mod(s, 4.0);
+    float a0 = atan(d.y, d.x) / 6.2831853 * n;
+    // the table: a straight-sided polygon (not a circle), like the top of a cut gem
+    float r = length(d / uHalf) * cos((fract(a0) - 0.5) * 6.2831853 / n);
+    float ring = step(0.45, r);
+    float a = a0 + ring * 0.5;
+    ed = min((0.5 - abs(fract(a) - 0.5)) * 6.2831853 / n * length(d), abs(r - 0.45) * m);
+    k = vec2(floor(a), ring);
+  } else {
+    float cell = clamp(m * (0.9 + 0.12 * mod(s, 5.0)), 0.22, 1.3);
+    vec2 p = vec2(q.x + q.y, q.x - q.y) * 0.7071068 / cell;
+    vec2 id = floor(p); vec2 f = fract(p);
+    float hf = step(f.x, f.y);
+    ed = min(min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)), abs(f.x - f.y) * 0.7071068) * cell;
+    k = id * 2.0 + vec2(hf, 0.0);
+  }
+  k += s * 7.13;
+  return vec4(hash21(k), hash21(k + 3.1), hash21(k + 7.7), ed);
+}
+void main() {
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 N = normalize(vNormalW);
+  if (dot(N, V) < 0.0) N = -N;
+  // distance inside the prism's outline (its edges: outward normal and offset)
+  float e = 1000.0;
+  for (int i = 0; i < 8; i++) e = min(e, uEdge[i].z - dot(uEdge[i].xy, vLocal.xy));
+  // the prism cut: tilt the face normal per facet (front and back faces only, away from the rim)
+  float shade = 1.0;
+  float edge = 0.0;
+  if (uPattern > 0.5) {
+    vec3 T = normalize(vTanW), B = normalize(vBitW);
+    float front = step(0.5, abs(dot(N, normalize(cross(T, B))))) * step(0.06, e);
+    vec4 fc = facet(vLocal.xy, uPattern);
+    vec2 tilt = (fc.xy - 0.5) * 1.15 * front;
+    N = normalize(N + T * tilt.x + B * tilt.y);
+    shade = mix(1.0, 0.6 + 0.72 * fc.z, front);
+    edge = (1.0 - smoothstep(0.005, 0.018, fc.w)) * front;
+  }
+  float ndv = max(dot(N, V), 0.0);
+  float fres = pow(1.0 - ndv, 3.0);
+  vec3 R = reflect(-V, N);
+  vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(-0.05, 0.6, R.y));
+  float key = 1.0 - smoothstep(0.010, 0.028, e);
+  float rim = smoothstep(0.028, 0.04, e) * (1.0 - smoothstep(0.04, 0.10, e));
+  float bevel = smoothstep(0.03, 0.09, e) * (1.0 - smoothstep(0.09, 0.2, e));
+  float g = vLocal.x * 0.42 + vLocal.y;
+  float band = abs(fract(g * 0.23 + 0.31) - 0.5);
+  float glint = (1.0 - smoothstep(0.012, 0.05, band)) * 0.35 + (1.0 - smoothstep(0.004, 0.016, abs(band - 0.09))) * 0.25;
+  float sweep = exp(-pow((g - uSweep) * 2.4, 2.0));
+  vec3 deep = pow(uTint, vec3(1.8));
+  vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.12 + 0.5 * fres);
+  float a = 1.0;
+  col = mix(col, uRim, rim * 0.85);
+  col += vec3(0.16) * bevel;
+  // facets that face the light flash; their edges catch it as thin bright lines
+  col += uSun * pow(max(dot(R, normalize(vec3(-0.25, 0.55, 0.8))), 0.0), 14.0) * 0.32 * step(0.5, uPattern);
+  col = mix(col, uRim, edge * 0.5);
+  a = max(a, edge * 0.7);
+  a = max(a, rim * 0.85);
+  col += vec3(1.0) * glint * 0.32;
+  a += glint * 0.12;
+  col += vec3(1.0) * sweep * 0.75;
+  a += sweep * 0.35;
+  col += uSun * pow(max(dot(R, normalize(vec3(-0.25, 0.55, 0.8))), 0.0), 60.0) * 0.6;
+  col += uRim * uGlow * 0.4;
+  // a cracked gem (a tough lock after its first hit): white fissures from the centre, a little darker
+  if (uCrack > 0.0) {
+    vec2 q = vLocal.xy;
+    float r = length(q);
+    float l = abs(sin(atan(q.y, q.x) * 3.0 + 0.6 + r * 6.0)) * r;
+    col *= 1.0 - 0.2 * uCrack;
+    col = mix(col, vec3(1.0), (1.0 - smoothstep(0.004, 0.016, l)) * step(0.025, r) * uCrack * 0.95);
+  }
+  col = mix(col, uKey, key * 0.92);
+  col = mix(uSkyHor, col, uFocus);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * uFade);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`
+
+export interface GlassUniforms { [k: string]: THREE.IUniform }
+
+export class Materials {
+  readonly shared: {
+    uSkyTop: THREE.IUniform<THREE.Color>; uSkyHor: THREE.IUniform<THREE.Color>; uSun: THREE.IUniform<THREE.Color>
+  }
+  private named = new Map<string, THREE.Material>()
+  private glassCache = new Map<string, THREE.ShaderMaterial>()
+  env: THREE.Texture | null = null
+  readonly ball: THREE.MeshStandardMaterial
+  readonly ballPulse: THREE.MeshStandardMaterial
+  readonly shard: THREE.MeshStandardMaterial
+  readonly disk: THREE.MeshStandardMaterial
+  readonly diskRing: THREE.MeshStandardMaterial
+  readonly metal: THREE.MeshStandardMaterial
+  readonly rail: THREE.MeshStandardMaterial
+  readonly shadow: THREE.MeshBasicMaterial
+  /** the gate leaves' inner faces: dark glass the maths is drawn on */
+  readonly gateFace: THREE.MeshStandardMaterial
+
+  constructor() {
+    this.shared = {
+      uSkyTop: { value: new THREE.Color('#8ACFF4') },
+      uSkyHor: { value: new THREE.Color('#F1F7FF') },
+      uSun: { value: new THREE.Color('#FFF4E0') },
+    }
+    this.ball = new THREE.MeshStandardMaterial({ color: '#F2F6FA', metalness: 0.55, roughness: 0.16, emissive: new THREE.Color('#5E6E7A'), emissiveIntensity: 0.45 })
+    this.ballPulse = new THREE.MeshStandardMaterial({ color: '#FFE7B0', metalness: 0.9, roughness: 0.18, emissive: new THREE.Color('#FFB547'), emissiveIntensity: 0.55 })
+    this.shard = new THREE.MeshStandardMaterial({ color: '#B4F0F6', metalness: 0.1, roughness: 0.08, transparent: true, opacity: 1, vertexColors: true, depthWrite: false, side: THREE.DoubleSide })
+    this.disk = new THREE.MeshStandardMaterial({ color: '#0F2C52', metalness: 0.35, roughness: 0.32 })
+    this.diskRing = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.55 })
+    this.metal = new THREE.MeshStandardMaterial({ color: '#C9D8E6', metalness: 0.85, roughness: 0.22 })
+    this.rail = new THREE.MeshStandardMaterial({ color: '#16385F', metalness: 0.55, roughness: 0.3 })
+    this.gateFace = new THREE.MeshStandardMaterial({ color: '#0B1F3A', metalness: 0.55, roughness: 0.18, emissive: new THREE.Color('#0A2A4A'), emissiveIntensity: 0.35 })
+    this.shadow = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, opacity: 0.55, color: '#0B2240' })
+  }
+
+  setEnv(env: THREE.Texture | null): void {
+    this.env = env
+    const all: THREE.Material[] = [...this.named.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace]
+    for (const m of all) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { (m as THREE.MeshStandardMaterial).envMap = env; m.needsUpdate = true }
+  }
+
+  /** the cached replacement for a Blender material name */
+  byName(name: string): THREE.Material {
+    let m = this.named.get(name)
+    if (m) return m
+    const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ envMap: this.env, ...o })
+    switch (name) {
+      case 'Cobalt': m = std({ color: '#1A2A3A', metalness: 0.35, roughness: 0.4 }); break
+      case 'Pearl': m = std({ color: '#E2F6FF', metalness: 0.45, roughness: 0.22, emissive: new THREE.Color('#9FE8FF'), emissiveIntensity: 0.18 }); break
+      case 'Accent': m = std({ color: '#7FF3FF', metalness: 0.1, roughness: 0.3, emissive: new THREE.Color('#7FF3FF'), emissiveIntensity: 0.9 }); break
+      case 'Glacier': m = std({ color: '#6E7E8C', metalness: 0.55, roughness: 0.2 }); break
+      case 'Edge': m = std({ color: '#7DF3FF', metalness: 0.25, roughness: 0.16, emissive: new THREE.Color('#38C6D6'), emissiveIntensity: 0.35 }); break
+      case 'Facet': m = std({ color: '#1BB2DC', metalness: 0.5, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0E86B0'), emissiveIntensity: 0.45 }); break
+      case 'Spark': m = std({ color: '#FFC35C', metalness: 0.55, roughness: 0.2, flatShading: true, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.45 }); break
+      case 'Refill': m = std({ color: '#16D2BC', metalness: 0.38, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0BA592'), emissiveIntensity: 0.5 }); break
+      // door leaves: one finish per door design
+      case 'Door0': m = std({ color: '#5E6E7E', metalness: 0.35, roughness: 0.55 }); break
+      case 'Door1': m = std({ color: '#6A5E86', metalness: 0.3, roughness: 0.55 }); break
+      case 'Door2': m = std({ color: '#4E7A72', metalness: 0.3, roughness: 0.58 }); break
+      case 'Door3': m = std({ color: '#86705A', metalness: 0.35, roughness: 0.5 }); break
+      case 'Door4': m = std({ color: '#6A6E78', metalness: 0.4, roughness: 0.5 }); break
+      case 'Door5': m = std({ color: '#7A6650', metalness: 0.3, roughness: 0.55 }); break
+      case 'Breakable': m = this.glass(2.11, 1.28); break
+      default: m = std({ color: '#AFC6DA', metalness: 0.3, roughness: 0.4 })
+    }
+    this.named.set(name, m)
+    return m
+  }
+
+  /** glass for a sheet with these half extents (x, y) in its local space; `own` gives a private copy */
+  glass(hx: number, hy: number, own = false): THREE.ShaderMaterial {
+    const key = hx.toFixed(3) + 'x' + hy.toFixed(3)
+    if (!own) { const c = this.glassCache.get(key); if (c) return c }
+    const m = new THREE.ShaderMaterial({
+      vertexShader: GLASS_VERT,
+      fragmentShader: GLASS_FRAG,
+      uniforms: {
+        ...THREE.UniformsLib.fog,
+        ...bendUniforms(),
+        uTint: { value: new THREE.Color('#A6ECF4') },
+        uRim: { value: new THREE.Color('#E6FFFF') },
+        uKey: { value: new THREE.Color('#F4FFFF') },
+        uSkyTop: this.shared.uSkyTop, uSkyHor: this.shared.uSkyHor, uSun: this.shared.uSun,
+        uHalf: { value: new THREE.Vector2(hx, hy) },
+        uEdge: { value: edgeVectors(shapePts('rect', hx, hy)) },
+        uFocus: { value: 1 },
+        uSweep: { value: -99 },
+        uFade: { value: 1 },
+        uGlow: { value: 0 },
+        uPattern: { value: 0 },
+        uCrack: { value: 0 },
+      },
+      fog: true,
+    })
+    if (!own) this.glassCache.set(key, m)
+    return m
+  }
+}
+
+/** a soft round contact shadow (drawn once on a small canvas) */
+function contactShadowTexture(): THREE.Texture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grd = g.createRadialGradient(32, 32, 2, 32, 32, 31)
+  grd.addColorStop(0, 'rgba(255,255,255,1)')
+  grd.addColorStop(0.5, 'rgba(255,255,255,0.45)')
+  grd.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 64, 64)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** apply the cached materials to every mesh of a cloned GLB subtree */
+export function dress(root: THREE.Object3D, mats: Materials): void {
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    const fix = (m: THREE.Material) => mats.byName(m.name.replace(/\.\d+$/, ''))
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(fix) : fix(mesh.material)
+  })
+}

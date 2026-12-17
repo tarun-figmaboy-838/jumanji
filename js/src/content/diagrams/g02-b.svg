@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" role="img" data-i18n-aria-label="g2DiagB" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
+<path data-part="ab" d="M45.000,206.310 L226.885,53.690" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="bc" d="M226.885,53.690 L315.000,206.310" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ca" d="M315.000,206.310 L45.000,206.310" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M63.385,190.883 A24 24 0 0 1 69.000,206.310" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M238.885,74.475 A24 24 0 0 1 208.500,69.117" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M291.000,206.310 A24 24 0 0 1 303.000,185.525" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="118.30" y="188.81" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":40}'></text>
+<text x="216.81" y="119.99" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":80}'></text>
+<text x="266.50" y="187.49" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":60}'></text>
+</svg>

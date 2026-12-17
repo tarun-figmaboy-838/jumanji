@@ -1,0 +1,947 @@
+{
+  "intro": [
+    {
+      "screen": 2,
+      "slide": 3,
+      "voSec": 3,
+      "key": "s02Mission"
+    },
+    {
+      "screen": 3,
+      "slide": 4,
+      "voSec": 3,
+      "key": "s03Practice"
+    },
+    {
+      "screen": 4,
+      "slide": 5,
+      "voSec": 4,
+      "key": "s04Demo"
+    }
+  ],
+  "gateInstruction": "gateInstruction",
+  "gates": [
+    {
+      "id": "G01",
+      "screen": 5,
+      "slide": 6,
+      "difficulty": "easy",
+      "question": "g1Question",
+      "options": [
+        {
+          "key": "optA"
+        },
+        {
+          "key": "optB"
+        },
+        {
+          "key": "optC"
+        }
+      ],
+      "correctIndex": 0,
+      "diagrams": [
+        "g01-a.svg",
+        "g01-b.svg",
+        "g01-c.svg"
+      ],
+      "hints": [
+        "g1Hint1",
+        "g1Hint2"
+      ],
+      "success": "g1Success",
+      "lengthsCm": [
+        [
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          8
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "id": "G02",
+      "screen": 7,
+      "slide": 8,
+      "difficulty": "easy",
+      "question": "g2Question",
+      "options": [
+        {
+          "key": "optA"
+        },
+        {
+          "key": "optB"
+        },
+        {
+          "key": "optC"
+        }
+      ],
+      "correctIndex": 0,
+      "diagrams": [
+        "g02-a.svg",
+        "g02-b.svg",
+        "g02-c.svg"
+      ],
+      "hints": [
+        "g2Hint1",
+        "g2Hint2"
+      ],
+      "success": "g2Success",
+      "anglesDeg": [
+        [
+          50,
+          80,
+          50
+        ],
+        [
+          40,
+          80,
+          60
+        ],
+        [
+          70,
+          30,
+          80
+        ]
+      ]
+    },
+    {
+      "id": "G03",
+      "screen": 9,
+      "slide": 10,
+      "difficulty": "easy",
+      "question": "g3Question",
+      "options": [
+        {
+          "key": "optA"
+        },
+        {
+          "key": "optB"
+        },
+        {
+          "key": "optC"
+        }
+      ],
+      "correctIndex": 1,
+      "diagrams": [
+        "g03.svg"
+      ],
+      "hints": [
+        "g3Hint1",
+        "g3Hint2"
+      ],
+      "success": "g3Success"
+    },
+    {
+      "id": "G04",
+      "screen": 11,
+      "slide": 12,
+      "difficulty": "medium",
+      "question": "g4Question",
+      "options": [
+        {
+          "key": "degValue",
+          "n": 40
+        },
+        {
+          "key": "degValue",
+          "n": 70
+        },
+        {
+          "key": "degValue",
+          "n": 80
+        }
+      ],
+      "correctIndex": 1,
+      "diagrams": [
+        "g04.svg"
+      ],
+      "hints": [
+        "g4Hint1",
+        "g4Hint2"
+      ],
+      "success": "g4Success"
+    },
+    {
+      "id": "G05",
+      "screen": 13,
+      "slide": 14,
+      "difficulty": "medium",
+      "question": "g5Question",
+      "options": [
+        {
+          "key": "cmValue",
+          "n": 18
+        },
+        {
+          "key": "cmValue",
+          "n": 27
+        },
+        {
+          "key": "cmValue",
+          "n": 36
+        }
+      ],
+      "correctIndex": 1,
+      "diagrams": [
+        "g05.svg"
+      ],
+      "hints": [
+        "g5Hint1",
+        "g5Hint2"
+      ],
+      "success": "g5Success"
+    },
+    {
+      "id": "G06",
+      "screen": 15,
+      "slide": 16,
+      "difficulty": "hard",
+      "question": "g6Question",
+      "options": [
+        {
+          "key": "degValue",
+          "n": 30
+        },
+        {
+          "key": "degValue",
+          "n": 45
+        },
+        {
+          "key": "degValue",
+          "n": 60
+        }
+      ],
+      "correctIndex": 0,
+      "diagrams": [
+        "g06.svg"
+      ],
+      "hints": [
+        "g6Hint1",
+        "g6Hint2"
+      ],
+      "success": "g6Success"
+    },
+    {
+      "id": "G07",
+      "screen": 17,
+      "slide": 18,
+      "difficulty": "hard",
+      "question": "g7Question",
+      "options": [
+        {
+          "key": "cmValue",
+          "n": 10
+        },
+        {
+          "key": "cmValue",
+          "n": 12
+        },
+        {
+          "key": "cmValue",
+          "n": 14
+        }
+      ],
+      "correctIndex": 0,
+      "diagrams": [
+        "g07.svg"
+      ],
+      "hints": [
+        "g7Hint1",
+        "g7Hint2"
+      ],
+      "success": "g7Success"
+    },
+    {
+      "id": "G08",
+      "screen": 19,
+      "slide": 20,
+      "difficulty": "hard",
+      "question": "g8Question",
+      "options": [
+        {
+          "key": "cmValue",
+          "n": 8
+        },
+        {
+          "key": "cmValue",
+          "n": 10
+        },
+        {
+          "key": "cmValue",
+          "n": 12
+        }
+      ],
+      "correctIndex": 2,
+      "diagrams": [
+        "g08.svg"
+      ],
+      "hints": [
+        "g8Hint1",
+        "g8Hint2"
+      ],
+      "success": "g8Success"
+    }
+  ],
+  "runs": [
+    {
+      "id": "R01",
+      "screen": 6,
+      "slide": 7,
+      "name": "r1Name",
+      "afterGate": 1,
+      "untilGate": 2,
+      "instruction": "r1Instruction",
+      "rangeSec": [
+        8,
+        10
+      ],
+      "durationSec": 9,
+      "speedMps": 4.8,
+      "cleanHits": 2,
+      "obstacles": [
+        {
+          "kind": "pane",
+          "crossingSec": 3.3,
+          "centerXM": 0
+        },
+        {
+          "kind": "pane",
+          "crossingSec": 6.6,
+          "centerXM": 0
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R01C1",
+          "kind": "kite",
+          "crossingSec": 2.35,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C2",
+          "kind": "kite",
+          "crossingSec": 2.83,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R01C3",
+          "kind": "kite",
+          "crossingSec": 5.1,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C4",
+          "kind": "kite",
+          "crossingSec": 5.58,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R01C5",
+          "kind": "kite",
+          "crossingSec": 5.9,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C6",
+          "kind": "kite",
+          "crossingSec": 6.38,
+          "xM": -2.84,
+          "yM": 1.78
+        }
+      ],
+      "extras": [
+        {
+          "kind": "door",
+          "crossingSec": 4.7,
+          "style": 0
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "screen": 8,
+      "slide": 9,
+      "name": "r2Name",
+      "afterGate": 2,
+      "untilGate": 3,
+      "instruction": "r2Instruction",
+      "rangeSec": [
+        9,
+        11
+      ],
+      "durationSec": 10,
+      "speedMps": 5,
+      "cleanHits": 3,
+      "obstacles": [
+        {
+          "kind": "pane",
+          "crossingSec": 2.8,
+          "centerXM": -1.1
+        },
+        {
+          "kind": "pane",
+          "crossingSec": 5.35,
+          "centerXM": 1.1
+        },
+        {
+          "kind": "pane",
+          "crossingSec": 8.05,
+          "centerXM": -1.1
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R02C1",
+          "kind": "kite",
+          "crossingSec": 2.1,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C2",
+          "kind": "kite",
+          "crossingSec": 2.58,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R02C3",
+          "kind": "kite",
+          "crossingSec": 4.55,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C4",
+          "kind": "twin",
+          "crossingSec": 5.03,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R02C5",
+          "kind": "kite",
+          "crossingSec": 7.55,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C6",
+          "kind": "kite",
+          "crossingSec": 8.03,
+          "xM": 2.84,
+          "yM": 1.78
+        }
+      ],
+      "extras": [
+        {
+          "kind": "sweeper",
+          "crossingSec": 6.7,
+          "variant": 0
+        }
+      ]
+    },
+    {
+      "id": "R03",
+      "screen": 10,
+      "slide": 11,
+      "name": "r3Name",
+      "afterGate": 3,
+      "untilGate": 4,
+      "instruction": "r3Instruction",
+      "rangeSec": [
+        8,
+        10
+      ],
+      "durationSec": 9,
+      "speedMps": 5.1,
+      "cleanHits": 1,
+      "obstacles": [
+        {
+          "kind": "shutter",
+          "crossingSec": 6.5,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R03C1",
+          "kind": "kite",
+          "crossingSec": 2.35,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C2",
+          "kind": "kite",
+          "crossingSec": 2.83,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R03C3",
+          "kind": "kite",
+          "crossingSec": 4.5,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C4",
+          "kind": "twin",
+          "crossingSec": 4.98,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R03C5",
+          "kind": "kite",
+          "crossingSec": 5.65,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C6",
+          "kind": "kite",
+          "crossingSec": 6.13,
+          "xM": -2.84,
+          "yM": 1.78
+        }
+      ],
+      "boost": {
+        "kind": "focus",
+        "crossingSec": 3.55,
+        "xM": 1.05,
+        "yM": 2.4
+      },
+      "extras": [
+        {
+          "kind": "door",
+          "crossingSec": 1.5,
+          "style": 1
+        },
+        {
+          "kind": "pendulum",
+          "crossingSec": 3.9,
+          "variant": 0
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "screen": 12,
+      "slide": 13,
+      "name": "r4Name",
+      "afterGate": 4,
+      "untilGate": 5,
+      "instruction": "r4Instruction",
+      "rangeSec": [
+        10,
+        12
+      ],
+      "durationSec": 11,
+      "speedMps": 5.2,
+      "cleanHits": 2,
+      "obstacles": [
+        {
+          "kind": "shutter",
+          "crossingSec": 4.0,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "shutter",
+          "crossingSec": 8.4,
+          "startDirection": -1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R04C1",
+          "kind": "kite",
+          "crossingSec": 2.7,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C2",
+          "kind": "kite",
+          "crossingSec": 3.18,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R04C3",
+          "kind": "kite",
+          "crossingSec": 6.15,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C4",
+          "kind": "twin",
+          "crossingSec": 6.63,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R04C5",
+          "kind": "kite",
+          "crossingSec": 7.4,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C6",
+          "kind": "kite",
+          "crossingSec": 7.88,
+          "xM": 2.84,
+          "yM": 1.78
+        }
+      ],
+      "extras": [
+        {
+          "kind": "door",
+          "crossingSec": 2.0,
+          "style": 3
+        },
+        {
+          "kind": "sweeper",
+          "crossingSec": 5.3,
+          "variant": 1
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "screen": 14,
+      "slide": 15,
+      "name": "r5Name",
+      "afterGate": 5,
+      "untilGate": 6,
+      "instruction": "r5Instruction",
+      "rangeSec": [
+        10,
+        12
+      ],
+      "durationSec": 11,
+      "speedMps": 5.2,
+      "cleanHits": 2,
+      "obstacles": [
+        {
+          "kind": "rotor",
+          "crossingSec": 8.55,
+          "arms": 2,
+          "hubXM": -2.45,
+          "hubYM": 2.3,
+          "periodSec": 4.4
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R05C1",
+          "kind": "kite",
+          "crossingSec": 2.8,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C2",
+          "kind": "kite",
+          "crossingSec": 3.28,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R05C3",
+          "kind": "kite",
+          "crossingSec": 5.55,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C4",
+          "kind": "twin",
+          "crossingSec": 6.03,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R05C5",
+          "kind": "kite",
+          "crossingSec": 8.3,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C6",
+          "kind": "kite",
+          "crossingSec": 8.78,
+          "xM": 2.84,
+          "yM": 1.78
+        }
+      ],
+      "boost": {
+        "kind": "burst",
+        "crossingSec": 4.15,
+        "xM": -1.05,
+        "yM": 2.4
+      },
+      "extras": [
+        {
+          "kind": "door",
+          "crossingSec": 1.7,
+          "style": 4
+        },
+        {
+          "kind": "sweeper",
+          "crossingSec": 4.9,
+          "variant": 2
+        },
+        {
+          "kind": "pendulum",
+          "crossingSec": 7.0,
+          "variant": 1
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "screen": 16,
+      "slide": 17,
+      "name": "r6Name",
+      "afterGate": 6,
+      "untilGate": 7,
+      "instruction": "r6Instruction",
+      "rangeSec": [
+        12,
+        14
+      ],
+      "durationSec": 13.5,
+      "speedMps": 5.4,
+      "cleanHits": 4,
+      "obstacles": [
+        {
+          "kind": "pane",
+          "crossingSec": 2.8,
+          "centerXM": 0
+        },
+        {
+          "kind": "shutter",
+          "crossingSec": 6.25,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "rotor",
+          "crossingSec": 11.55,
+          "arms": 2,
+          "hubXM": -2.45,
+          "hubYM": 2.3,
+          "periodSec": 4.4
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R06C1",
+          "kind": "kite",
+          "crossingSec": 2.15,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C2",
+          "kind": "kite",
+          "crossingSec": 2.63,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R06C3",
+          "kind": "kite",
+          "crossingSec": 5.0,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C4",
+          "kind": "twin",
+          "crossingSec": 5.48,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R06C5",
+          "kind": "kite",
+          "crossingSec": 9.25,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C6",
+          "kind": "kite",
+          "crossingSec": 9.73,
+          "xM": 2.84,
+          "yM": 1.78
+        }
+      ],
+      "boost": {
+        "kind": "flow",
+        "crossingSec": 7.75,
+        "xM": -1.05,
+        "yM": 2.4
+      },
+      "extras": [
+        {
+          "kind": "door",
+          "crossingSec": 4.2,
+          "style": 5
+        },
+        {
+          "kind": "pendulum",
+          "crossingSec": 8.6,
+          "variant": 2
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "screen": 18,
+      "slide": 19,
+      "name": "r7Name",
+      "afterGate": 7,
+      "untilGate": 8,
+      "instruction": "r7Instruction",
+      "rangeSec": [
+        12,
+        14
+      ],
+      "durationSec": 12,
+      "speedMps": 5.9,
+      "cleanHits": 4,
+      "obstacles": [
+        {
+          "kind": "pane",
+          "crossingSec": 2.55,
+          "centerXM": 0
+        },
+        {
+          "kind": "shutter",
+          "crossingSec": 5.55,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "rotor",
+          "crossingSec": 10.1,
+          "arms": 2,
+          "hubXM": -2.45,
+          "hubYM": 2.3,
+          "periodSec": 4.4
+        }
+      ],
+      "crystals": [
+        {
+          "id": "R07C1",
+          "kind": "kite",
+          "crossingSec": 2.0,
+          "xM": -2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C2",
+          "kind": "kite",
+          "crossingSec": 2.48,
+          "xM": -2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R07C3",
+          "kind": "kite",
+          "crossingSec": 4.6,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C4",
+          "kind": "kite",
+          "crossingSec": 5.08,
+          "xM": 2.84,
+          "yM": 1.78
+        },
+        {
+          "id": "R07C5",
+          "kind": "kite",
+          "crossingSec": 8.2,
+          "xM": 2.48,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C6",
+          "kind": "star",
+          "crossingSec": 8.68,
+          "xM": 2.84,
+          "yM": 1.78
+        }
+      ],
+      "extras": [
+        {
+          "kind": "sweeper",
+          "crossingSec": 3.7,
+          "variant": 3
+        },
+        {
+          "kind": "door",
+          "crossingSec": 7.0,
+          "style": 2
+        }
+      ]
+    }
+  ],
+  "completion": {
+    "screen": 20,
+    "slide": 21,
+    "title": "courseCleared",
+    "line": "allGatesUnlocked",
+    "voice": "s20Voice",
+    "replay": "btnPlayAgain"
+  },
+  "economy": {
+    "startBalls": 25,
+    "costPerVolley": 1,
+    "crystalRewards": {
+      "kite": 3,
+      "twin": 5,
+      "star": 10
+    },
+    "collisionCost": 10,
+    "collisionCooldownSec": 1,
+    "comboStep": 10,
+    "maxVolley": 5,
+    "practiceCost": 0,
+    "gateCost": 0,
+    "checkpointRetryFloor": 12,
+    "boostDurationSec": 5,
+    "shotCooldownSec": 0.16
+  }
+}

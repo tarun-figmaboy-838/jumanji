@@ -1,0 +1,312 @@
+// Breakable obstacles built from the kit's GLBs, all freestanding on the open deck:
+//  - pane: pane.glb as exported (the sheet stands on two clamp feet);
+//  - shutter: the same sheet with its feet hidden, hung from a slender trolley on a thin overhead rail carried by two
+//    slim posts (no frame around the glass), x = dir * 1.12 * sin(2 pi t / 3.8);
+//  - rotor: two arm.glb clones 180 degrees apart on a small hub at x -2.45, y 2.30 (outside the lane), turning once
+//    every 4.4 s, phased so the approaching arm would sweep the lane centre at the crossing time (-14 degrees).
+// Each breakable sheet or arm is one GlassUnit with its own collision box; opaque parts are `solids`.
+import * as THREE from 'three'
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { axisBox, zBox, type Box } from '../game/collide.ts'
+import { rotorAngle, shutterX, type PlacedObstacle, type PlacedExtra } from '../core/route.ts'
+import { dress, type Materials } from './materials.ts'
+import { edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+
+export type UnitKind = 'pane' | 'shutter' | 'arm' | 'lock' | 'bar' | 'blade'
+export interface GlassUnit {
+  id: string
+  kind: UnitKind
+  intact: boolean
+  /** what disappears when it breaks */
+  visual: THREE.Object3D
+  /** the glass mesh (its world matrix places the fracture) and its full size in its own axes */
+  sheet: THREE.Mesh
+  w: number; h: number; t: number
+  /** collision volume for balls (a little generous on arms) and for the player (the real size) */
+  box: Box
+  body: Box
+  owner: Obstacle
+  material: THREE.ShaderMaterial
+  /** prism outline in the sheet's own metres (the box's u, v axes); balls pass its empty corners */
+  shape?: number[]
+}
+export interface Obstacle {
+  id: string
+  kind: 'pane' | 'shutter' | 'rotor' | 'door' | 'sweeper' | 'pendulum'
+  s: number
+  data: PlacedObstacle | PlacedExtra
+  group: THREE.Group
+  units: GlassUnit[]
+  solids: Box[]
+  update(t: number): void
+  reset(): void
+  /** x of the moving part (for sound panning) */
+  x(): number
+  /** one of its units broke (doors open) */
+  onBreak?(u: GlassUnit, crash: boolean): void
+  /** a ball hit this unit: true when it holds (a shielded or tough lock) and the ball bounces off */
+  absorb?(u: GlassUnit): boolean
+  /** cut its glass to this prism outline */
+  setShape?(kind: ShapeKind): void
+}
+
+const SHEET_HALF = { x: 2.11, y: 1.28, z: 0.041 }
+/** prism thickness: solid crystal, not a thin sheet */
+const PRISM_T = 0.16
+
+/** a clamp foot for a prism pane: a dark base, a pale clamp and a thin lit line (geometry shared) */
+let FOOT_GEO: THREE.BoxGeometry[] | null = null
+function footModel(mats: Materials): THREE.Group {
+  FOOT_GEO ??= [new THREE.BoxGeometry(0.52, 0.05, 0.44), new THREE.BoxGeometry(0.36, 0.17, 0.3), new THREE.BoxGeometry(0.3, 0.014, 0.31)]
+  const g = new THREE.Group()
+  const base = new THREE.Mesh(FOOT_GEO[0], mats.byName('Cobalt')); base.position.y = 0.025
+  const clamp = new THREE.Mesh(FOOT_GEO[1], mats.byName('Pearl')); clamp.position.y = 0.135
+  const line = new THREE.Mesh(FOOT_GEO[2], mats.byName('Accent')); line.position.y = 0.2
+  g.add(base, clamp, line)
+  return g
+}
+
+function findNode(root: THREE.Object3D, name: string): THREE.Object3D {
+  const n = root.getObjectByName(name)
+  if (!n) throw new Error('GLB is missing node ' + name)
+  return n
+}
+
+function shadowQuad(mats: Materials, w: number, d: number): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mats.shadow)
+  m.position.y = 0.004
+  m.renderOrder = 1
+  return m
+}
+
+export class PaneObstacle implements Obstacle {
+  readonly id: string
+  readonly kind: 'pane' | 'shutter'
+  readonly s: number
+  readonly group = new THREE.Group()
+  readonly mover = new THREE.Group()
+  readonly units: GlassUnit[]
+  readonly solids: Box[] = []
+  private cx: number
+  private curX = 0
+  private feetBoxes: Box[] = []
+  readonly material: THREE.ShaderMaterial
+  private sheet: THREE.Mesh
+  private paneNode: THREE.Object3D
+  private feetNode: THREE.Object3D
+  private feet: THREE.Object3D[] = []
+  private footShadows: THREE.Mesh[] = []
+  private hangers: THREE.Mesh[][] = [[], []]
+  private mats: Materials
+
+  constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials, ownMaterial = false) {
+    this.id = data.id
+    this.kind = data.kind === 'shutter' ? 'shutter' : 'pane'
+    this.s = data.s
+    this.cx = this.kind === 'pane' ? data.centerXM ?? 0 : 0
+    const root = gltf.scene.clone(true)
+    dress(root, mats)
+    const pane = findNode(root, 'Pane')
+    const feet = findNode(root, 'Feet')
+    const sheet = findNode(root, 'Sheet') as THREE.Mesh
+    this.sheet = sheet; this.paneNode = pane; this.feetNode = feet; this.mats = mats
+    this.material = mats.glass(SHEET_HALF.x, SHEET_HALF.y, ownMaterial)
+    sheet.material = this.material
+    sheet.renderOrder = 2
+    this.group.position.set(0, 0, -this.s)
+    this.group.add(this.mover)
+    this.mover.add(pane)
+    if (this.kind === 'pane') {
+      this.mover.add(feet)
+      for (const sx of [-1, 1]) {
+        const sh = shadowQuad(mats, 0.95, 0.75)
+        sh.position.x = sx * 1.97
+        this.mover.add(sh)
+        this.footShadows.push(sh)
+      }
+    } else {
+      // a slender trolley over the sheet, hangers to a thin rail on two slim posts
+      const trolley = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.07, 0.12), mats.rail)
+      trolley.position.set(0, 2.83, 0)
+      this.mover.add(trolley)
+      for (const sx of [-1, 1]) {
+        const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.17), mats.metal)
+        clamp.position.set(sx * 1.55, 2.72, 0)
+        const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.05), mats.metal)
+        hanger.position.set(sx * 1.55, 2.98, 0)
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 14).rotateX(Math.PI / 2), mats.metal)
+        wheel.position.set(sx * 1.55, 3.12, 0)
+        this.mover.add(clamp, hanger, wheel)
+        this.hangers[sx < 0 ? 0 : 1].push(clamp, hanger, wheel)
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.07, 0.09), mats.rail)
+      rail.position.set(0, 3.2, 0)
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.012, 0.1), mats.byName('Accent'))
+      railTop.position.set(0, 3.24, 0)
+      this.group.add(rail, railTop)
+      for (const sx of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 3.24, 0.07), mats.rail)
+        post.position.set(sx * 3.62, 1.62, 0)
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.26), mats.metal)
+        foot.position.set(sx * 3.62, 0.025, 0)
+        const sh = shadowQuad(mats, 0.6, 0.6)
+        sh.position.x = sx * 3.62
+        this.group.add(post, foot, sh)
+        this.solids.push(axisBox(sx * 3.62, 1.62, -this.s, 0.05, 1.62, 0.05))
+      }
+      this.solids.push(axisBox(0, 3.2, -this.s, 3.65, 0.04, 0.05))
+    }
+    if (this.kind === 'pane') {
+      for (const sx of [-1, 1]) this.feetBoxes.push(axisBox(this.cx + sx * 1.97, 0.112, -this.s, 0.2, 0.115, 0.2))
+      this.solids.push(...this.feetBoxes)
+    }
+    const unit: GlassUnit = {
+      id: this.id, kind: this.kind, intact: true, visual: pane, sheet, w: SHEET_HALF.x * 2, h: SHEET_HALF.y * 2, t: SHEET_HALF.z * 2,
+      box: axisBox(0, 1.41, -this.s, SHEET_HALF.x + 0.02, SHEET_HALF.y + 0.02, PRISM_T / 2),
+      body: axisBox(0, 1.41, -this.s, SHEET_HALF.x, SHEET_HALF.y, PRISM_T / 2),
+      owner: this, material: this.material,
+    }
+    this.units = [unit]
+    this.update(0)
+  }
+  x(): number { return this.curX }
+  /** cut the sheet to a prism: a thick bevelled crystal in that outline; feet go under its base, hangers on its top */
+  setShape(kind: ShapeKind): void {
+    const pts = shapePts(kind, SHEET_HALF.x, SHEET_HALF.y)
+    const u = this.units[0]
+    u.shape = pts
+    u.t = PRISM_T
+    this.sheet.geometry = prismGeometry(pts, PRISM_T)
+    this.material.uniforms.uEdge.value = edgeVectors(pts)
+    // the kit's rectangular rim goes: the prism's bevel is its edge now
+    for (const c of this.paneNode.children) if (c !== this.sheet) c.visible = false
+    if (this.kind === 'pane') {
+      const [x0, x1] = edgeSpan(pts, false)
+      const fx = [x0 + (x1 - x0) * 0.13, x1 - (x1 - x0) * 0.13]
+      this.feetNode.visible = false
+      if (!this.feet.length) for (let i = 0; i < 2; i++) { const f = footModel(this.mats); this.mover.add(f); this.feet.push(f) }
+      fx.forEach((x, i) => {
+        this.feet[i].position.x = x
+        this.footShadows[i].position.x = x
+        this.feetBoxes[i].cx = this.cx + x
+      })
+    } else {
+      const [x0, x1] = edgeSpan(pts, true)
+      const hx = [x0 + (x1 - x0) * 0.12, x1 - (x1 - x0) * 0.12]
+      this.hangers.forEach((list, i) => { for (const m of list) m.position.x = hx[i] })
+    }
+  }
+  update(t: number): void {
+    const x = this.kind === 'shutter' ? shutterX(this.data, t) : this.cx
+    this.curX = x
+    this.mover.position.x = x
+    const u = this.units[0]
+    u.box.cx = x; u.body.cx = x
+  }
+  reset(): void {
+    for (const u of this.units) { u.intact = true; u.visual.visible = true }
+    this.material.uniforms.uFade.value = 1
+    this.material.uniforms.uSweep.value = -99
+    this.material.uniforms.uGlow.value = 0
+  }
+}
+
+export class RotorObstacle implements Obstacle {
+  readonly id: string
+  readonly kind = 'rotor' as const
+  readonly s: number
+  readonly group = new THREE.Group()
+  readonly units: GlassUnit[] = []
+  readonly solids: Box[] = []
+  private pivots: THREE.Group[] = []
+  readonly hubX: number
+  readonly hubY: number
+  /** last time each arm crossed the lane line (for the swish) */
+  crossed: [number, number] = [-1, -1]
+  onSwish: ((arm: number) => void) | null = null
+  private lastA: number[] = [NaN, NaN]
+  private arms: THREE.Object3D[] = []
+  private blades: THREE.Mesh[] = []
+  private glass: THREE.ShaderMaterial
+
+  constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials) {
+    this.id = data.id
+    this.s = data.s
+    this.hubX = data.hubXM ?? -2.45
+    this.hubY = data.hubYM ?? 2.3
+    this.group.position.set(0, 0, -this.s)
+    const glass = mats.glass(1.535, 0.185, true) // its own: every rotor gets its own prism cut and tint
+    this.glass = glass
+    // hub, a short axle back to a thin post standing behind the arm plane (outside the lane)
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.26, 24).rotateX(Math.PI / 2), mats.metal)
+    hub.position.set(this.hubX, this.hubY, 0)
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 16).rotateX(Math.PI / 2), mats.byName('Accent'))
+    cap.position.set(this.hubX, this.hubY, 0.02)
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.8, 12).rotateX(Math.PI / 2), mats.rail)
+    axle.position.set(this.hubX, this.hubY, -0.42)
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, this.hubY + 0.1, 0.08), mats.rail)
+    post.position.set(this.hubX, (this.hubY + 0.1) / 2, -0.8)
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.3), mats.metal)
+    foot.position.set(this.hubX, 0.025, -0.8)
+    const sh = shadowQuad(mats, 0.7, 0.7)
+    sh.position.set(this.hubX, 0, -0.8)
+    this.group.add(hub, cap, axle, post, foot, sh)
+    this.solids.push(axisBox(this.hubX, this.hubY, -this.s, 0.17, 0.17, 0.14), axisBox(this.hubX, this.hubY / 2, -this.s - 0.8, 0.05, this.hubY / 2 + 0.05, 0.05))
+    const ids = data.armIds ?? [this.id + 'a', this.id + 'b']
+    for (let k = 0; k < 2; k++) {
+      const pivot = new THREE.Group()
+      pivot.position.set(this.hubX, this.hubY, 0)
+      const arm = findNode(gltf.scene, 'Arm').clone(true)
+      dress(arm, mats)
+      const blade = findNode(arm, 'Blade') as THREE.Mesh
+      blade.material = glass
+      blade.renderOrder = 2
+      this.arms.push(arm); this.blades.push(blade)
+      pivot.add(arm)
+      this.group.add(pivot)
+      this.pivots.push(pivot)
+      this.units.push({
+        id: ids[k], kind: 'arm', intact: true, visual: arm, sheet: blade, w: 3.07, h: 0.37, t: 0.14,
+        box: zBox(0, 0, -this.s, 0, 1.6, 0.3, 0.08), body: zBox(0, 0, -this.s, 0, 1.6, 0.185, 0.07), owner: this, material: glass,
+      })
+    }
+    this.update(0)
+  }
+  x(): number { return this.hubX }
+  /** each arm becomes a long prism crystal in this outline (the kit's rectangular trims go) */
+  setShape(kind: ShapeKind): void {
+    const pts = shapePts(kind, 1.535, 0.185)
+    const geo = prismGeometry(pts, 0.14, 0.03)
+    this.glass.uniforms.uEdge.value = edgeVectors(pts)
+    this.blades.forEach((b, k) => {
+      b.geometry = geo
+      for (const c of this.arms[k].children) if (c !== b) c.visible = false
+      this.units[k].shape = pts
+    })
+  }
+  update(t: number): void {
+    for (let k = 0; k < 2; k++) {
+      const a = rotorAngle(this.data, t, k)
+      this.pivots[k].rotation.z = a
+      const c = Math.cos(a), s = Math.sin(a)
+      // blade centre 1.715 m along the arm (it spans 0.18 .. 3.25 m from the hub)
+      for (const b of [this.units[k].box, this.units[k].body]) {
+        b.cx = this.hubX + c * 1.715; b.cy = this.hubY + s * 1.715
+        b.ux = c; b.uy = s; b.vx = -s; b.vy = c
+      }
+      // swish as an arm passes the lane line
+      const prev = this.lastA[k]
+      const lane = -0.24 // radians: pointing across the lane at eye height
+      const wrap = (v: number) => ((v % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+      if (!Number.isNaN(prev) && this.units[k].intact) {
+        const p = wrap(prev - lane), n = wrap(a - lane)
+        if (p < 0.5 && n > Math.PI * 2 - 0.5) this.onSwish?.(k)
+      }
+      this.lastA[k] = a
+    }
+  }
+  reset(): void {
+    for (const u of this.units) { u.intact = true; u.visual.visible = true }
+    this.lastA = [NaN, NaN]
+  }
+}

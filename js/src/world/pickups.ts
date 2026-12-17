@@ -1,0 +1,152 @@
+// Crystals (kite +3, twin-ring +5, star +10) from the kit's GLBs, and the three boost rings built here: an open ring
+// with a distinct centre symbol (a clock for Focus, a radial mark for Burst, a loop for Flow). Pickups are small,
+// opaque and faceted so they never read as breakable sheets. Each spins slowly about its own parent.
+import * as THREE from 'three'
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { BoostKind, CrystalKind } from '../core/data.ts'
+import type { PlacedBoost, PlacedCrystal } from '../core/route.ts'
+import { dress, type Materials } from './materials.ts'
+
+const HIT_R: Record<CrystalKind, number> = { kite: 0.56, twin: 0.58, star: 0.68 }
+const SCALE: Record<CrystalKind, number> = { kite: 1.12, twin: 1.1, star: 1.0 }
+
+let haloTex: THREE.Texture | null = null
+function halo(): THREE.Texture {
+  if (haloTex) return haloTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grd.addColorStop(0, 'rgba(255,255,255,0.75)')
+  grd.addColorStop(0.4, 'rgba(255,255,255,0.22)')
+  grd.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 64, 64)
+  haloTex = new THREE.CanvasTexture(c)
+  haloTex.colorSpace = THREE.SRGBColorSpace
+  return haloTex
+}
+
+export class Crystal {
+  readonly group = new THREE.Group()
+  readonly spinner = new THREE.Group()
+  readonly id: string
+  readonly kind: CrystalKind
+  readonly s: number
+  readonly radius: number
+  alive = true
+  settled = false
+  private vanish = -1
+  private spin: number
+  private glow: THREE.Sprite
+
+  constructor(readonly data: PlacedCrystal, gltf: GLTF, mats: Materials) {
+    this.id = data.id
+    this.kind = data.kind
+    this.s = data.s
+    this.radius = HIT_R[data.kind]
+    const model = gltf.scene.clone(true)
+    dress(model, mats)
+    this.spinner.add(model)
+    this.spinner.scale.setScalar(SCALE[data.kind])
+    this.group.add(this.spinner)
+    const col = data.kind === 'star' ? '#FFD27A' : data.kind === 'twin' ? '#8FE6FF' : '#7BF2E2'
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo(), color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }))
+    this.glow.scale.setScalar(data.kind === 'star' ? 2.0 : 1.6)
+    this.group.add(this.glow)
+    this.group.position.set(data.xM, data.yM, -data.s)
+    this.spin = 0.9 + ((data.id.charCodeAt(data.id.length - 1) * 37) % 10) / 20
+  }
+  update(dt: number, time: number): void {
+    if (this.kind === 'star') this.spinner.rotation.y = Math.sin(time * 1.3 + this.s) * 0.45
+    else this.spinner.rotation.y += dt * this.spin
+    this.spinner.position.y = Math.sin(time * 1.7 + this.s) * 0.05
+    if (this.vanish >= 0) {
+      this.vanish += dt
+      const k = Math.min(1, this.vanish / 0.18)
+      this.spinner.scale.setScalar(SCALE[this.kind] * (1 + k * 0.6))
+      ;(this.glow.material as THREE.SpriteMaterial).opacity = 0.8 * (1 - k)
+      this.spinner.visible = k < 0.6
+      if (k >= 1) { this.group.visible = false; this.vanish = -1 }
+    }
+  }
+  collect(): void { this.alive = false; this.vanish = 0 }
+  reset(): void {
+    this.alive = true; this.settled = false; this.vanish = -1
+    this.group.visible = true; this.spinner.visible = true
+    this.spinner.scale.setScalar(SCALE[this.kind])
+    ;(this.glow.material as THREE.SpriteMaterial).opacity = 0.8
+  }
+}
+
+function symbol(kind: BoostKind): THREE.BufferGeometry[] {
+  const tube = (pts: THREE.Vector3[], closed = false, r = 0.028) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), closed ? 48 : 16, r, 6, closed)
+  const out: THREE.BufferGeometry[] = []
+  if (kind === 'focus') {
+    const ring: THREE.Vector3[] = []
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; ring.push(new THREE.Vector3(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0)) }
+    out.push(tube(ring, true, 0.024))
+    out.push(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 8).translate(0, 0.08, 0))
+    out.push(new THREE.CylinderGeometry(0.026, 0.026, 0.12, 8).translate(0, 0.06, 0).rotateZ(-Math.PI / 2.2))
+    out.push(new THREE.SphereGeometry(0.04, 10, 8))
+  } else if (kind === 'burst') {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2
+      out.push(new THREE.CylinderGeometry(0.028, 0.018, i % 2 ? 0.12 : 0.18, 8).translate(0, 0.14 + (i % 2 ? 0.06 : 0.09), 0).rotateZ(a))
+    }
+    out.push(new THREE.SphereGeometry(0.07, 14, 10))
+  } else {
+    const pts: THREE.Vector3[] = []
+    for (let i = 0; i < 40; i++) { const t = (i / 40) * Math.PI * 2; const d = 1 + Math.sin(t) ** 2; pts.push(new THREE.Vector3((0.26 * Math.cos(t)) / d, (0.26 * Math.sin(t) * Math.cos(t)) / d * 1.3, 0)) }
+    out.push(tube(pts, true, 0.03))
+  }
+  return out
+}
+
+export class BoostRing {
+  readonly group = new THREE.Group()
+  readonly id: string
+  readonly kind: BoostKind
+  readonly s: number
+  readonly radius = 0.62
+  alive = true
+  enabled = true
+  private mats: THREE.MeshStandardMaterial[] = []
+  private vanish = -1
+
+  constructor(readonly data: PlacedBoost, mats: Materials) {
+    this.id = data.id
+    this.kind = data.kind
+    this.s = data.s
+    const ringMat = new THREE.MeshStandardMaterial({ color: '#F5FAFF', metalness: 0.6, roughness: 0.18, envMap: mats.env, transparent: true })
+    const symMat = new THREE.MeshStandardMaterial({ color: '#FFC35C', metalness: 0.4, roughness: 0.25, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.7, envMap: mats.env, transparent: true })
+    this.mats.push(ringMat, symMat)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 12, 48), ringMat)
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.02, 8, 48), mats.byName('Accent'))
+    ring2.position.z = -0.06
+    this.group.add(ring, ring2)
+    for (const g of symbol(data.kind)) this.group.add(new THREE.Mesh(g, symMat))
+    this.group.position.set(data.xM, data.yM, -data.s)
+  }
+  setEnabled(on: boolean): void {
+    this.enabled = on
+    for (const m of this.mats) { m.opacity = on ? 1 : 0.3; m.needsUpdate = true }
+  }
+  update(dt: number, time: number): void {
+    this.group.rotation.y = Math.sin(time * 1.1 + this.s) * 0.35
+    this.group.position.y = this.data.yM + Math.sin(time * 1.6) * 0.04
+    if (this.vanish >= 0) {
+      this.vanish += dt
+      const k = Math.min(1, this.vanish / 0.22)
+      this.group.scale.setScalar(1 + k * 0.5)
+      for (const m of this.mats) m.opacity = 1 - k
+      if (k >= 1) { this.group.visible = false; this.vanish = -1 }
+    }
+  }
+  collect(): void { this.alive = false; this.vanish = 0 }
+  reset(enabled: boolean): void {
+    this.alive = true; this.vanish = -1
+    this.group.visible = true; this.group.scale.setScalar(1)
+    this.setEnabled(enabled)
+  }
+}

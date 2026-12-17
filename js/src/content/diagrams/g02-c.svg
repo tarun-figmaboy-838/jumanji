@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" role="img" data-i18n-aria-label="g2DiagC" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
+<path data-part="ab" d="M121.108,239.000 L200.453,21.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="bc" d="M200.453,21.000 L238.892,239.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="ca" d="M238.892,239.000 L121.108,239.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M129.316,216.447 A24 24 0 0 1 145.108,239.000" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M204.621,44.635 A24 24 0 0 1 192.245,43.553" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="arc" d="M214.892,239.000 A24 24 0 0 1 234.725,215.365" stroke="#8BE6FF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-part="leader" d="M100.000,206.000 L140.108,224.000" stroke="#8BE6FF" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="70.00" y="215.18" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":70}'></text>
+<path data-part="leader" d="M252.000,69.000 L198.453,45.000" stroke="#8BE6FF" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="281.00" y="78.18" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":30}'></text>
+<path data-part="leader" d="M260.000,206.000 L220.892,223.000" stroke="#8BE6FF" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="289.00" y="215.18" font-size="27" fill="#F5FAFF" data-i18n="degValue" data-i18n-vars='{"n":80}'></text>
+</svg>

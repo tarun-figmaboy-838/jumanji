@@ -1,0 +1,307 @@
+// An original 96 BPM instrumental bed, synthesised live: a muted off-beat pluck, a soft low note, filtered wind and
+// a light tick. Percussion eases in during travel and out while thinking. Notes are scheduled a little ahead from
+// the main loop (no timers). Incidental pulses can be quantised to the next beat; gameplay responses never wait.
+// Also here: the short musical one-shots (title glass note, mission pulse, per-gate success figures, rotor swish,
+// rail notes, shutter hum, the R7 pedal and the finale chord).
+import type { AudioSys } from './audio.ts'
+
+const BPM = 96
+const BEAT = 60 / BPM
+const STEP = BEAT / 4
+const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
+// four bars in D: Dmaj9, Bm7, Gmaj7, A6sus  (pluck tones, bass root)
+const BARS = [
+  { tones: [74, 78, 81, 85, 76], root: 38 },
+  { tones: [71, 74, 78, 81, 73], root: 35 },
+  { tones: [67, 71, 74, 78, 81], root: 43 },
+  { tones: [69, 74, 76, 78, 81], root: 33 },
+]
+export type MusicMode = 'off' | 'title' | 'intro' | 'travel' | 'think' | 'hush' | 'finale'
+type Layer = 'pluck' | 'bass' | 'tick' | 'wind' | 'pedal'
+const LEVELS: Record<MusicMode, Record<Layer, number>> = {
+  off: { pluck: 0, bass: 0, tick: 0, wind: 0, pedal: 0 },
+  title: { pluck: 0.55, bass: 0, tick: 0, wind: 0.5, pedal: 0 },
+  intro: { pluck: 0.7, bass: 0.45, tick: 0.25, wind: 0.5, pedal: 0 },
+  travel: { pluck: 1, bass: 1, tick: 1, wind: 0.6, pedal: 0 },
+  think: { pluck: 0.42, bass: 0.4, tick: 0, wind: 0.45, pedal: 0 },
+  hush: { pluck: 0, bass: 0, tick: 0, wind: 0.3, pedal: 0 },
+  finale: { pluck: 0, bass: 0, tick: 0, wind: 0.18, pedal: 0 },
+}
+
+export class Music {
+  private ctx: AudioContext | null = null
+  private out: GainNode | null = null
+  private layers = {} as Record<Layer, GainNode>
+  private noise: AudioBuffer | null = null
+  private wind: AudioBufferSourceNode | null = null
+  private windFilter: BiquadFilterNode | null = null
+  private next = 0
+  private step = 0
+  mode: MusicMode = 'off'
+  /** 0..6 during runs (density grows), -1 otherwise */
+  run = -1
+  private pedalOsc: OscillatorNode | null = null
+
+  constructor(private audio: AudioSys) {}
+
+  private init(): boolean {
+    if (this.ctx) return true
+    const ctx = this.audio.ctx, bus = this.audio.bus('music')
+    if (!ctx || !bus) return false
+    this.ctx = ctx
+    this.out = ctx.createGain()
+    this.out.gain.value = 1
+    this.out.connect(bus)
+    for (const l of ['pluck', 'bass', 'tick', 'wind', 'pedal'] as Layer[]) { const g = ctx.createGain(); g.gain.value = 0; g.connect(this.out); this.layers[l] = g }
+    const n = ctx.sampleRate * 2
+    this.noise = ctx.createBuffer(1, n, ctx.sampleRate)
+    const d = this.noise.getChannelData(0)
+    let b = 0
+    for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; b = 0.97 * b + 0.03 * w; d[i] = w * 0.35 + b * 2.2 }
+    // the wind: looping noise through a slowly wandering band-pass
+    this.wind = ctx.createBufferSource()
+    this.wind.buffer = this.noise
+    this.wind.loop = true
+    this.windFilter = ctx.createBiquadFilter()
+    this.windFilter.type = 'bandpass'
+    this.windFilter.frequency.value = 520
+    this.windFilter.Q.value = 0.8
+    const wg = ctx.createGain()
+    wg.gain.value = 0.22
+    this.wind.connect(this.windFilter).connect(wg).connect(this.layers.wind)
+    this.wind.start()
+    this.next = ctx.currentTime + 0.12
+    return true
+  }
+
+  setMode(mode: MusicMode, fade = 1.2): void {
+    this.mode = mode
+    if (!this.init()) return
+    const ctx = this.ctx!, t = ctx.currentTime
+    for (const l of Object.keys(this.layers) as Layer[]) {
+      const g = this.layers[l].gain
+      g.cancelScheduledValues(t)
+      g.setValueAtTime(g.value, t)
+      g.linearRampToValueAtTime(LEVELS[mode][l], t + Math.max(0.02, fade))
+    }
+    if (mode !== 'travel') this.pedal(false)
+  }
+  /** time of the next beat (for incidental pulses) */
+  nextBeat(): number {
+    if (!this.ctx) return 0
+    const t = this.ctx.currentTime
+    const sinceStep = this.step % 4
+    let nb = this.next + (sinceStep === 0 ? 0 : (4 - sinceStep) * STEP)
+    while (nb < t) nb += BEAT
+    return nb
+  }
+
+  /** call every frame: schedules the bed about 0.2 s ahead */
+  update(): void {
+    if (!this.ctx || this.mode === 'off' || this.ctx.state !== 'running') return
+    const now = this.ctx.currentTime
+    if (this.next < now - 0.5) this.next = now + 0.05 // resumed after a pause: no burst of late notes
+    while (this.next < now + 0.2) {
+      this.schedule(this.step, this.next)
+      this.next += STEP
+      this.step++
+    }
+    if (this.windFilter) this.windFilter.frequency.setTargetAtTime(420 + 260 * Math.sin(now * 0.21) + 120 * Math.sin(now * 0.53), now, 0.5)
+  }
+
+  private schedule(step: number, t: number): void {
+    const s = step % 16, bar = BARS[Math.floor(step / 16) % 4]
+    const m = this.mode, r = this.run
+    if (m === 'title') {
+      if (s === 0 || s === 6 || s === 10) this.pluck(hz(bar.tones[(s / 2 + Math.floor(step / 16)) % 5] - (s === 0 ? 12 : 0)), t, 0.16, 0.5)
+      return
+    }
+    if (m === 'hush' || m === 'finale') return
+    // off-beat plucks (the "and" of each beat); fills appear from run 3
+    if (s % 4 === 2) this.pluck(hz(bar.tones[(s / 2 + step) % 5]), t, 0.2, 0.32)
+    if (r >= 3 && (s === 7 || s === 15) && m === 'travel') this.pluck(hz(bar.tones[(step >> 4) % 5] + 12), t, 0.1, 0.22)
+    if (s === 0 && r !== 0) this.bass(hz(bar.root), t, BEAT * 2.6)
+    if (s === 8 && r >= 4 && m === 'travel') this.bass(hz(bar.root + 7), t, BEAT * 1.6, 0.6)
+    // light tick on the eighths, accented off-beats
+    if (s % 2 === 0) this.tick(t, s % 4 === 2 ? 0.5 : 0.22)
+  }
+
+  // ---------- voices ----------
+  private pluck(f: number, t: number, gain: number, decay: number, dest: AudioNode = this.layers.pluck): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6
+    lp.frequency.setValueAtTime(Math.min(4200, f * 4), t); lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 0.9), t + decay)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0008, t + decay)
+    o.connect(lp).connect(g).connect(dest)
+    o.start(t); o.stop(t + decay + 0.02)
+    o.onended = () => { o.disconnect(); lp.disconnect(); g.disconnect() }
+  }
+  private bass(f: number, t: number, dur: number, gain = 1): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f
+    const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f * 2
+    const g2 = ctx.createGain(); g2.gain.value = 0.12
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32 * gain, t + 0.07); g.gain.setTargetAtTime(0, t + dur * 0.6, dur * 0.25)
+    o.connect(g); o2.connect(g2).connect(g); g.connect(this.layers.bass)
+    o.start(t); o2.start(t); o.stop(t + dur + 0.6); o2.stop(t + dur + 0.6)
+    o.onended = () => { o.disconnect(); o2.disconnect(); g.disconnect(); g2.disconnect() }
+  }
+  private tick(t: number, gain: number): void {
+    const ctx = this.ctx!
+    const src = ctx.createBufferSource(); src.buffer = this.noise!
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.09 * gain, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.03)
+    src.connect(hp).connect(g).connect(this.layers.tick)
+    src.start(t, Math.random() * 1.5, 0.05)
+    src.onended = () => { src.disconnect(); hp.disconnect(); g.disconnect() }
+  }
+  /** a bell-like note on the UI bus (with the short echo) */
+  private bell(m: number, t: number, gain: number, decay = 1.1): void {
+    const ctx = this.ctx!, bus = this.audio.bus('ui')!, echo = this.audio.echoSend()
+    const f = hz(m)
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f
+    const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2.76
+    const g2 = ctx.createGain(); g2.gain.value = 0.18
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0006, t + decay)
+    o.connect(g); o2.connect(g2).connect(g)
+    g.connect(bus)
+    if (echo) { const e = ctx.createGain(); e.gain.value = 0.25; g.connect(e).connect(echo) }
+    o.start(t); o2.start(t); o.stop(t + decay + 0.05); o2.stop(t + decay + 0.05)
+    o.onended = () => { o.disconnect(); o2.disconnect(); g.disconnect(); g2.disconnect() }
+  }
+  private ok(): boolean { return this.init() && !this.audio.muted && this.ctx!.state === 'running' }
+
+  /** S01: the short glass note on Play */
+  glassNote(): void { if (!this.ok()) return; const t = this.ctx!.currentTime; this.bell(88, t, 0.22, 1.4); this.bell(95, t + 0.05, 0.1, 1.0) }
+  /** S02: a soft two-note pulse on the beat */
+  missionPulse(): void { if (!this.ok()) return; const t = Math.max(this.ctx!.currentTime, this.nextBeat()); this.bell(69, t, 0.16, 0.9); this.bell(74, t + BEAT, 0.16, 1.1) }
+  /** R2: a soft bass note when the first double volley is earned */
+  softBass(): void { if (!this.ok()) return; this.bass(hz(26), this.ctx!.currentTime + 0.01, 1.8, 1.3) }
+  /** a light pulse quantised to the next beat (first refill, banked boost) */
+  /** a door puzzle solved: four bells rising */
+  solved(): void { if (!this.ok()) return; const t = this.ctx!.currentTime + 0.01; [81, 85, 88, 93].forEach((m, i) => this.bell(m, t + i * 0.085, 0.16, 0.9)) }
+  /** a lone broken gem grows back: two falling bells */
+  regrow(): void { if (!this.ok()) return; const t = this.ctx!.currentTime + 0.01; this.bell(86, t, 0.12, 0.7); this.bell(79, t + 0.1, 0.12, 0.9) }
+  beatPing(m = 86): void { if (!this.ok()) return; this.bell(m, this.nextBeat(), 0.08, 0.5) }
+  /** the success figure for gate g (0..7); never delayed to the beat */
+  success(g: number): void {
+    if (!this.ok()) return
+    const t = this.ctx!.currentTime + 0.18
+    const P = (m: number, dt: number, gain = 0.2, dec = 0.7) => this.bell(m, t + dt, gain, dec)
+    switch (g) {
+      case 0: P(81, 0); P(85, 0.12); P(88, 0.24); break // three light plucks as the glints meet
+      case 1: P(81, 0, 0.18, 0.9); P(81, 0.32, 0.18, 0.9); P(86, 0.34, 0.1, 1.0); break // two answering chimes
+      case 2: P(74, 0, 0.16, 1.6); P(86, 0.08, 0.1, 1.4); P(93, 0.16, 0.06, 1.2); break // a single rising harmonic
+      case 3: P(78, 0, 0.18); P(78, 0.17, 0.18); break // a paired pluck
+      case 4: P(76, 0, 0.14, 0.4); P(79, 0.2, 0.14, 0.4); P(83, 0.4, 0.16, 0.6); break // three soft taps
+      case 5: P(74, 0, 0.12, 1.4); P(79, 0, 0.1, 1.4); P(81, 0, 0.1, 1.2); P(78, 0.45, 0.14, 1.6); break // suspended, resolving
+      case 6: P(74, 0, 0.16, 0.6); P(78, 0.18, 0.16, 0.6); P(81, 0.36, 0.2, 1.0); break // three-tone rising figure
+      default: P(86, 0, 0.16, 1.5); P(90, 0.1, 0.12, 1.5); P(93, 0.2, 0.1, 1.8) // facet eight lights
+    }
+  }
+  /** S05 wrong-answer pulse is retry.wav (kit); this is the gate arrival cue */
+  arrive(): void { if (!this.ok()) return; this.bell(69, this.ctx!.currentTime + 0.02, 0.1, 0.8) }
+  /** rotor air swish, panned to the arm */
+  swish(pan: number): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime
+    const src = ctx.createBufferSource(); src.buffer = this.noise!
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6
+    bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(2600, t + 0.16); bp.frequency.exponentialRampToValueAtTime(900, t + 0.32)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34)
+    const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan))
+    src.connect(bp).connect(g).connect(p).connect(this.audio.bus('sfx')!)
+    src.start(t, Math.random(), 0.4)
+    src.onended = () => { src.disconnect(); bp.disconnect(); g.disconnect(); p.disconnect() }
+  }
+  /** R4: two quiet pitched rail sounds, alternating */
+  railNote(k: number, pan: number): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = k % 2 ? 196 : 147
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = k % 2 ? 1180 : 880; bp.Q.value = 6
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7)
+    const p = ctx.createStereoPanner(); p.pan.value = pan
+    o.connect(bp).connect(g).connect(p).connect(this.audio.bus('sfx')!)
+    o.start(t); o.stop(t + 0.75)
+    o.onended = () => { o.disconnect(); bp.disconnect(); g.disconnect(); p.disconnect() }
+  }
+  /** R3: a light bearing hum that follows the shutter (returns a controller) */
+  hum(): { set(x: number, near: number): void; stop(): void } | null {
+    if (!this.init()) return null
+    const ctx = this.ctx!
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 62
+    const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 124.5
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260
+    const g = ctx.createGain(); g.gain.value = 0
+    const p = ctx.createStereoPanner()
+    o.connect(lp); o2.connect(lp); lp.connect(g).connect(p).connect(this.audio.bus('sfx')!)
+    o.start(); o2.start()
+    let stopped = false
+    return {
+      set: (x: number, near: number) => {
+        if (stopped) return
+        const t = ctx.currentTime
+        p.pan.setTargetAtTime(Math.max(-1, Math.min(1, x / 3)), t, 0.05)
+        g.gain.setTargetAtTime(0.05 * near, t, 0.1)
+        o.frequency.setTargetAtTime(60 + Math.abs(x) * 3, t, 0.1)
+      },
+      stop: () => {
+        if (stopped) return
+        stopped = true
+        const t = ctx.currentTime
+        g.gain.setTargetAtTime(0, t, 0.08)
+        o.stop(t + 0.5); o2.stop(t + 0.5)
+        o.onended = () => { o.disconnect(); o2.disconnect(); lp.disconnect(); g.disconnect(); p.disconnect() }
+      },
+    }
+  }
+  /** R7: a quiet high pedal note until the rotor clears */
+  pedal(on: boolean): void {
+    if (!this.init()) return
+    const ctx = this.ctx!, t = ctx.currentTime, g = this.layers.pedal.gain
+    g.cancelScheduledValues(t)
+    g.setValueAtTime(g.value, t)
+    if (on) {
+      if (!this.pedalOsc) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz(81)
+        const v = ctx.createOscillator(); v.frequency.value = 4.2
+        const vg = ctx.createGain(); vg.gain.value = 2.2
+        v.connect(vg).connect(o.frequency)
+        const og = ctx.createGain(); og.gain.value = 0.05
+        o.connect(og).connect(this.layers.pedal)
+        o.start(); v.start()
+        this.pedalOsc = o
+        o.onended = () => { o.disconnect(); v.stop(); v.disconnect(); vg.disconnect(); og.disconnect() }
+      }
+      g.linearRampToValueAtTime(1, t + 1.5)
+    } else {
+      g.linearRampToValueAtTime(0, t + 1.6)
+      const o = this.pedalOsc
+      this.pedalOsc = null
+      if (o) o.stop(t + 1.7)
+    }
+  }
+  /** S20: wind softens into a warm sustained chord */
+  finaleChord(): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime
+    for (const [m, a] of [[50, 0.12], [57, 0.1], [66, 0.08], [69, 0.06], [76, 0.05]] as [number, number][]) {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz(m)
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = hz(m) * 1.003
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 1.2); g.gain.setTargetAtTime(0, t + 3.6, 1.4)
+      o.connect(lp); o2.connect(lp); lp.connect(g).connect(this.audio.bus('music')!)
+      o.start(t); o2.start(t); o.stop(t + 9); o2.stop(t + 9)
+      o.onended = () => { o.disconnect(); o2.disconnect(); lp.disconnect(); g.disconnect() }
+    }
+  }
+  stop(): void { this.setMode('off', 0.4); this.pedal(false); this.run = -1 }
+}

@@ -1,0 +1,39 @@
+// Boot: words first (I18n), then WebGL, then the kit's models, then the title. One requestAnimationFrame loop.
+import { View } from './world/view.ts'
+import { loadKit, type Kit } from './world/assets.ts'
+import { Game } from './game/game.ts'
+import { Screens } from './ui/screens.ts'
+
+function fatal(titleKey: string, bodyKey: string): void {
+  document.body.classList.remove('is-booting')
+  new Screens().error(titleKey, bodyKey)
+  document.getElementById('btn-error-retry')!.addEventListener('click', () => location.reload())
+}
+
+async function boot(): Promise<void> {
+  I18n.applyStatic()
+  if (location.protocol === 'file:') { fatal('loadFailed', 'fileProtocol'); return }
+  let view: View
+  try { view = new View(document.getElementById('view') as HTMLCanvasElement) } catch { fatal('webglTitle', 'webglBody'); return }
+  const screens = new Screens()
+  let kit: Kit
+  try { kit = await loadKit(k => screens.loading(k)) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
+  let game: Game
+  try { game = new Game(view, kit) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
+  game.audio.prefetch()
+  screens.booted()
+  game.enterTitle()
+  view.renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); fatal('webglTitle', 'webglBody') })
+  let last = performance.now()
+  const loop = (now: number) => {
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
+    last = now
+    game.frame(dt)
+    requestAnimationFrame(loop)
+  }
+  requestAnimationFrame(t => { last = t; loop(t) })
+  // QA hooks: state plus the game object (used by tools/qa only)
+  window.__prism = { game, state: () => game.state() }
+}
+
+I18n.load(() => { void boot() })
