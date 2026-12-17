@@ -4,15 +4,31 @@
 //   2. else the device voice (speechSynthesis, local voices only) when the player turned it on,
 //   3. else silent timing from the text length (readSeconds).
 // Captions show the same line, timed to the speech. Time is game time (pauses with the game).
+// Who speaks (from the key): the hero (hero*) and the gods (godN*, and question qN is god N's) talk in a dialogue
+// box at the bottom: a round portrait (assets/images/ui/portraits/), the name (spkHero, spkGod1..8), the line.
+// The narrator keeps the plain caption at the top. A new speaker pops in (transform / opacity, game clock).
 // =====================================================================
 import { readSeconds } from '../core/util.js';
 import { settings } from '../core/settings.js';
 import { audio } from '../audio/audio.js';
+import { tween, kill } from './motion.js';
+
+/** the speaker of a line by its key: 'hero', 'god1'..'god8', or null (the narrator) */
+export function speakerOf(key) {
+  if (/^hero/.test(key)) return 'hero';
+  const m = /^god(\d)/.exec(key) || /^q(\d)$/.exec(key);
+  return m ? 'god' + m[1] : null;
+}
+const PORTRAITS = 'assets/images/ui/portraits/';
 
 export class Narrator {
   constructor() {
     this.box = document.getElementById('caption');
     this.text = document.getElementById('caption-text');
+    this.face = document.getElementById('caption-face');
+    this.who = null;      // the speaker shown now (null: narrator caption or nothing)
+    // the nine portraits are small (about 10 KB each): load them now, so a first line never shows an empty ring
+    this.faces = ['hero', 1, 2, 3, 4, 5, 6, 7, 8].map((n) => { const im = new Image(); im.decoding = 'async'; im.src = PORTRAITS + (n === 'hero' ? n : 'god' + n) + '.webp'; return im; });
     this.cur = null;      // { key, vars, t, dur, onEnd, clip, utter }
     this.last = null;     // last narrated line (for Replay)
     this.paused = false;
@@ -52,15 +68,32 @@ export class Narrator {
     }
     this.cur = n;
     audio.duckVoice(true);
-    if (opts.caption !== false) this.show(line, n.force); else this.show('');
+    n.who = speakerOf(key);
+    if (opts.caption !== false) this.show(line, n.force, n.who); else this.show('');
     return n;
   }
 
-  /** force: gameplay feedback (hints, explanations) shows even with captions off - there is no voice-over */
-  show(line, force = false) {
+  /** force: gameplay feedback (hints, explanations) shows even with captions off - there is no voice-over.
+   *  who: a character's line goes in the dialogue box (portrait, name, line) */
+  show(line, force = false, who = null) {
     const on = (settings.captions || force) && !!line;
-    this.text.textContent = on ? line : '';
+    const talk = on && !!who, fresh = talk && (who !== this.who || this.box.hidden);
+    this.text.textContent = '';
+    if (talk) { const nm = document.createElement('span'); nm.className = 'caption__name'; nm.textContent = window.T('spk' + who[0].toUpperCase() + who.slice(1)); this.text.append(nm, line); }
+    else if (on) this.text.textContent = line;
+    this.box.classList.toggle('is-talk', talk);
+    this.face.hidden = !talk;
+    if (talk && fresh) { this.face.src = PORTRAITS + who + '.webp'; this.box.dataset.who = who; }
     this.box.hidden = !on;
+    this.who = talk ? who : null;
+    if (fresh) this.pop();
+  }
+  /** a new speaker: the portrait pops (back.out) and the box rises in (ease-out); reduced motion: a fade */
+  pop() {
+    const f = this.face, t = this.text; kill(f); kill(t);
+    if (settings.reducedMotion) { tween(t, { opacity: 1 }, { from: { opacity: 0 }, duration: 0.15, ease: 'power1.out' }); return; }
+    tween(f, { scale: 1, opacity: 1 }, { from: { scale: 0.55, opacity: 0 }, duration: 0.34, ease: 'back.out(2)' });
+    tween(t, { y: 0, opacity: 1 }, { from: { y: 10, opacity: 0 }, duration: 0.26, ease: 'power2.out' });
   }
 
   replay() { if (this.last) this.say(this.last.key, { vars: this.last.vars, force: this.last.force, minHold: this.last.minHold }); }
@@ -101,5 +134,5 @@ export class Narrator {
     if (n.t >= Math.max(n.dur, n.minHold)) this.stop(true);
   }
 
-  refreshCaption() { if (this.cur) this.show(this.cur.line, this.cur.force); }
+  refreshCaption() { if (this.cur) this.show(this.cur.line, this.cur.force, this.cur.who); }
 }

@@ -29,6 +29,7 @@ const v3 = () => new THREE.Vector3();
 const _a = v3(), _b = v3(), _c = v3(), _d = v3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0);
 const _cp = v3(), _cl = v3();   // craneCam's own temps
+const DRONE_T = 6.1, DRONE_BEATS = [0.9, 2.7, 4.5]; // the arrival shot: hold on the door, in to the god (by his first word), close, out (js/world/gate.js ASK)
 const HERO_T = 4.3;   // the hero's introduction before the intro fly-over (seconds)
 const CRANE_T0 = 3.7; // from here one continuous orbit-and-crane move carries the camera round and up behind him
 
@@ -413,7 +414,7 @@ export class Game {
     };
     if (this.presentedGate === k && g.presented) { if (!g.asking) { this.timers.after(0.25, () => this.ui.show(this.reduced)); ask(); } return; }
     this.presentedGate = k;
-    this.drone = this.reduced ? null : { t: 0, T: 6.8, k: 0 };
+    this.drone = this.reduced ? null : { t: 0, T: DRONE_T, k: 0 };
     if (!this.reduced) { audio.sfx('whoosh'); this.hud.setSkip(true, 'btnSkip'); }
     g.present({ quick: this.reduced, onCue: (n, i) => {
       if ((this.state !== 'gate' && this.state !== 'demo') || this.gateIdx !== k) return;
@@ -452,29 +453,29 @@ export class Game {
   /** the explorer speaks (after any line playing); captions follow the setting; R / Replay keep the last instruction */
   heroSay(key, ok = null) { this.sayNext(key, { replayable: false }, ok); }
 
-  /** the arrival drone shot (three beats on one smooth spline): it zooms OUT, back and up over the path, to the
-   *  whole door and its chamber while the god comes down in his shaft of light; zooms IN to the god's face as he
-   *  speaks; then zooms back out to the framed door as the board and the answers appear. Starts and ends at rest;
-   *  the gate's lens shift eases out and back with it */
+  /** the arrival shot, one calm move: it holds on the whole door while the god comes down in his shaft of light,
+   *  glides IN to his face as he speaks (eased in and out), drifts a little closer while he talks, then glides back
+   *  OUT to the door and comes to rest before the banner, the board and the answers appear (js/world/gate.js ASK).
+   *  The gate's lens shift eases out and back with it */
   droneCam(dt) {
     const D = this.drone; D.t += dt;
     if (D.t >= D.T) { this.drone = null; return; }
-    if (!D.K) this.droneKeys(D);
-    const K = D.K, n = K.length, T = D.T, t1 = K[1][0], tn = K[n - 2][0], ein = (x) => 2 * x * x - x * x * x;
-    let t = D.t;
-    if (t < t1) t = t1 * ein(t / t1);                                            // eased from rest into the spline
-    else if (t > tn) { const x = (t - tn) / (T - tn); t = tn + (T - tn) * (1 - ein(1 - x)); }   // and out of it to rest
-    const P = catmull(K, t), L = catmull(D.L, t);
+    if (!D.F) this.droneKeys(D);
+    const t = D.t, io = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2), cl = (x) => Math.min(1, Math.max(0, x));
+    const [a0, a1, a2] = DRONE_BEATS, P = _cp, L = _cl;
+    if (t < a0) { P.copy(D.F); L.copy(D.L0); }                                                     // the door, at rest
+    else if (t < a1) { const u = io(cl((t - a0) / (a1 - a0))); P.lerpVectors(D.F, D.C1, u); L.lerpVectors(D.L0, D.LG, u); }   // in
+    else if (t < a2) { const u = io(cl((t - a1) / (a2 - a1))); P.lerpVectors(D.C1, D.C2, u); L.copy(D.LG); }                  // close: a slow drift
+    else { const u = io(cl((t - a2) / (D.T - a2))); P.lerpVectors(D.C2, D.F, u); L.lerpVectors(D.LG, D.L0, u); }              // out, to rest
     this.camPos.copy(P);
     _m.lookAt(P, L, UP); this.camQuat.setFromRotationMatrix(_m);
     D.k = Math.min(1, P.distanceTo(D.F) / 1.2);
   }
+  /** the shot's points: F the player's view of the door (start and end), C1 / C2 close on the god's face */
   droneKeys(D) {
-    const R = this.route, s = this.s, gs = R.gates[this.gateIdx], g = this.curGate(), gy = g && g.godY != null ? g.godY : 4.9;
-    const F = D.F = this.camPos.clone(), L0 = F.clone().add(_b.set(0, 0, -10).applyQuaternion(this.camQuat));
-    const bk = this.gateIdx === 0 ? 5.0 : 6.0, up = this.gateIdx === 0 ? 5.4 : 2.5;   // gate 1: the practice frame stands behind, so look down over it from high
-    D.K = [[0, F], [1.7, R.at(s - bk, 0, EYE + up)], [3.1, R.at(s - bk + 1.1, 0, EYE + up - 0.3)], [4.3, R.at(gs - 5.0, 0, gy - 0.55)], [5.0, R.at(gs - 4.6, 0, gy - 0.6)], [D.T, F.clone()]];
-    D.L = [[0, L0], [1.7, R.at(gs, 0, 2.9)], [3.1, R.at(gs, 0, 3.6)], [4.3, R.at(gs, 0, gy - 0.45)], [5.0, R.at(gs, 0, gy - 0.5)], [D.T, L0.clone()]];
+    const R = this.route, gs = R.gates[this.gateIdx], g = this.curGate(), gy = g && g.godY != null ? g.godY : 4.9;
+    D.F = this.camPos.clone(); D.L0 = D.F.clone().add(_b.set(0, 0, -10).applyQuaternion(this.camQuat));
+    D.C1 = R.at(gs - 5.3, 0, gy - 0.5); D.C2 = R.at(gs - 4.8, 0, gy - 0.55); D.LG = R.at(gs, 0, gy - 0.45);
   }
 
   /** after the practice hit: walk to gate 1, the god arrives, then the hint hand shows a tap on the centre answer */
@@ -507,16 +508,18 @@ export class Game {
         audio.sfx('crack', { size: 1 }); audio.sfx('heavy', { seconds: 0.5, weight: 0.3 });
       });
       this.ui.clearHighlight();
+      // once the shatter is seen, the question, the board and the other answers clear away: only the god remains
+      this.timers.after(this.reduced ? 0 : 0.55, () => { if (this.state === 'gate' && this.gateIdx === k) { g.clearAsk(this.reduced); this.ui.hide(this.reduced); } });
       this.earned = Math.max(this.earned, k + 1); this.hud.earn(k);
       this.hud.say(window.T('a11yCorrect'));
-      this.narr.say(this.godLine(k, 'Yes'), { replayable: false, caption: false }); // the god's praise (voice only); the gate opens once he is done
+      this.narr.say(this.godLine(k, 'Yes'), { replayable: false }); // the god's praise (in his dialogue box); the gate opens once he is done
       this.hud.flash('ivory', this.reduced);
       this.solvedAt = this.t; // no on-screen text: the shatter and the badge carry the moment
       this.quietSince = null;
     } else {
       this.wrong++;
       g.wrong(i); audio.sfx('wrong');
-      this.narr.say(this.godLine(k, this.wrong > 1 ? 'No2' : 'No1'), { replayable: false, caption: false }); // gentle, voice only: never a hint on screen
+      this.narr.say(this.godLine(k, this.wrong > 1 ? 'No2' : 'No1'), { replayable: false }); // gentle, in his dialogue box: never a hint
       this.hud.say(window.T('a11yWrong'));
       const hint = lv.hints[Math.min(1, this.wrong - 1)];
       this.hud.say(window.T(hint)); // screen readers only: no hint text on screen (visual cues: trap, highlight on retry)

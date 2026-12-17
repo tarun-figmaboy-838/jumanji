@@ -84,11 +84,19 @@ Voices and pitch per speaker are `PITCH` and `GROUPS` in `tools/build_vo.py`. Af
 
 ## Gate arrival and the god
 
-At each gate the camera makes a short drone move (`droneCam` in `game.js`, about 6.8 s): it pulls up and back for a wide view of the gate, then glides in close on the god, then returns to the player's eyes. The god forms from the crown down inside a light beam, with a turning rune circle behind it (`js/world/gate.js`). The cue times are `ASK` in `gate.js`; `ASK_QUICK` is the short version used for reduced motion and replays.
+At each gate the camera makes one calm move (`droneCam` in `game.js`, `DRONE_T` about 6.1 s). It holds on the whole door while the god comes down in a beam of light, glides in to his face as he speaks, drifts a little closer, then glides back out and stops before the question appears. The god forms from the crown down inside the beam, with a turning rune circle behind it (`js/world/gate.js`). The cue times are `ASK` in `gate.js`; `ASK_QUICK` is the short version used for reduced motion and replays.
 
-The question then appears on a stone banner, the god draws the figure in gold (`js/ui/diagrams.js`), and the three answer crystals rise. A wrong hit gets the god's hint line; a right hit opens the gate.
+The question then appears on a stone banner, the god draws the figure in gold (`js/ui/diagrams.js`), and the three answer crystals rise. A wrong hit gets the god's gentle line. After a right hit, the banner, the board and the other crystals clear away (`clearAsk` in `gate.js`), the god praises the player, and the gate opens.
+
+Gate 2's angle triangles all follow one rule: each corner has a shaded wedge with an arc, the top value sits inside, and each base value sits under the base at its own corner.
+
+## Dialogue box
+
+The hero and the gods speak in a dialogue box at the bottom of the screen: a round portrait, the speaker's name (`spkHero`, `spkGod1` to `spkGod8`) and the line (`js/ui/narrator.js`). The speaker comes from the line's key (`hero…`, `god<N>…`, `q<N>`). The narrator keeps the plain caption at the top. Portraits are in `assets/images/ui/portraits/`, made by `tools/process_portraits.py`. The captions setting turns the box off too.
 
 ## Hero intro
+
+The hero is a drawn sprite with four walk frames per stride (`js/world/sprite.js`). Between frames his body moves with his steps: a dip on each foot plant, a small weight shift and lean. That motion grows with walking speed and eases away when he stops.
 
 After Play, the camera holds the title view, glides down to the hero, shows a cheer, then cranes around and behind into first person (`heroCam`, `craneCam` and `introAnchor` in `game.js`). `S` skips it.
 

@@ -170,6 +170,7 @@ const OP = {
   right: (v, a, b, s, cls = 'ink ink-soft') => ({ k: 'right', v, a, b, s, cls }),
   seg: (a, b, w = 0, nobox = false) => ({ k: 'seg', a, b, w, nobox }), // not drawn: the 3D crystal's edges, its chain
   ring: (pts, w = 0, nobox = false) => ({ k: 'ring', pts, w, nobox }),
+  wedge: (v, a, b, r) => ({ k: 'wedge', v, a, b, r }), // an angle's shaded sector (drawn under its arc; no collision)
 };
 const DUO = { under: 6, top: 2.8 }; // 'ink-duo': an ivory line on a dark outline (like the values' own outline)
 const halfW = (cls) => (/hl-/.test(cls) ? 3.5 : /ink-duo/.test(cls) ? DUO.under / 2 : /ink-soft/.test(cls) ? 0.9 : 1.3);
@@ -194,6 +195,10 @@ function drawOp(g, o, style = null) {
   else if (o.k === 'tick') tickLines(o.a, o.b, o.n, o.size).forEach(([a, b]) => out.push(line(g, a, b, o.cls)));
   else if (o.k === 'right') out.push(rightAngle(g, o.v, o.a, o.b, o.s, o.cls));
   else if (o.k === 'arc') out.push(arc(g, o.v, o.a, o.b, o.r, o.cls));
+  else if (o.k === 'wedge') {
+    const q = arcPts(o.v, o.a, o.b, o.r, 24);
+    out.push(el('path', { d: `M${f(o.v[0])},${f(o.v[1])} ` + q.map((z) => `L${f(z[0])},${f(z[1])}`).join(' ') + ' Z', class: 'ang-wedge', style: 'fill: rgba(214, 120, 12, .32); stroke: none' }, g));
+  }
   if (style) out.forEach((e) => e.setAttribute('style', style));
   return out;
 }
@@ -376,9 +381,10 @@ function triLayout(tri, unit, W, H, bare, size) {
   });
 }
 /** Angle triangles (gate 2): each stands upright, its longest side a level base and its largest angle on top (it
- *  hangs from that corner). Each angle's arc sits at its own corner (one radius for all) and its value just past
- *  the arc on the corner's bisector (or within 10 deg of it), inside the triangle. A narrow corner (under 45 deg)
- *  has no room inside: its value sits just outside the corner, on the outward bisector. null: no fit. */
+ *  hangs from that corner). Every corner has the same mark: a shaded wedge with an arc on its edge (one radius for
+ *  all), so the mark meets both sides. One rule for every triangle: the top value sits inside, just past its arc;
+ *  each base value sits under the base at its own corner's end (its outer edge level with the corner), so it is
+ *  read with that corner and never drifts toward the next crystal. null: no fit. */
 const NARROW = 45, CL = 5.5, CL_L = 16; // clearances: label to crystal / arc, label to label (well apart: no doubt whose)
 function uprightTri(angles, b) {
   const top = angles.indexOf(Math.max(...angles)), rest = [0, 1, 2].filter((i) => i !== top).sort((m, n) => angles[m] - angles[n]);
@@ -396,6 +402,13 @@ function angUpright(angles, b, size, bare, R, down = 0) {
     const L = lab(deg(A[i]), size), j = (i + 1) % 3, k = (i + 2) % 3;
     const u = norm(add(norm(sub(q[j], q[i])), norm(sub(q[k], q[i]))));
     let hit = null;
+    if (i !== 2) { // a base corner: under the base, at this corner's end, clear of the crystal's dark edge
+      const B = L.box, gap = CL + 0.8, y = EDGE_OUT + gap - B.t, left = p[i][0] < p[j === 2 ? k : j][0];
+      const x = left ? p[i][0] - 3 - B.l : p[i][0] + 3 - B.r, bx = boxAt(B, x, y);
+      if (clear(bx, outSegs) && free(bx)) hit = { ...L, x, y, bx, corner: i, out: true };
+      if (!hit) return null;
+      placed.push(hit); continue;
+    }
     if (A[i] >= NARROW) { // inside: the nearest clear spot to the corner, on or near the bisector
       const cands = [];
       for (let dev = -12; dev <= 12; dev += 2) { // on the bisector if it can; turned off it only a little
@@ -425,9 +438,10 @@ function angUpright(angles, b, size, bare, R, down = 0) {
     placed.push(hit);
   }
   const arcs = [0, 1, 2].map((i) => OP.arc(q[i], q[(i + 1) % 3], q[(i + 2) % 3], R, 'ink ink-duo'));
+  const wedges = [0, 1, 2].map((i) => OP.wedge(q[i], q[(i + 1) % 3], q[(i + 2) % 3], R));
   const arcSegs = arcs.flatMap(opSegs);
   if (!placed.every((L) => clear(L.bx, arcSegs))) return null;
-  const ops = [...parts, OP.ring(rim, 0), ...arcs];
+  const ops = [...parts, OP.ring(rim, 0), ...wedges, ...arcs];
   const fb = [Infinity, Infinity, -Infinity, -Infinity];
   for (const sg of ops.flatMap(opSegs)) if (!sg.nobox) for (const z of [sg.a, sg.b]) { fb[0] = Math.min(fb[0], z[0] - sg.w); fb[1] = Math.min(fb[1], z[1] - sg.w); fb[2] = Math.max(fb[2], z[0] + sg.w); fb[3] = Math.max(fb[3], z[1] + sg.w); }
   const U = fb.slice();
@@ -459,7 +473,7 @@ function choiceShape(svg, choice, set) {
     };
     for (const size of ANG_SIZES) {
       for (let b = bMax; b >= 130; b -= 4) { // one base width and one arc radius for all three: the biggest that fit
-        for (const R of [18, 15, 13]) {
+        for (const R of [24, 21, 18, 15]) {
           const rs = [];
           for (const i of order) { rs[i] = at(sib[i], b, size, R); if (!rs[i]) break; }
           if (order.every((i) => rs[i])) return sib.map((c, i) => ({ key: JSON.stringify(c.angles), r: rs[i] }));

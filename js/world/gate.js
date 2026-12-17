@@ -239,7 +239,7 @@ function sigilTex() {
 /** ease out with a small overshoot (a pop) */
 const backOut = (x, k = 1.7) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + (k + 1) * Math.pow(x - 1, 3) + k * Math.pow(x - 1, 2));
 /** the arrival timeline (seconds from present()): the god, then the question, the board and the answers one by one */
-const ASK = { god: 1.5, ask: 3.3, banner: 5.15, board: 5.55, opt: 5.95, step: 0.24, dur: 0.6 };   // with the 6.8 s drone shot: wide as he comes, close as he asks, wide again for the answers
+const ASK = { god: 0.5, ask: 2.8, banner: 6.15, board: 6.45, opt: 6.75, step: 0.24, dur: 0.6 };   // with the 6.1 s arrival shot (game.js DRONE_T): he comes on the whole door, the camera is close as he speaks, the board and answers come once it is back at rest
 const ASK_QUICK = { god: 0, ask: 0.05, banner: 0.05, board: 0.12, opt: 0.2, step: 0.1, dur: 0.32 }; // the plaques are about this tall for their width; the mesh takes the true ratio on load
 const GOD_TEX = [];
 function godTexture(i) {
@@ -623,6 +623,7 @@ export class Gate {
    *  answers appear one by one. quick: the short version (reduced motion). onCue(name, i) is called at
    *  'god' (he takes form), 'ask' (start the question), 'banner', 'board', 'option' (i), 'done' (all shown) */
   present({ quick = false, onCue = null } = {}) {
+    this.clearT = null;
     this.presentT = 0; this.presentDone = false; this.presented = true; this.onAsk = onCue;
     this.askQuick = quick || REDUCED; const tl = this.askTL = this.askQuick ? ASK_QUICK : ASK;
     this._askCues = [[tl.god + (this.askQuick ? 0 : 0.35), 'god'], [tl.ask, 'ask'], [tl.banner + 0.2, 'banner'], ...(this.boardGrp ? [[tl.board + 0.2, 'board']] : []),
@@ -635,7 +636,18 @@ export class Gate {
   /** skip to the end of the arrival: the cues not yet fired fire now, in order */
   finishPresent() { if (this.presentT == null || this.presentDone) return; this.presentT = this._askEnd() + 2.6; this._stepPresent(0); }
   /** back to the plain door (a replay) */
-  unpresent() { this.presentT = null; this.presentDone = false; this.presented = false; this.onAsk = null; this._applyReveal(-99); }
+  unpresent() { this.presentT = null; this.presentDone = false; this.presented = false; this.onAsk = null; this.clearT = null; this._applyReveal(-99); }
+  /** the right answer has broken: the question banner rolls up to its centre, the board and the other crystals
+   *  shrink away (0.4 s, eased in; quick: at once). A new presentation brings them back */
+  clearAsk(quick = false) { this.clearT = quick ? 1 : 0; }
+  _stepClear(dt) {
+    if (this.clearT < 1) this.clearT = Math.min(1, this.clearT + dt / 0.4);
+    const p = this.clearT, c = 1 - p * p, on = c > 0.001, s = Math.max(1e-3, c);
+    if (this.banner) { this.banner.visible = on; this.banner.scale.set(s, Math.max(1e-3, 0.4 + 0.6 * c), 1); }
+    if (this.boardGrp) { this.boardGrp.visible = on; this.boardGrp.scale.setScalar(Math.max(1e-3, 0.6 + 0.4 * c) * (on ? 1 : 0) || 1e-3); }
+    if (this.rod) { this.rod.visible = on; this.rod.scale.x = s; }
+    (this.discs || []).forEach((d) => { if (!d.broken) { d.pivot.visible = on; d.pivot.scale.setScalar(s); } });
+  }
   _stepPresent(dt) {
     this.presentT += dt;
     const T = this.presentT;
@@ -692,6 +704,7 @@ export class Gate {
 
   update(dt, time) {
     if (this.presentT != null && !this.presentDone) this._stepPresent(dt);
+    if (this.clearT != null) this._stepClear(dt);
     // the panels: the light sweep and the gems' twinkle (reduced motion: a steady soft sparkle, no sweep)
     { const t = time || 0;
       for (const sm of this.shines || []) { sm.uniforms.uT.value = t + this.index * 0.7; sm.uniforms.uK.value = REDUCED ? 0 : 1; }
