@@ -7,7 +7,7 @@ const KEY = 'prismBreak.settings.v1';
 const listeners = new Set();
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
-const defaults = { muted: false, captions: true, reducedMotion: null, deviceVoice: false, playedOnce: false, tourDone: false }; // tourDone: the UI tour has been shown (js/ui/tour.js)
+const defaults = { muted: false, captions: true, reducedMotion: null, deviceVoice: false, playedOnce: false, tourDone: false, seen: [] }; // tourDone: the UI tour has been shown; seen: the obstacle and option kinds already described (js/ui/tour.js)
 let state = { ...defaults };
 try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* private mode */ }
 
@@ -19,6 +19,8 @@ export const settings = {
   get deviceVoice() { return !!state.deviceVoice; },
   get playedOnce() { return !!state.playedOnce; },
   get tourDone() { return !!state.tourDone; },
+  /** the kinds already described once (obs:<kind>, opt:<kind>): never described again */
+  get seen() { return Array.isArray(state.seen) ? state.seen.slice() : []; },
   /** true when motion should be reduced (player choice, else the system setting) */
   get reducedMotion() { return state.reducedMotion == null ? !!(mq && mq.matches) : !!state.reducedMotion; },
   set(key, value) {

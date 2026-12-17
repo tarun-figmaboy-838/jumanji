@@ -674,7 +674,7 @@ export class Game {
     const k = this.gateIdx;
     if (k >= 7) { this.beginFinale(); return; }
     const lv = LEVELS[k + 1];
-    this.sayNext(lv.run.instruction); // after the explorer's cheer
+    if (lv.run.instruction) this.sayNext(lv.run.instruction); // after the explorer's cheer (runs whose obstacles are new have none: js/ui/tour.js describes each new kind as it comes)
     this.beginRun(k + 1, lv.run.speed, () => this.beginGate(k + 1));
   }
 

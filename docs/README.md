@@ -95,6 +95,7 @@ After Play, the camera holds the title view, glides down to the hero, shows a ch
 ## UI tour and hand hint
 
 - **Tour** (`js/ui/tour.js`): the first time the player reaches gate 1, the game pauses and the tour walks through each HUD control one at a time. It highlights that control and dims the rest. After that the `tourDone` setting is stored. The player can run it again from "How to play" in the pause sheet.
+- **New kinds, described once** (`js/ui/tour.js`): the same highlight describes each new kind of obstacle (hanging, slider, shutter, spinning arms) as it first comes into reach on a run, and each new kind of answer option (angle triangles, words, numbers) at its first gate. The hand taps where to hit: each crystal of the obstacle, or all three answers in turn so it never gives away the right one. A kind already described is never described again (the `seen` setting). The glass pane is taught in practice, so it has no description.
 - **Hand hint** (`js/ui/handhint.js`): a flat, single-path drawn hand. At gate 1 it shows the "ghost" demo: it glides to the right crystal and taps it, without showing a boomerang hit. On the first glass run it points at the first pane if the player has not hit it after a moment.
 
 ## World dressing

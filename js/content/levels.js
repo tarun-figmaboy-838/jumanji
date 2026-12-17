@@ -52,7 +52,7 @@ export const LEVELS = [
     answer: 1, diagram: 'hypotenuse',
     hints: ['h3a', 'h3b'], highlight: ['rightAngle', 'sideB'],
     explain: 'e3',
-    run: { seconds: 10, speed: 4.4, instruction: 'run3', obstacles: [
+    run: { seconds: 10, speed: 4.4, obstacles: [
       { type: 'hanging', t: 3.5, x: -0.75 },
       { type: 'hanging', t: 5.4, x: 0.75 },
       { type: 'hanging', t: 7.3, x: -0.75 },
@@ -66,7 +66,7 @@ export const LEVELS = [
     answer: 1, diagram: 'isoscelesApex',
     hints: ['h4a', 'h4b'], highlight: ['ticks', 'baseAngles'],
     explain: 'e4',
-    run: { seconds: 9, speed: 4.4, instruction: 'run4', obstacles: [
+    run: { seconds: 9, speed: 4.4, obstacles: [
       { type: 'slider', t: 5.0, x: 0, period: 3.2 },
     ] },
     opening: 'windGallery',
@@ -78,7 +78,7 @@ export const LEVELS = [
     answer: 1, diagram: 'equilateralTicks',
     hints: ['h5a', 'h5b'], highlight: ['ticks'],
     explain: 'e5',
-    run: { seconds: 11, speed: 4.4, instruction: 'run5', obstacles: [
+    run: { seconds: 11, speed: 4.4, obstacles: [
       { type: 'shutter', t: 5.0, side: -1, period: 3.6 },
       { type: 'shutter', t: 6.6, side: 1, period: 3.6 },
     ] },
@@ -91,7 +91,7 @@ export const LEVELS = [
     answer: 0, diagram: 'rightSplit',
     hints: ['h6a', 'h6b'], highlight: ['abd', 'rightAngle'],
     explain: 'e6',
-    run: { seconds: 11, speed: 4.4, instruction: 'run6', obstacles: [
+    run: { seconds: 11, speed: 4.4, obstacles: [
       { type: 'arms', t: 6.0, side: -1, rpm: 13 },
     ] },
     opening: 'lotusVault',

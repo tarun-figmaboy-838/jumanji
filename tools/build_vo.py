@@ -60,14 +60,16 @@ SPEED = {'narrator': 0.9, 'hero': 1.0,  # about 3 words / 4 syllables a second: 
 PITCH = {'god1': -1, 'god4': -3, 'god5': -4, 'god6': 1}  # semitones (same length: rendered faster, then resampled slower)
 GROUPS = {
     'narrator': ['voIntro', 'voPractice', 'voKeyboardPractice', 'voDemo', 'voPracticeDone',
-                 'run2', 'run3', 'run4', 'run5', 'run6', 'run7', 'run8', 'finaleTitle'],
+                 'run2', 'run7', 'run8', 'finaleTitle'],
     'hero': ['heroHello', 'heroHit', 'heroOpen1', 'heroOpen2', 'heroOpen3', 'heroOpen4',
              'heroFall1', 'heroFall2', 'heroRetry1', 'heroRetry2', 'heroVault', 'heroGem'],
     # each god: the greeting (first arrival), the gate question, the praise, two gentle wrong-answer lines
     **{'god%d' % n: ['god%dHi' % n, 'q%d' % n, 'god%dYes' % n, 'god%dNo1' % n, 'god%dNo2' % n] for n in range(1, 9)},
 }
 # the paused UI tour (js/ui/tour.js): one narrator line per part of the screen it lights
-GROUPS['narrator'] += ['tourQuestion', 'tourBoard', 'tourAnswers', 'tourCoins', 'tourGems', 'tourReplay', 'tourPause']
+GROUPS['narrator'] += ['tourQuestion', 'tourBoard', 'tourAnswers', 'tourReplay', 'tourPause']
+# one-off descriptions (js/ui/tour.js): a new kind of answer option, a new kind of obstacle
+GROUPS['narrator'] += ['optAngles', 'optWords', 'optNumbers', 'obsHanging', 'obsSlider', 'obsShutter', 'obsArms']
 # how a line is said when its written form does not read aloud well (screen text is unchanged):
 #   key: (the English it respells, as in locales.json, what the voice says). The build stops if the English changed.
 SPOKEN = {

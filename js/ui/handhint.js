@@ -23,7 +23,7 @@ const DEMO_MAX = 8;     // seconds: the demo hands over to the game by then what
 
 // the hand: ONE flat path (index finger up, the others curled, the thumb out): warm ivory fill, one dark outline.
 // Fingertip at (40, 5) of the 100 x 120 box (css/handhint.css puts that point on the target)
-const HAND_SVG = '<svg class="handhint__svg" viewBox="0 0 100 120" aria-hidden="true" focusable="false">'
+export const HAND_SVG = '<svg class="handhint__svg" viewBox="0 0 100 120" aria-hidden="true" focusable="false">'
   + '<path fill="#fff4dc" stroke="#3a2a14" stroke-width="5" stroke-linejoin="round" d="M29 62V16a11 11 0 0 1 22 0v27a7.2 7.2 0 0 1 13.5 1.5a6.8 6.8 0 0 1 12.5 4a6.2 6.2 0 0 1 10.5 7c2 3.5 3 8 3 13.5v17c0 14-10 24-25 24h-12c-11 0-18.5-6-22.5-14.5l-16-20c-4.5-6-1.5-13.5 5.5-13.5c4 0 7.5 2.5 9.5 6z"/></svg>';
 
 export class HandHint {

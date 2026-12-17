@@ -3,10 +3,17 @@
 // the current part is lit through a rounded cut-out with a soft gold ring that glides from part to part; one
 // short caption bubble sits beside it, and the narrator says the same line (assets/VO/en/<key>.m4a).
 //   Parts (only those on screen now): the question banner, the diagram board, the three answer crystals (3D
-//   meshes: their screen rects are their bounding boxes projected through the camera), then the HUD: the symbol
-//   coin counter, the gem counter, replay, then sound and pause together.
+//   meshes: their screen rects are their bounding boxes projected through the camera), then the HUD controls:
+//   replay, then sound and pause together. The coin and gem counters are not described (they explain themselves).
 //   Next: a tap or click anywhere, Enter, Space or Right arrow, or by itself when the line has ended and held a
 //   moment. Skip (button), Escape or S ends it. After the last part the game resumes where it was.
+// One-off descriptions (the same overlay, one part, one line, the hand tapping where to hit), never repeated
+// for a kind already shown (settings.seen, kept like tourDone):
+//   options    a gate whose answer options are a new kind (angle triangles, words, numbers) has its options
+//              described once; the hand taps each of the three in turn (never only the right one)
+//   obstacles  a new kind of obstacle on a run (hanging, slider, shutter, spinning arms; the glass pane is taught
+//              in practice) is described once as it comes into reach; the hand taps the crystal to hit. A tap on
+//              the lit crystal closes the line and throws at it
 // When: the first time gate 1's question is fully up (the arrival done, the god has asked) and before the answers
 // take input (Game.update asks holds()); once per player (settings.tourDone). Again any time from the pause
 // sheet's How to play button (#btn-tour).
@@ -18,8 +25,10 @@ import * as THREE from '../vendor/three/three.module.min.js';
 import { tween, kill } from './motion.js';
 import { settings } from '../core/settings.js';
 import { readSeconds } from '../core/util.js';
+import { LEVELS } from '../content/levels.js';
+import { HAND_SVG } from './handhint.js';
 
-const C = new THREE.Vector3();
+const C = new THREE.Vector3(), V = new THREE.Vector3(), L = new THREE.Vector3();
 const HOLD = 1.3;   // seconds a line stays after the voice ends, then the next part
 const GLIDE = 0.55; // seconds the ring takes from one part to the next
 const T = (k) => window.T(k);
@@ -28,12 +37,20 @@ const T = (k) => window.T(k);
 const STEPS = [
   { id: 'question', key: 'tourQuestion', objs: (gt) => [gt.banner] },
   { id: 'board', key: 'tourBoard', objs: (gt) => (gt.boardGrp ? [gt.boardGrp] : []) },
-  { id: 'answers', key: 'tourAnswers', objs: (gt) => gt.discs.filter((d) => !d.broken && d.pivot.visible).map((d) => d.proxy), prefer: ['above', 'below', 'left', 'right'] },
-  { id: 'coins', key: 'tourCoins', el: 'tally-badge' },
-  { id: 'gems', key: 'tourGems', el: 'tally-gem' },
+  { id: 'answers', key: 'tourAnswers', objs: (gt) => gt.discs.filter((d) => !d.broken && d.pivot.visible).map((d) => d.proxy), prefer: ['above', 'below', 'left', 'right'],
+    points: (g) => { const gt = g.curGate(); return gt ? gt.discs.map((d, i) => (!d.broken && d.pivot.visible ? gt.discWorld(i, new THREE.Vector3()) : null)).filter(Boolean) : []; } },
   { id: 'replay', key: 'tourReplay', el: 'btn-replay' },
   { id: 'pause', key: 'tourPause', el: ['btn-sound', 'btn-pause'] },   // sound and pause together: one stop
 ];
+const ANSWERS = STEPS.find((s) => s.id === 'answers');
+
+/** answer options by kind: a new kind is described once (gate 1's is the tour's own answers line) */
+const OPT_KEY = { tri: 'tourAnswers', angles: 'optAngles', words: 'optWords', value: 'optNumbers' };
+/** obstacles by kind: a new kind is described once (the glass pane is taught in practice) */
+const OBS_KEY = { hanging: 'obsHanging', slider: 'obsSlider', shutter: 'obsShutter', arms: 'obsArms' };
+const OBS_NEAR = 11, OBS_FAR = 4.5; // metres ahead of the camera: a new obstacle is described inside this band
+const HAND_MIN = 3.4;               // seconds a line with the hand stays at least (so the taps are seen)
+function optKind(lv) { const c = lv && lv.choices && lv.choices[0]; return !c ? null : c.tri ? 'tri' : c.angles ? 'angles' : c.key ? 'words' : 'value'; }
 
 const NS = 'http://www.w3.org/2000/svg';
 function h(tag, cls, kids = []) {
@@ -75,24 +92,68 @@ export class Tour {
     this.bubble = h('div', 'tour__bubble', [this.card]);
     const skipLabel = h('span'); skipLabel.dataset.i18n = 'btnSkip'; skipLabel.textContent = T('btnSkip');
     this.skipBtn = h('button', 'skip tour__skip', [skipLabel, icon(['M6 6l6 6-6 6M13 6l6 6-6 6'])]); this.skipBtn.type = 'button';
-    root.append(dim, ring, this.bubble, this.skipBtn);
+    // the hand that taps where to hit (the same single drawn path as the hint hand) and its ripple
+    this.ripEl = h('i', 'tour__rip'); this.ripEl.setAttribute('aria-hidden', 'true');
+    this.handEl = h('div', 'tour__hand'); this.handEl.setAttribute('aria-hidden', 'true');
+    this.pressEl = h('div', 'tour__press'); this.pressEl.innerHTML = HAND_SVG; this.handEl.appendChild(this.pressEl);
+    this.hk = { a: 0, b: 0, t: 1, ox: 0, oy: 0, s: 1, o: 0, r: 0 }; this.hw = { v: 0 }; this.hid = 0; this.hpts = null;
+    root.append(dim, ring, this.ripEl, this.handEl, this.bubble, this.skipBtn);
     document.body.appendChild(root);
     this.skipBtn.addEventListener('click', (e) => { e.stopPropagation(); this.end(); });
-    root.addEventListener('click', (e) => { if (!this.skipBtn.contains(e.target)) this.next(); });
+    root.addEventListener('click', (e) => {
+      if (this.skipBtn.contains(e.target)) return;
+      // a tap on the lit obstacle: the line closes and the throw goes where the player tapped
+      const st = this.steps[this.i], R = this.R;
+      if (st && st.id === 'obs' && e.clientX >= R.x && e.clientX <= R.x + R.w && e.clientY >= R.y && e.clientY <= R.y + R.h) { this.end(); this.g.tap(e.clientX, e.clientY); return; }
+      this.next();
+    });
   }
 
   // ------------------------------------------------------------------ when
   /** the game holds the answers' input while this is true (Game.update) */
   holds() { return this.active || this.wants(); }
-  /** gate 1's first question, not yet toured */
-  wants() { const g = this.g; return !settings.tourDone && !this.seen && g.state === 'gate' && g.gateIdx === 0 && !g.solved && !g.trapping; }
+  /** a gate's question has something to describe first: gate 1's tour, or answer options of a new kind */
+  wants() { return !!this.gatePlan(); }
+  gatePlan() {
+    const g = this.g;
+    if (g.state !== 'gate' || g.solved || g.trapping) return null;
+    const kind = optKind(LEVELS[g.gateIdx]), mark = 'opt:' + kind;
+    if (g.gateIdx === 0 && !settings.tourDone && !this.seen) return { steps: STEPS, marks: kind ? [mark] : [], full: true };
+    if (kind && OPT_KEY[kind] && !settings.seen.includes(mark)) return { steps: [{ ...ANSWERS, key: OPT_KEY[kind] }], marks: [mark] };
+    return null;
+  }
+  /** on a run: the first obstacle of a kind not yet described, once it is near and on screen */
+  obsPlan() {
+    const g = this.g, a = g.move && g.world.area(g.move.k + 1);
+    if (!a || !a.obstacles) return null;
+    const seen = settings.seen, cam = g.cam;
+    for (const ob of a.obstacles) {
+      const kind = ob.spec && ob.spec.type;
+      if (!OBS_KEY[kind] || seen.includes('obs:' + kind) || !ob.intact) continue;
+      ob.group.getWorldPosition(V); cam.worldToLocal(L.copy(V));
+      if (L.z < -OBS_NEAR || L.z > -OBS_FAR) continue;
+      const step = this.obsStep(ob, kind);
+      this.sizes(); if (!this.rectOf(step)) continue;
+      return { steps: [step], marks: ['obs:' + kind] };
+    }
+    return null;
+  }
+  /** one obstacle's step: its whole crystals lit, the hand tapping each one on screen in turn */
+  obsStep(ob, kind) {
+    const whole = () => ob.parts.filter((p) => !p.broken);
+    return { id: 'obs', key: OBS_KEY[kind], world: () => whole().map((p) => p.group),
+      points: () => whole().map((p) => p.group.getWorldPosition(new THREE.Vector3())).filter((w) => this.onScreen(w.clone())) };
+  }
 
   /** per frame (real seconds: the game is paused while the tour runs) */
   update(dtReal) {
     const g = this.g;
     if (!this.active) {
+      if (g.paused) return;
       // the moment the answers would take input: the arrival done, the god quiet, the question up
-      if (this.wants() && !g.paused && !g.narr.busy && g.st > 0.6 && !g.arriving() && g.ui.gate && g.ui.visible && !g.ui.enabled && !g.hud.el.hidden) this.start(false);
+      const plan = this.gatePlan();
+      if (plan && !g.narr.busy && g.st > 0.6 && !g.arriving() && g.ui.gate && g.ui.visible && !g.ui.enabled && !g.hud.el.hidden) { this.start(false, plan); return; }
+      if (g.state === 'run') { const ob = this.obsPlan(); if (ob) this.start(false, ob); }
       return;
     }
     // left by other means (a developer jump unpaused or moved the game): close without touching the game
@@ -103,9 +164,10 @@ export class Tour {
       const r = this.rectOf(step);
       if (r && (Math.abs(r.x - this.R.x) + Math.abs(r.y - this.R.y) + Math.abs(r.w - this.R.w) + Math.abs(r.h - this.R.h) > 1)) { Object.assign(this.R, r); this.apply(); this.place(r); }
     }
+    this.handDraw();
     if (this.lineDur != null && !document.hidden) {
       this.lineT += dtReal;
-      if (this.lineT >= this.lineDur + HOLD) { this.lineDur = null; this.next(); }
+      if (this.lineT >= Math.max(this.lineDur, this.lineMin || 0) + HOLD) { this.lineDur = null; this.next(); }
     }
   }
 
@@ -116,13 +178,15 @@ export class Tour {
     this.start(true);
   }
 
-  start(fromMenu) {
+  /** plan: { steps, marks (kinds now described), full (the whole tour) }; none = the whole tour (How to play) */
+  start(fromMenu, plan = null) {
     const g = this.g;
     if (fromMenu) g.hud.closePause();             // the sheet goes; the game stays paused
     else { g.setPaused(true, true); if (!g.paused) return; }
     this.sizes(true);
-    this.steps = STEPS.filter((s) => this.rectOf(s));
-    if (!this.steps.length) { this.finish(); return; }
+    this.plan = plan || { steps: STEPS, marks: [], full: true };
+    this.steps = this.plan.steps.filter((s) => this.rectOf(s));
+    if (!this.steps.length) { this.mark(); this.finish(); return; }
     this.active = true; this.state0 = g.state; this.i = -1; this.lineDur = null; this.lastNext = 0;
     const W = this.W, H = this.H;
     Object.assign(this.R, { x: -60, y: -60, w: W + 120, h: H + 120 });  // the dim closes in onto the first part
@@ -144,7 +208,7 @@ export class Tour {
 
   /** to part i: the bubble steps out, the ring glides over, then the bubble pops in beside it and the line is said */
   go(i) {
-    this.i = i; this.stopVoice(); this.lineDur = null;
+    this.i = i; this.stopVoice(); this.lineDur = null; this.handStop();
     const step = this.steps[i], r = this.rectOf(step);
     if (!r) { if (i + 1 < this.steps.length) this.go(i + 1); else this.end(); return; }
     kill(this.card); kill(this.R);
@@ -165,14 +229,16 @@ export class Tour {
       tween(this.card, { opacity: 1, x: 0, y: 0, scale: 1 }, { from: { opacity: 0, x: dx, y: dy, scale: 0.94 }, duration: 0.32, ease: 'back.out(1.6)', ui: true });
     }
     this.speak(step.key);
+    this.lineMin = step.points ? HAND_MIN : 0;
+    if (step.points) this.handStart(step);
   }
 
   /** close: done (or skipped) = remembered and the game resumes; aborted = the game was already moved on */
   end(aborted = false) {
     if (!this.active) return;
-    this.active = false; this.stopVoice(); this.lineDur = null; this.seen = true;
+    this.active = false; this.stopVoice(); this.lineDur = null; this.handStop(true);
     kill(this.R); kill(this.card); kill(this.ring); this.gliding = false;
-    settings.set('tourDone', true);
+    this.mark();
     const root = this.root;
     const close = () => { root.hidden = true; root.style.opacity = '0'; this.ring.style.opacity = ''; this.card.style.opacity = '0'; };
     if (aborted) { kill(root); close(); return; }
@@ -181,6 +247,84 @@ export class Tour {
     this.finish();
   }
   finish() { if (this.g.paused) this.g.setPaused(false, true); }
+  /** remember what was shown: the whole tour, and each kind now described (never described again) */
+  mark() {
+    const P = this.plan; if (!P) return;
+    if (P.full) { this.seen = true; settings.set('tourDone', true); }
+    if (P.marks && P.marks.length) settings.set('seen', [...new Set([...settings.seen, ...P.marks])]);
+  }
+
+  // ------------------------------------------------------------------ the hand (UI clock: it moves while the game is paused)
+  /** glide in, then tap each point in turn (press, ripple, lift, move on), round and round until the step ends */
+  handStart(step) {
+    const g = this.g, pts = () => step.points(g);
+    if (!pts().length) return;
+    this.handStop(true);
+    const id = this.hid, k = this.hk, f = this.hf();
+    this.hpts = pts; this.hover = { ox: 16 * f, oy: 22 * f };
+    this.handEl.style.willChange = 'transform, opacity';
+    Object.assign(k, { a: 0, b: 0, t: 1, r: 0 });
+    if (this.reduced) { Object.assign(k, { ox: 0, oy: 0, s: 1, o: 0 }); tween(k, { o: 1 }, { duration: 0.2, ease: 'power1.out', ui: true, onComplete: () => this.hPulse(id) }); return; }
+    Object.assign(k, { ox: 120 * f, oy: 150 * f, s: 1.1, o: 0 });
+    tween(k, { o: 1 }, { duration: 0.25, delay: 0.15, ease: 'power2.out', ui: true });
+    tween(k, { ox: this.hover.ox, oy: this.hover.oy, s: 1.06 }, { duration: 0.5, delay: 0.15, ease: 'power3.out', ui: true, onComplete: () => this.hTap(id) });
+  }
+  hTap(id) {
+    if (id !== this.hid) return;
+    const k = this.hk, H = this.hover;
+    tween(k, { ox: 0, oy: 0, s: 0.86 }, { duration: 0.16, ease: 'power2.in', ui: true, onComplete: () => {
+      if (id !== this.hid) return;
+      k.r = 0; tween(k, { r: 1 }, { duration: 0.6, ease: 'power2.out', ui: true });
+      tween(k, { ox: H.ox, oy: H.oy, s: 1.06 }, { duration: 0.3, delay: 0.08, ease: 'power2.out', ui: true, onComplete: () => {
+        if (id !== this.hid) return;
+        const n = this.hpts().length, nb = n > 1 ? (k.b + 1) % n : 0;
+        if (n <= 1) { this.hWait(id, 0.55, () => this.hTap(id)); return; }
+        k.a = Math.min(k.b, n - 1); k.b = nb; k.t = 0;
+        tween(k, { t: 1 }, { duration: 0.45, delay: 0.2, ease: 'power2.inOut', ui: true, onComplete: () => this.hTap(id) });
+      } });
+    } });
+  }
+  /** reduced motion: the hand rests on each point in turn and breathes (opacity only) */
+  hPulse(id) {
+    if (id !== this.hid) return;
+    const k = this.hk;
+    tween(k, { o: 0.35 }, { duration: 0.5, ease: 'sine.inOut', ui: true, onComplete: () => {
+      if (id !== this.hid) return;
+      const n = this.hpts().length; if (n > 1) { k.b = (k.b + 1) % n; k.a = k.b; }
+      tween(k, { o: 1 }, { duration: 0.5, ease: 'sine.inOut', ui: true, onComplete: () => this.hPulse(id) });
+    } });
+  }
+  hWait(id, s, then) { tween(this.hw, { v: 1 }, { from: { v: 0 }, duration: s, ease: 'none', ui: true, onComplete: () => { if (id === this.hid) then(); } }); }
+  /** stop the choreography; the hand fades out (ease-in), or goes at once */
+  handStop(now = false) {
+    this.hid++; kill(this.hk); kill(this.hw);
+    const k = this.hk;
+    if (now || this.reduced || k.o <= 0.01) { k.o = 0; k.r = 1; this.handDraw(); this.handEl.style.willChange = ''; return; }
+    k.r = 1; tween(k, { o: 0 }, { duration: 0.15, ease: 'power2.in', ui: true, onUpdate: () => this.handDraw(), onComplete: () => { this.handEl.style.willChange = ''; } });
+  }
+  hf() { return (parseFloat(getComputedStyle(this.root).getPropertyValue('--hw')) || 72) / 72; }
+  /** a world point to the screen (null when behind the camera or off screen) */
+  onScreen(w) {
+    const g = this.g; w.project(g.cam);
+    if (w.z > 1 || Math.abs(w.x) > 1.05 || Math.abs(w.y) > 1.05) return null;
+    return { x: (w.x + 1) / 2 * g.w3d.width, y: (1 - w.y) / 2 * g.w3d.height };
+  }
+  /** place the hand between its two points and the ripple on the point it tapped (transform / opacity only) */
+  handDraw() {
+    const k = this.hk;
+    if (!this.hpts || k.o <= 0.001) { if (this.handOn) { this.handOn = false; this.handEl.style.opacity = '0'; this.ripEl.style.opacity = '0'; } return; }
+    const pts = this.hpts(); if (!pts.length) return;
+    const A = this.onScreen(pts[Math.min(k.a, pts.length - 1)].clone()), B = this.onScreen(pts[Math.min(k.b, pts.length - 1)].clone());
+    if (!A || !B) return;
+    const x = A.x + (B.x - A.x) * k.t, y = A.y + (B.y - A.y) * k.t;
+    this.handOn = true;
+    this.handEl.style.transform = `translate3d(${(x + k.ox).toFixed(1)}px, ${(y + k.oy).toFixed(1)}px, 0)`;
+    this.pressEl.style.transform = `scale(${k.s.toFixed(3)})`;
+    this.handEl.style.opacity = k.o.toFixed(3);
+    const on = k.r > 0 && k.r < 1;
+    this.ripEl.style.opacity = on ? (0.95 * (1 - k.r)).toFixed(3) : '0';
+    if (on) this.ripEl.style.transform = `translate3d(${B.x.toFixed(1)}px, ${B.y.toFixed(1)}px, 0) scale(${(0.35 + 1.25 * k.r).toFixed(3)})`;
+  }
 
   key(e) {
     if (!this.active) return;
@@ -240,6 +384,12 @@ export class Tour {
       }
       if (!isFinite(x0)) return null;
       r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    } else if (step.world) {   // an obstacle on a run: its whole crystals (not their larger invisible touch targets)
+      if (g.state !== 'run') return null;
+      const objs = step.world().filter((o) => o && o.visible);
+      if (!objs.length) return null;
+      r = this.project(objs, true); pad = 12;
+      if (!r) return null;
     } else {
       const gt = g.curGate();
       if (g.state !== 'gate' || !gt || !g.ui.gate || !g.ui.visible) return null;
@@ -257,13 +407,13 @@ export class Tour {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   /** screen bounds of meshes: each mesh's own box (its geometry's, in its frame) through the camera */
-  project(objs) {
+  project(objs, solid = false) {
     const g = this.g, cam = g.cam, W = g.w3d.width, H = g.w3d.height;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const o of objs) {
       o.updateWorldMatrix(true, true);
       o.traverse((m) => {
-        if (!m.isMesh || !m.geometry || !m.visible) return;
+        if (!m.isMesh || !m.geometry || !m.visible || (solid && m.material && m.material.visible === false)) return;
         if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
         const b = m.geometry.boundingBox; if (!b || b.isEmpty()) return;
         for (let i = 0; i < 8; i++) {
