@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" role="img" data-i18n-aria-label="g1DiagC" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
-<path data-part="ab" d="M74.000,168.427 L153.500,51.573" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="bc" d="M153.500,51.573 L286.000,168.427" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="ca" d="M286.000,168.427 L74.000,168.427" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="59.75" y="111.86" font-size="29" fill="#F5FAFF" data-i18n="cmValue" data-i18n-vars='{"n":4}'></text>
-<text x="273.75" y="111.86" font-size="29" fill="#F5FAFF" data-i18n="cmValue" data-i18n-vars='{"n":5}'></text>
-<text x="180.00" y="210.29" font-size="29" fill="#F5FAFF" data-i18n="cmValue" data-i18n-vars='{"n":6}'></text>
-</svg>

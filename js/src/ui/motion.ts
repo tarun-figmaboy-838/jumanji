@@ -38,7 +38,6 @@ export function exit(el: El, opts: { dur?: number; delay?: number; hide?: boolea
   })
 }
 export function show(el: El): void { if (el) { gsap.killTweensOf(el); gsap.set(el, { opacity: 1, y: 0, scale: 1 }) } }
-export function hideNow(el: El): void { if (el) { gsap.killTweensOf(el); gsap.set(el, { opacity: 0 }) } }
 export function pulse(el: El, scale = 1.04): void {
   if (!el || Motion.reduced) return
   gsap.fromTo(el, { scale: 1 }, { scale, duration: DUR.NORMAL / 2, ease: EASE.INOUT, yoyo: true, repeat: 1 })
@@ -51,14 +50,6 @@ export function press(el: El, downMs = 80, upMs = 160, scale = 0.9): Promise<voi
       .to(el, { scale, duration: downMs / 1000, ease: EASE.OUT })
       .to(el, { scale: 1, duration: upMs / 1000, ease: EASE.OUT })
   })
-}
-/** draw an SVG stroke from nothing (stroke-dashoffset), speed about 600 px/s, capped */
-export function drawPath(el: SVGGeometryElement, dur?: number, delay = 0): gsap.core.Tween {
-  let len = 100
-  try { len = el.getTotalLength() } catch { /* not rendered yet */ }
-  el.style.strokeDasharray = `${len} ${len}`
-  const t = dur ?? Math.min(DUR.REVEAL, Math.max(DUR.FAST, len / 600))
-  return gsap.fromTo(el, { strokeDashoffset: len }, { strokeDashoffset: 0, duration: d(t), delay: d(delay), ease: 'power1.inOut' })
 }
 /** a number label that rises 16 px over 350 ms and disappears (+3 from a pickup) */
 export function floatLabel(layer: HTMLElement, text: string, x: number, y: number, cls: string): void {

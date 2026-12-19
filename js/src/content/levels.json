@@ -40,9 +40,9 @@
       ],
       "correctIndex": 0,
       "diagrams": [
-        "g01-a.svg",
-        "g01-b.svg",
-        "g01-c.svg"
+        "g01-a",
+        "g01-b",
+        "g01-c"
       ],
       "hints": [
         "g1Hint1",
@@ -86,9 +86,9 @@
       ],
       "correctIndex": 0,
       "diagrams": [
-        "g02-a.svg",
-        "g02-b.svg",
-        "g02-c.svg"
+        "g02-a",
+        "g02-b",
+        "g02-c"
       ],
       "hints": [
         "g2Hint1",
@@ -132,7 +132,7 @@
       ],
       "correctIndex": 1,
       "diagrams": [
-        "g03.svg"
+        "g03"
       ],
       "hints": [
         "g3Hint1",
@@ -162,7 +162,7 @@
       ],
       "correctIndex": 1,
       "diagrams": [
-        "g04.svg"
+        "g04"
       ],
       "hints": [
         "g4Hint1",
@@ -192,7 +192,7 @@
       ],
       "correctIndex": 1,
       "diagrams": [
-        "g05.svg"
+        "g05"
       ],
       "hints": [
         "g5Hint1",
@@ -222,7 +222,7 @@
       ],
       "correctIndex": 0,
       "diagrams": [
-        "g06.svg"
+        "g06"
       ],
       "hints": [
         "g6Hint1",
@@ -252,7 +252,7 @@
       ],
       "correctIndex": 0,
       "diagrams": [
-        "g07.svg"
+        "g07"
       ],
       "hints": [
         "g7Hint1",
@@ -282,7 +282,7 @@
       ],
       "correctIndex": 2,
       "diagrams": [
-        "g08.svg"
+        "g08"
       ],
       "hints": [
         "g8Hint1",

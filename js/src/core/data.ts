@@ -36,10 +36,3 @@ export interface Levels {
 }
 export const LEVELS = raw as unknown as Levels
 
-/** The diagrams, bundled as text (only these twelve files), sanitised and scoped when mounted. */
-const svgs = import.meta.glob('../content/diagrams/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-export function diagramSource(file: string): string {
-  const s = svgs['../content/diagrams/' + file]
-  if (!s) throw new Error('Missing diagram ' + file)
-  return s
-}

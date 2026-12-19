@@ -1,0 +1,8 @@
+# Only what the player's browser loads is deployed (the game is static; vercel.json: no install, no build).
+js/src/
+js/offline-files.js
+tools/
+node_modules/
+README.md
+tsconfig.json
+vite.config.ts

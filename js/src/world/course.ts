@@ -25,7 +25,7 @@ export function buildTrack(scene: THREE.Scene, gltf: GLTF, route: RouteLayout, m
   for (const p of parts) {
     const geo = p.geometry.clone()
     geo.applyMatrix4(p.matrixWorld)
-    const mat = mats.byName((p.material as THREE.Material).name.replace(/\.\d+$/, ''))
+    const mat = mats.forInstancing(mats.byName((p.material as THREE.Material).name.replace(/\.\d+$/, '')))
     const im = new THREE.InstancedMesh(geo, mat, mods.length)
     mods.forEach((md, i) => { m.makeTranslation(0, 0, md.z); s.makeScale(1, 1, md.len / 8); im.setMatrixAt(i, m.clone().multiply(s)) })
     im.instanceMatrix.needsUpdate = true

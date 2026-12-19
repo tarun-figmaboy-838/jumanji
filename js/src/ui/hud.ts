@@ -102,9 +102,13 @@ export class Hud {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
   }
 
+  private runK = -1
   runBar(on: boolean, k = 0): void {
     this.runbar.classList.toggle('is-on', on)
-    gsap.set(this.runFill, { scaleX: Math.max(0, Math.min(1, k)) })
+    const q = Math.round(Math.max(0, Math.min(1, k)) * 272) / 272 // 136 css px bar: half a css pixel per step
+    if (q === this.runK) return
+    this.runK = q
+    gsap.set(this.runFill, { scaleX: q })
   }
   /** "Run 2 / 7" and the instruction: two seconds, then a 180 ms fade */
   runNote(label: string, text: string, sec = 2): void {

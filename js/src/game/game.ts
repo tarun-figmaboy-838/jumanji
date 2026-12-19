@@ -21,7 +21,9 @@ import { DoorObstacle, SweeperObstacle, PendulumObstacle, type DoorEvent } from 
 import { insideShape, shapePts, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
-import { GateModel } from '../world/gate.ts'
+import { GateModel, STYLES } from '../world/gate.ts'
+import { Realms } from '../world/realms.ts'
+import { Entrance } from '../world/entrance.ts'
 import { Shatter } from '../world/shatter.ts'
 import { BallView } from '../world/balls.ts'
 import { Reward } from '../world/reward.ts'
@@ -42,8 +44,19 @@ type Move =
 const ECON = LEVELS.economy
 const FAN = [0, 1.5, -1.5, 3, -3].map(a => (a * Math.PI) / 180)
 const MUZZLE = new THREE.Vector3(0.22, -0.24, -0.8)
+/** length of assets/audio/confirm.wav: the success sound finishes before the hold */
+const CONFIRM_SEC = 0.73
+/** with narration off: how long the solved equation stays before the 500 ms hold */
+const SILENT_READ_SEC = 1.8
+/** the camera stops this far before a closed entrance until its pairs are clear */
+const ENTRANCE_HOLD = 1.2
+/** the entrance starts to open when the approaching camera is this close */
+const ENTRANCE_TRIGGER = 5.0
 
-interface RunWorld { group: THREE.Group; obstacles: Obstacle[]; extras: Obstacle[]; all: Obstacle[]; units: GlassUnit[]; crystals: Crystal[]; ring: BoostRing | null; from: number; to: number }
+/** nothing farther ahead is drawn: Fog(9, 96) has already hidden it (0 changed pixels even at 110 m) */
+const DRAW_AHEAD = 130
+
+interface RunWorld { group: THREE.Group; obstacles: Obstacle[]; extras: Obstacle[]; all: Obstacle[]; units: GlassUnit[]; crystals: Crystal[]; ring: BoostRing | null; from: number; to: number; cull: { node: THREE.Object3D; s: number }[] }
 
 class Waits {
   t = 0
@@ -66,6 +79,11 @@ export class Game implements InputTarget {
   readonly sky: Sky
   readonly bend: Bend
   private scenery: Scenery
+  private realms: Realms
+  /** the free entrance on the opening approach */
+  readonly entrance: Entrance
+  /** one id per answer attempt: a stale impact callback never judges */
+  private attempt = 0
   private shatter: Shatter
   private ballView: BallView
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
@@ -135,15 +153,18 @@ export class Game implements InputTarget {
     const lowDetail = Math.min(window.innerWidth, window.innerHeight) < 500 || (navigator.hardwareConcurrency || 8) <= 4
     buildTrack(scene, kit.track, this.route, this.mats)
     this.scenery = new Scenery(scene, this.route, this.mats, lowDetail)
+    this.realms = new Realms(scene, this.route)
+    this.entrance = new Entrance(this.mats, this.route.entranceS)
+    scene.add(this.entrance.group)
     this.music = new Music(this.audio)
     this.voice = new Voice(this.audio)
     // practice pane, demo gate and the eight real gates
     this.practice = new PaneObstacle({ kind: 'pane', crossingSec: 0, centerXM: 0, id: 'PRACTICE', s: this.route.practicePaneS, run: -1 } as PlacedObstacle, kit.pane, this.mats, true)
     this.practice.setShape('tri')
     scene.add(this.practice.group)
-    this.demoGate = new GateModel(kit.gate, this.mats, this.route.demoGateS)
+    this.demoGate = new GateModel(this.mats, this.route.demoGateS, 'jigsaw')
     scene.add(this.demoGate.group)
-    this.gates = this.route.gateS.map(s => { const g = new GateModel(kit.gate, this.mats, s); scene.add(g.group); return g })
+    this.gates = this.route.gateS.map((s, i) => { const g = new GateModel(this.mats, s, STYLES[i % STYLES.length]); scene.add(g.group); return g })
     // the seven runs, placed in advance
     for (const r of this.route.runs) {
       const group = new THREE.Group()
@@ -152,12 +173,15 @@ export class Game implements InputTarget {
       for (const x of extras) if (x instanceof DoorObstacle) x.onEvent = e => this.onDoor(x, e, r.index)
       const all = [...obstacles, ...extras]
       for (const o of all) group.add(o.group)
-      const crystals = r.crystals.map(c => { const k = new Crystal(c, kit[c.kind], this.mats); group.add(k.group); return k })
+      // culled one by one; crystals and the ring hide themselves when taken, so each sits in its own holder
+      const cull: RunWorld['cull'] = all.map(o => ({ node: o.group, s: o.s }))
+      const hold = (node: THREE.Object3D, s: number) => { const h = new THREE.Group(); h.add(node); group.add(h); cull.push({ node: h, s }) }
+      const crystals = r.crystals.map(c => { const k = new Crystal(c, kit[c.kind], this.mats); hold(k.group, k.s); return k })
       const ring = r.boost ? new BoostRing(r.boost, this.mats) : null
-      if (ring) group.add(ring.group)
+      if (ring) hold(ring.group, ring.s)
       scene.add(group)
       for (const o of obstacles) if (o instanceof RotorObstacle) o.onSwish = k => { if (this.runIdx === r.index && this.phase === 'run') this.music.swish(Math.max(-1, Math.min(1, o.units[k].box.cx / 3))) }
-      this.runs.push({ group, obstacles, extras, all, units: all.flatMap(o => o.units), crystals, ring, from: r.gateS - 8, to: r.nextGateS + 6 })
+      this.runs.push({ group, obstacles, extras, all, units: all.flatMap(o => o.units), crystals, ring, from: r.gateS - 8, to: r.nextGateS + 6, cull })
     }
     // no two obstacles alike: each breakable obstacle on the course gets its own triangle prism, cut and tint. Standing
     // panes are triangles on a flat base (for their feet) that still cover the player's path; hanging shutters and
@@ -205,11 +229,13 @@ export class Game implements InputTarget {
     view.camera.add(this.cue)
     this.sky.refreshEnv(true)
     this.shatter.setEnv(this.mats.env)
+    this.sky.onEnv = env => this.shatter.setEnv(env) // shards kept the first, disposed map
     this.input = new Input(view.renderer.domElement, this)
     this.applyPrefs()
     view.onResize = () => this.relayout()
     this.wireUi()
     this.resetWorld()
+    view.renderer.compile(view.scene, view.camera) // all 24 programs now (3 used to compile in the intro and practice)
   }
 
   // ======================================================================== preferences and UI wiring
@@ -255,6 +281,7 @@ export class Game implements InputTarget {
     this.shatter.clear()
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
+    this.entrance.setClosed()
     this.demoGate.setClosed(); this.demoGate.showDisks(false); this.demoGate.setMarks(true)
     for (const g of this.gates) { g.setClosed(); g.showDisks(false); g.setMarks(true) }
     for (const r of this.runs) this.resetRun(r)
@@ -273,6 +300,7 @@ export class Game implements InputTarget {
   /** stop everything that belongs to the current game (start over, play again) */
   private cancelAll(): void {
     this.gen++
+    this.attempt++
     this.waits.clear()
     this.voice.cancel()
     this.voice.clearCaption()
@@ -419,6 +447,7 @@ export class Game implements InputTarget {
         this.sim.clear(); this.shatter.clear()
         this.practice.units[0].intact = false
         this.practice.group.visible = false
+        this.entrance.setOpen()
         this.demoGate.showDisks(false); this.demoGate.setMarks(true); this.demoGate.setOpen()
         this.camS = this.route.gateS[0] - GATE_STOP
         this.move = { kind: 'hold' }
@@ -447,6 +476,7 @@ export class Game implements InputTarget {
     this.solved = cp.solved
     this.practice.units[0].intact = false
     this.practice.group.visible = false
+    this.entrance.setOpen()
     this.demoGate.setOpen()
     for (let i = 0; i <= cp.nextRun; i++) this.gates[i].setOpen()
     this.camS = this.route.gateS[cp.nextRun] - GATE_STOP
@@ -491,6 +521,7 @@ export class Game implements InputTarget {
     this.phase = 'gate'
     this.curGate = k
     this.wrongCount = 0
+    this.attempt++
     this.runIdx = k > 0 ? k - 1 : -1
     this.rules = null
     this.stopHums()
@@ -514,58 +545,79 @@ export class Game implements InputTarget {
     await this.overlay.introduce(); if (g !== this.gen) return
     this.voice.preload(gate.hints[0], gate.hints[1], gate.success)
     this.hud.voiceBtn.hidden = false
-    await this.voice.say(gate.question, 0.4, false); if (g !== this.gen) return
+    // the switches answer as soon as the panel is up (no dead taps); picking one cuts the narration short
+    void this.voice.say(gate.question, 0.4, false)
     this.overlay.enable(true)
   }
 
+  /** keys 1/2/3 (held-key repeats are dropped by the input layer) */
   answer(i: number): void { if (this.phase === 'gate' && this.overlay.isEnabled && !this.paused) this.pick(i) }
 
+  /** one answer attempt: lock synchronously, one free guided ball over 300 ms, judged once at impact */
   private pick(i: number): void {
     if (this.phase !== 'gate' || !this.overlay.isEnabled || this.paused) return
-    this.overlay.enable(false) // locked at once: no double input
+    this.overlay.enable(false) // locked at once: double taps, touch + key together and repeats do nothing
+    const attempt = ++this.attempt
     this.voice.cancel()
     const k = this.curGate, model = this.gates[k], g = this.gen
+    // the next attempt starts: the old amber mark goes; the hint text stays until it is replaced
+    this.overlay.clearWrong()
+    model.tintDisks(null)
     this.audio.play('throw', { gain: 0.7, pan: 0.25 })
-    this.guidedShot(model.disks[i].group.getWorldPosition(new THREE.Vector3()), 0.3, () => { if (g === this.gen) void this.judge(k, i, g) })
+    this.guidedShot(model.disks[i].group.getWorldPosition(new THREE.Vector3()), 0.3, () => {
+      if (g === this.gen && attempt === this.attempt && this.phase === 'gate' && this.curGate === k) void this.judge(k, i, g, attempt)
+    })
   }
 
-  private async judge(k: number, i: number, g: number): Promise<void> {
+  private async judge(k: number, i: number, g: number, attempt: number): Promise<void> {
     const gate: GateData = LEVELS.gates[k]
     const model = this.gates[k]
+    const live = () => g === this.gen && attempt === this.attempt
     this.pressDisk(model, i)
     if (i !== gate.correctIndex) {
+      // a mistake: the gate stays shut and the camera stays still; no stock, progress or restart change
       this.wrongCount++
+      const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
       this.overlay.wrong(i)
       model.tintDisks('#FFB547', i)
       this.audio.play('retry', { bus: 'ui', gain: 0.8 })
-      const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
+      this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint')
       if (this.wrongCount >= 2) this.overlay.hintMarks()
-      void this.voice.say(hk, 0.4, false)
-      await this.wait(0.36); if (g !== this.gen) return
-      model.tintDisks(null)
-      this.overlay.enable(true)
+      void this.voice.say(hk, 0.4, false) // the words are in the strip: no caption
+      await this.wait(0.4); if (!live()) return
+      this.overlay.enable(true) // the hint stays visible
       return
     }
-    // correct: green ring + check over 160 ms, confirm.wav, the success line
-    this.solved |= 1 << k
+    // correct: green check in 160 ms, the equation in the strip, one facet
     this.overlay.right(i)
     model.tintDisks('#2BD68C', i)
     this.audio.play('confirm', { bus: 'ui', gain: 0.85 })
     this.music.success(k)
     this.overlay.successMarks()
+    this.overlay.message(T(gate.success), 'ok')
+    this.solved |= 1 << k
     this.hud.lightFacet(k)
     this.hud.setProgress(this.solved)
+    const bonus = this.wrongCount === 0 ? 3 : 1
+    this.reserve = { ...this.reserve, balls: Math.min(9999, this.reserve.balls + bonus) }
+    // the reward rises from the switch that earned it, clear of the diagram
+    const sw = this.overlay.switches[i]?.getBoundingClientRect()
+    this.hud.plus(bonus, sw ? sw.left + sw.width / 2 : this.view.width / 2, sw ? sw.top - 8 : this.view.height * .8, 'crystal')
     if (k < 7) this.store.saveCheckpoint({ nextRun: k, solved: this.solved, reserve: this.reserve })
     else this.store.clearCheckpoint()
-    await this.voice.say(gate.success, 0.2, false); if (g !== this.gen) return
-    await this.wait(0.5); if (g !== this.gen) return
+    // finish the success audio (confirm.wav and the spoken line, which has its own bounded fallback), then hold 500 ms
+    // with narration off or muted there is nothing to finish: a short read of the strip instead of a silent wait
+    const said = this.voice.say(gate.success, 0.2, false)
+    await (this.voice.enabled && !this.audio.muted ? Promise.all([said, this.wait(CONFIRM_SEC)]) : this.wait(SILENT_READ_SEC)); if (!live()) return
+    this.sky.bakeEnv(k) // the next realm's reflections, baked while nothing moves (passInto / finale ease to k)
+    await this.wait(0.5); if (!live()) return
     this.hud.voiceBtn.hidden = true
-    await this.overlay.retract(model); if (g !== this.gen) return
+    await this.overlay.retract(model); if (!live()) return
     this.overlay.unmount()
     model.showDisks(false)
     model.setMarks(true)
-    if (k === 7) { this.music.setMode('hush', 0.5); await this.wait(0.5); if (g !== this.gen) return }
-    await this.openGate(model); if (g !== this.gen) return
+    if (k === 7) { this.music.setMode('hush', 0.5); await this.wait(0.5); if (!live()) return }
+    await this.openGate(model); if (!live()) return
     if (k < 7) void this.passInto(k, g, false)
     else void this.finale(g)
   }
@@ -577,7 +629,7 @@ export class Game implements InputTarget {
   private async openGate(model: GateModel): Promise<void> {
     this.audio.play('slide', { gain: 0.6 })
     await model.open()
-    if (!model.verifyOpen()) { console.warn('[gate] leaves not at 3.64 m after the clips: snapping to the open pose'); model.setOpen() }
+    if (!model.verifyOpen()) console.warn('[gate] a piece is still in the passage after unlocking: ' + model.style)
   }
 
   // ======================================================================== runs
@@ -914,7 +966,7 @@ export class Game implements InputTarget {
     this.view.adapt(dtReal)
     this.music.update()
     if (!this.paused) {
-      const dt = Math.min(dtReal, 0.05) * this.warp
+      const dt = Math.min(dtReal, 0.1) * this.warp
       this.acc += dt
       let n = 0
       while (this.acc >= STEP && n < 48) { this.fixed(STEP); this.acc -= STEP; n++ }
@@ -927,10 +979,18 @@ export class Game implements InputTarget {
   private fixed(h: number): void {
     this.waits.update(h)
     const R = this.route
+    // ---- the free entrance opens as the camera approaches; the camera crosses only once it is clear
+    const ent = this.entrance
+    if (ent.state === 'closed' && this.phase !== 'title' && this.phase !== 'boot' && ent.s - this.camS <= ENTRANCE_TRIGGER && this.camS < ent.s) {
+      ent.open(Motion.reduced)
+      this.audio.play('slide', { gain: 0.45, rate: 1.15 })
+    }
+    ent.update(h)
     // ---- camera travel
     const m = this.move
     if (m.kind === 'glide') {
-      m.t += h
+      const holdAt = ent.s - ENTRANCE_HOLD
+      if (ent.clear() || this.camS >= ent.s || m.g.at(m.t + h).s < holdAt) m.t += h
       const st = m.g.at(m.t)
       this.camS = st.s
       if (m.toGate) this.view.gateBlend = smooth((m.t - (m.g.duration - 0.8)) / 0.8)
@@ -982,7 +1042,6 @@ export class Game implements InputTarget {
     for (const u of rw.units) if (u.intact && sphereBox(cp.x, cp.y, cp.z, PLAYER_R, u.body) && this.inShape(u, cp)) this.crash(u)
     // ---- crystals passed uncollected break the chain
     for (const c of rw.crystals) if (c.alive && !c.settled && this.camS > c.s + 0.6) { c.settled = true; rules.crystal({ id: c.id, kind: c.kind }, false); this.syncHud(false) }
-    // ---- boosts count unpaused live seconds (not during the pass)
     if (this.runT >= 0 && !this.halting) {
       const before = rules.snapshot()
       if (before.active) {
@@ -1029,13 +1088,18 @@ export class Game implements InputTarget {
     this.voice.update(dt)
     this.hud.update(dt)
     this.sky.update(dt, time, this.view.camera)
-    this.sky.refreshEnv()
+    this.realms.update(this.camS, time, Motion.reduced)
     this.scenery.update(this.sky, (this.view.scene.fog as THREE.Fog).color)
     // culling: only what is near the camera is drawn
-    for (const rw of this.runs) rw.group.visible = rw.to > this.camS - 6 && rw.from < this.camS + 230
-    for (const g of this.gates) { g.group.visible = g.s > this.camS - 8 && g.s < this.camS + 240; g.update(dt) }
+    const ahead = this.camS + DRAW_AHEAD
+    for (const rw of this.runs) {
+      rw.group.visible = rw.to > this.camS - 6 && rw.from < ahead
+      if (rw.group.visible) for (const c of rw.cull) c.node.visible = c.s > this.camS - 6 && c.s < ahead
+    }
+    for (const g of this.gates) { g.group.visible = g.s > this.camS - 8 && g.s < ahead; g.update(dt, Motion.reduced) }
     this.demoGate.group.visible = this.route.demoGateS > this.camS - 8
-    this.demoGate.update(dt)
+    this.demoGate.update(dt, Motion.reduced)
+    this.entrance.group.visible = this.camS < this.entrance.s + 3
     this.practice.group.visible = this.practice.group.visible && this.route.practicePaneS > this.camS - 8
     for (const rw of this.runs) {
       if (!rw.group.visible) continue
@@ -1105,6 +1169,7 @@ export class Game implements InputTarget {
     const r = this.rules ? this.rules.snapshot() : this.reserve
     return {
       phase: this.phase, paused: this.paused, camS: +this.camS.toFixed(3), runIdx: this.runIdx, runT: +this.runT.toFixed(3), curGate: this.curGate,
+      entrance: this.entrance.state, gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
       solved: this.solved, balls: r.balls, streak: r.streak, bank: r.bank, active: r.active, remaining: r.remaining, wrong: this.wrongCount,
       inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
       fps: Math.round(this.view.fps), dpr: this.view.dpr, voice: this.voice.lastSource, shards: this.shatter.activeCount(),

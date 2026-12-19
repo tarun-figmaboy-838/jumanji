@@ -3,6 +3,7 @@ import { View } from './world/view.ts'
 import { loadKit, type Kit } from './world/assets.ts'
 import { Game } from './game/game.ts'
 import { Screens } from './ui/screens.ts'
+import { loadOfflineFiles } from './core/offline.ts'
 
 function fatal(titleKey: string, bodyKey: string): void {
   document.body.classList.remove('is-booting')
@@ -12,12 +13,13 @@ function fatal(titleKey: string, bodyKey: string): void {
 
 async function boot(): Promise<void> {
   I18n.applyStatic()
-  if (location.protocol === 'file:') { fatal('loadFailed', 'fileProtocol'); return }
+  // opened from disk: browsers block fetch there, so the models and sounds come from js/offline-files.js
+  if (location.protocol === 'file:' && !(await loadOfflineFiles())) { fatal('loadTitle', 'fileProtocol'); return }
   let view: View
   try { view = new View(document.getElementById('view') as HTMLCanvasElement) } catch { fatal('webglTitle', 'webglBody'); return }
   const screens = new Screens()
   let kit: Kit
-  try { kit = await loadKit(k => screens.loading(k)) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
+  try { kit = await loadKit(k => screens.loading(k)) } catch (e) { console.error(e); fatal('loadTitle', 'loadFailed'); return }
   let game: Game
   try { game = new Game(view, kit) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
   game.audio.prefetch()

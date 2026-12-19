@@ -2,42 +2,23 @@
 // both leaves (grown upward on portrait screens); a dark strip carries the question and a reserved message strip
 // sits under it, so hints never shift the figure. G1 and G2 use three equal columns centred over the three switches;
 // G3-G8 share one diagram. The switches are the gate's real 3D disks at 25 %, 50 % and 75 % of the viewport width;
-// transparent round buttons (at least 48 CSS px) sit exactly over them. Diagram SVGs are sanitised, scoped to the
-// question, given their words by key, and kept at 16 CSS px text or larger.
-// Marking animations (second hint and success) draw amber or green copies of the diagram's data-part paths.
-import { diagramSource, type GateData } from '../core/data.ts'
+// transparent round buttons (at least 48 CSS px) sit exactly over them. Diagrams are drawn with CSS (ui/diagram.ts),
+// their words by key, kept at 16 CSS px text or larger.
+// Marking animations (second hint and success) draw amber or green copies of the diagram's named parts.
+import type { GateData } from '../core/data.ts'
+import { Diagram, type Prim } from './diagram.ts'
 import type { View } from '../world/view.ts'
 import type { GateModel } from '../world/gate.ts'
-import { gsap, enter, exit, d, drawPath, DUR, EASE, Motion } from './motion.ts'
+import { gsap, enter, exit, d, DUR, EASE, Motion } from './motion.ts'
 import * as THREE from 'three'
 import { safeInsets } from './safe.ts'
 
-const SVGNS = 'http://www.w3.org/2000/svg'
-const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>'
-const HINT = 'var(--hint)'
-const OK = '#8CF5C3'
+const HINT = 'is-hint'
+const OK = 'is-ok'
 
-type Mark = { svg: number | 'all'; part?: string; index?: number; d?: string; reverse?: boolean }
+type Mark = { fig: number | 'all'; part?: string; index?: number; prim?: Prim; reverse?: boolean }
 
-function sanitise(src: string): SVGSVGElement {
-  const doc = new DOMParser().parseFromString(src, 'image/svg+xml')
-  const svg = doc.documentElement as unknown as SVGSVGElement
-  if (svg.nodeName !== 'svg') throw new Error('bad diagram')
-  svg.querySelectorAll('script, foreignObject, style, image, a').forEach(n => n.remove())
-  const walk = (el: Element) => {
-    for (const a of Array.from(el.attributes)) {
-      const n = a.name.toLowerCase()
-      if (n.startsWith('on') || ((n === 'href' || n === 'xlink:href') && !a.value.startsWith('#'))) el.removeAttribute(a.name)
-    }
-    for (const c of Array.from(el.children)) walk(c)
-  }
-  walk(svg)
-  return document.importNode(svg, true) as SVGSVGElement
-}
-function reverseLine(dAttr: string): string {
-  const m = dAttr.match(/^M\s*([-\d.]+)[ ,]([-\d.]+)\s*L\s*([-\d.]+)[ ,]([-\d.]+)$/)
-  return m ? `M${m[3]},${m[4]} L${m[1]},${m[2]}` : dAttr
-}
+let measureCtx: CanvasRenderingContext2D | null = null
 
 export class GateOverlay {
   private root = document.getElementById('gate-ui')!
@@ -52,8 +33,7 @@ export class GateOverlay {
   private labels: HTMLElement[] = []
   private seps: HTMLElement[] = []
   switches: HTMLButtonElement[] = []
-  private svgs: SVGSVGElement[] = []
-  private marks: SVGGElement[] = []
+  private figs: Diagram[] = []
   private timelines: (gsap.core.Timeline | gsap.core.Tween)[] = []
   private gate: GateData | null = null
   private gateIndex = -1
@@ -86,21 +66,14 @@ export class GateOverlay {
     this.disksRow = p.querySelector('.gate-disks')!
     if (gate) {
       this.q.textContent = T(gate.question)
-      for (const file of gate.diagrams) {
+      for (const id of gate.diagrams) {
         const cell = document.createElement('div')
         cell.className = 'gate-fig__cell' + (gate.diagrams.length === 1 ? ' gate-fig__cell--wide' : '')
-        const svg = sanitise(diagramSource(file))
-        svg.setAttribute('focusable', 'false')
-        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-        I18n.applyStatic(svg)
-        const g = document.createElementNS(SVGNS, 'g') as SVGGElement
-        g.setAttribute('class', 'marks')
-        svg.appendChild(g)
-        cell.appendChild(svg)
+        const fig = new Diagram(id)
+        cell.appendChild(fig.el)
         this.fig.appendChild(cell)
         this.cells.push(cell)
-        this.svgs.push(svg)
-        this.marks.push(g)
+        this.figs.push(fig)
       }
       if (gate.diagrams.length === 3) for (let i = 0; i < 2; i++) { const s = document.createElement('i'); s.className = 'gate-sep'; this.fig.appendChild(s); this.seps.push(s) }
     } else {
@@ -109,17 +82,20 @@ export class GateOverlay {
     const opts = gate ? gate.options : [{ key: 'optA' }, { key: 'optB' }, { key: 'optC' }]
     opts.forEach((o, i) => {
       const text = T(o.key, o.n !== undefined ? { n: o.n } : undefined)
-      const lab = document.createElement('span')
-      lab.className = 'gate-label'
-      lab.textContent = text
-      this.labelsRow.appendChild(lab)
-      this.labels.push(lab)
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'switch'
       b.disabled = true
       b.setAttribute('aria-label', T('switchLabel', { n: i + 1, option: text }))
-      b.innerHTML = `<span class="switch__glow"></span><span class="switch__ring"></span><span class="switch__mark">${CHECK}</span>`
+      b.innerHTML = '<span class="switch__glow"></span><span class="switch__ring"></span>' // no icons: the 3D dome and its ring carry the state
+      // the answer value sits on the button's dome
+      const lab = document.createElement('span')
+      lab.className = 'gate-label switch__label'
+      lab.setAttribute('aria-hidden', 'true')
+      lab.textContent = text
+      gsap.set(lab, { xPercent: -50, yPercent: -50 }) // centred on the dome at any size
+      b.appendChild(lab)
+      this.labels.push(lab)
       b.addEventListener('click', e => { e.preventDefault(); if (this.enabled) this.onPick?.(i) })
       gsap.set(b, { xPercent: -50, yPercent: -50 })
       this.disksRow.appendChild(b)
@@ -164,9 +140,13 @@ export class GateOverlay {
     this.panel.style.left = left + 'px'
     this.panel.style.top = top + 'px'
     this.panel.style.setProperty('--disk-h', diskH + 'px')
-    this.panel.style.setProperty('--msg-h', (this.compact ? 2.7 : 2.9) + 'em')
+    // the strip reserves one line when every message this gate can show fits on one line, else two (no reflow later)
+    this.panel.style.setProperty('--msg-h', this.msgLines() > 1 ? (this.compact ? '2.7em' : '2.9em') : '1.8em')
     this.switches.forEach((b, i) => { b.style.width = b.style.height = btn + 'px'; b.style.left = disks[i].x + 'px'; b.style.top = (disks[i].y - (h - diskH)) + 'px' })
-    this.labels.forEach((l, i) => { l.style.left = disks[i].x + 'px' })
+    // values on the domes: as large as the dome allows, 16 CSS px at least
+    const domePx = (btn - 10) * 0.78
+    this.labels.forEach(l => { const len = Math.max(2, (l.textContent || '').length); l.style.fontSize = Math.max(16, Math.min(btn * 0.34, (domePx * 1.55) / len)) + 'px' })
+    this.panel.style.setProperty('--label-h', '0px')
     // figure cells: three columns centred over the disks, or one shared figure
     const figRect = { w, h: 0 }
     const spacing = disks.length > 1 ? Math.abs(disks[1].x - disks[0].x) : w / 3
@@ -175,6 +155,7 @@ export class GateOverlay {
     this.fig.classList.toggle('is-stacked', this.stacked)
     requestAnimationFrame(() => {
       if (!this.mounted) return
+      this.cropFigures()
       figRect.h = this.fig.clientHeight
       if (three && !this.stacked) {
         this.cells.forEach((c, i) => { c.style.left = disks[i].x + 'px'; c.style.width = spacing * 0.96 + 'px'; c.style.top = '0'; c.style.height = '100%' })
@@ -187,25 +168,43 @@ export class GateOverlay {
         const c = this.cells[0]
         c.style.left = w / 2 + 'px'; c.style.width = (w - 16) + 'px'; c.style.top = '0'; c.style.height = '100%'
       }
-      this.fitText()
+      this.fitPlates()
     })
   }
-  /** keep diagram words at 16 CSS px or more (at most 1.5x their drawn size) */
-  private fitText(): void {
-    for (const svg of this.svgs) {
-      const vb = svg.viewBox.baseVal
-      const r = svg.getBoundingClientRect()
-      if (!vb || !vb.width || !r.width) continue
-      const scale = Math.min(r.width / vb.width, r.height / vb.height)
-      svg.querySelectorAll('text').forEach(t => {
-        const base = parseFloat(t.dataset.fs || t.getAttribute('font-size') || '28')
-        t.dataset.fs = String(base)
-        const want = Math.min(base * 1.5, Math.max(base, 16 / scale))
-        t.setAttribute('font-size', want.toFixed(1))
-      })
-    }
+  /** crop each diagram to what it draws (plus a margin). Side-by-side diagrams share one box, so their relative
+   *  sizes stay true. */
+  private cropFigures(): void {
+    if (!this.figs.length) return
+    const boxes = this.figs.map(f => f.bounds())
+    if (boxes.length === 1) { this.figs[0].setCrop(boxes[0]); return }
+    const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y))
+    const x1 = Math.max(...boxes.map(b => b.x + b.w)), y1 = Math.max(...boxes.map(b => b.y + b.h))
+    for (const f of this.figs) f.setCrop({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
   }
-
+  /** scale each drawing into its cell and size the recessed screen behind it to the drawing */
+  private fitPlates(): void {
+    this.figs.forEach((f, i) => {
+      const cell = this.cells[i]
+      if (!cell || !cell.clientWidth || !cell.clientHeight) return
+      const s = f.fit(cell.clientWidth, cell.clientHeight)
+      cell.style.setProperty('--pw', s.w.toFixed(0) + 'px')
+      cell.style.setProperty('--ph', s.h.toFixed(0) + 'px')
+    })
+  }
+  /** lines the strip needs for this gate's longest message at the current width (1 or 2) */
+  private msgLines(): number {
+    const g = this.gate
+    if (!g) return 1
+    const cs = getComputedStyle(this.msg)
+    const px = parseFloat(cs.fontSize) || 16
+    const ctx = (measureCtx ??= document.createElement('canvas').getContext('2d'))
+    if (!ctx) return 2
+    const avail = this.msg.clientWidth - px * 2.4 - 8
+    const display = getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily
+    const fits = (text: string, font: string) => { ctx.font = font; return ctx.measureText(text).width <= avail }
+    const ui = `600 ${px}px ${cs.fontFamily}`
+    return g.hints.every(h => fits(T('tryAgainHint', { hint: T(h) }), ui)) && fits(T(g.success), `700 ${px * 1.12}px ${display}`) ? 1 : 2
+  }
   /** the panel, then the figure in 180 ms */
   introduce(): Promise<void> {
     return new Promise(res => {
@@ -213,6 +212,12 @@ export class GateOverlay {
       tl.fromTo(this.panel, { opacity: 0, y: Motion.reduced ? 0 : 10 }, { opacity: 1, y: 0, duration: d(DUR.NORMAL), ease: EASE.OUT })
       tl.fromTo(this.fig, { opacity: 0, scale: Motion.reduced ? 1 : 0.97 }, { opacity: 1, scale: 1, duration: d(0.18), ease: EASE.OUT })
       tl.fromTo(this.labelsRow, { opacity: 0 }, { opacity: 1, duration: d(0.18), ease: EASE.OUT }, '<')
+      // the crystal draws itself in: its three edges, then the face lights up; the value badges pop in
+      this.figs.forEach((f, i) => {
+        f.edges.forEach((e, k) => tl.fromTo(e, { scaleX: 0 }, { scaleX: 1, duration: d(0.22), ease: 'power1.inOut' }, 0.12 + i * 0.06 + k * 0.08))
+        if (f.face) tl.fromTo(f.face, { opacity: 0 }, { opacity: 1, duration: d(0.3), ease: EASE.OUT }, d(0.36 + i * 0.06))
+      })
+      tl.fromTo(this.labels, { opacity: 0, scale: Motion.reduced ? 1 : 0.6 }, { opacity: 1, scale: 1, duration: d(0.22), ease: 'back.out(2.2)', stagger: d(0.06) }, d(0.3))
       this.timelines.push(tl)
     })
   }
@@ -234,71 +239,66 @@ export class GateOverlay {
   }
   clearMessage(): void { void exit(this.msgText) }
 
-  /** wrong: compress 80 ms, return 160 ms, amber pulse */
+  /** wrong: only the chosen switch compresses 80 ms and returns over 160 ms; its amber ring pulses and stays lit
+   *  (with the amber dome) until the next attempt starts. No icons. */
   wrong(i: number): void {
     const b = this.switches[i]
     const glow = b.querySelector('.switch__glow')!
     const tl = gsap.timeline()
     tl.to(b, { scale: 0.9, duration: 0.08, ease: EASE.OUT }).to(b, { scale: 1, duration: 0.16, ease: EASE.OUT })
-    tl.fromTo(glow, { opacity: 0 }, { opacity: 1, duration: d(0.12), ease: EASE.OUT, yoyo: true, repeat: 1, repeatDelay: d(0.1) }, 0)
+    tl.fromTo(glow, { opacity: 0 }, { opacity: 1, duration: d(0.12), ease: EASE.OUT, yoyo: true, repeat: 2, repeatDelay: d(0.08) }, 0)
     this.timelines.push(tl)
   }
-  /** correct: green ring + check over 160 ms */
+  /** the next attempt starts: the old amber mark goes */
+  clearWrong(): void {
+    for (const b of this.switches) {
+      const glow = b.querySelector('.switch__glow')!
+      gsap.killTweensOf(glow)
+      gsap.to(glow, { opacity: 0, duration: d(0.1), ease: EASE.IN })
+    }
+  }
+  /** correct: the green ring locks on over 160 ms (the dome turns green in 3D). No icons. */
   right(i: number): void {
-    const b = this.switches[i]
-    const ring = b.querySelector('.switch__ring')!, mark = b.querySelector('.switch__mark')!
-    const path = mark.querySelector('path') as SVGPathElement | null
+    const ring = this.switches[i].querySelector('.switch__ring')!
     const tl = gsap.timeline()
     tl.fromTo(ring, { opacity: 0, scale: Motion.reduced ? 1 : 0.8 }, { opacity: 1, scale: 1, duration: d(0.16), ease: EASE.OUT })
-    tl.fromTo(mark, { opacity: 0 }, { opacity: 1, duration: d(0.1), ease: EASE.OUT }, 0)
-    if (path) tl.add(drawPath(path, 0.16), 0)
     this.timelines.push(tl)
   }
 
   // ---------- marks ----------
-  private paths(svgI: number, part: string, index?: number): SVGPathElement[] {
-    const all = Array.from(this.svgs[svgI].querySelectorAll(`[data-part="${part}"]`)) as SVGPathElement[]
-    return index === undefined ? all : all.slice(index, index + 1)
-  }
-  private overlay(svgI: number, dAttr: string, color: string, width: number, fill = false): SVGPathElement {
-    const p = document.createElementNS(SVGNS, 'path') as SVGPathElement
-    p.setAttribute('d', dAttr)
-    p.setAttribute('class', 'mark-path')
-    if (fill) { p.setAttribute('fill', color); p.setAttribute('stroke', 'none'); p.setAttribute('opacity', '0') }
-    else { p.setAttribute('stroke', color); p.setAttribute('stroke-width', String(width)); p.setAttribute('fill', 'none') }
-    this.marks[svgI].appendChild(p)
-    return p
-  }
-  private resolve(m: Mark, color: string, width: number): SVGPathElement[] {
-    const targets = m.svg === 'all' ? this.svgs.map((_, i) => i) : [m.svg]
-    const out: SVGPathElement[] = []
+  private resolve(m: Mark, cls: string): HTMLElement[] {
+    const targets = m.fig === 'all' ? this.figs.map((_, i) => i) : [m.fig]
+    const out: HTMLElement[] = []
     for (const i of targets) {
-      if (m.d) { out.push(this.overlay(i, m.d, color, width)); continue }
-      for (const src of this.paths(i, m.part!, m.index)) {
-        let dd = src.getAttribute('d') || ''
-        if (m.reverse) dd = reverseLine(dd)
-        out.push(this.overlay(i, dd, color, Math.max(width, parseFloat(src.getAttribute('stroke-width') || '4') + 2)))
+      const f = this.figs[i]
+      for (let p of m.prim ? [m.prim] : f.prims(m.part!, m.index)) {
+        if (m.reverse && p.t === 'line') p = { ...p, a: p.b, b: p.a }
+        out.push(...f.mark(p, cls))
       }
     }
     return out
   }
-  private draw(tl: gsap.core.Timeline, marks: Mark[], color: string, at: number, dur: number, width = 6): SVGPathElement[] {
-    const ps = marks.flatMap(m => this.resolve(m, color, width))
-    for (const p of ps) { gsap.set(p, { opacity: 1 }); tl.add(drawPath(p, dur), d(at)) }
-    return ps
-  }
-  private pulseMarks(tl: gsap.core.Timeline, marks: Mark[], color: string, at: number, width = 7): SVGPathElement[] {
-    const ps = marks.flatMap(m => this.resolve(m, color, width))
-    for (const p of ps) {
-      gsap.set(p, { opacity: 0 })
-      tl.to(p, { opacity: 1, duration: d(0.18), ease: EASE.OUT, yoyo: true, repeat: 3, repeatDelay: d(0.08) }, d(at))
+  /** lines draw along their length; arcs, squares and areas grow in */
+  private draw(tl: gsap.core.Timeline, marks: Mark[], cls: string, at: number, dur: number): HTMLElement[] {
+    const els = marks.flatMap(m => this.resolve(m, cls))
+    for (const e of els) {
+      if (e.classList.contains('dg-line')) tl.fromTo(e, { scaleX: 0 }, { scaleX: 1, duration: d(dur), ease: 'power1.inOut' }, d(at))
+      else tl.fromTo(e, { opacity: 0, scale: Motion.reduced ? 1 : 0.7 }, { opacity: 1, scale: 1, duration: d(dur), ease: EASE.OUT }, d(at))
     }
-    return ps
+    return els
   }
-  private fadeOut(tl: gsap.core.Timeline, ps: SVGPathElement[], at: number): void {
-    tl.to(ps, { opacity: 0, duration: d(0.35), ease: EASE.IN, onComplete: () => ps.forEach(p => p.remove()) }, d(at))
+  private pulseMarks(tl: gsap.core.Timeline, marks: Mark[], cls: string, at: number): HTMLElement[] {
+    const els = marks.flatMap(m => this.resolve(m, cls))
+    for (const e of els) {
+      gsap.set(e, { opacity: 0 })
+      tl.to(e, { opacity: 1, duration: d(0.18), ease: EASE.OUT, yoyo: true, repeat: 4, repeatDelay: d(0.08) }, d(at)) // three pulses, then it stays lit
+    }
+    return els
   }
-  private clearMarks(): void { for (const g of this.marks) g.textContent = '' }
+  private fadeOut(tl: gsap.core.Timeline, els: HTMLElement[], at: number): void {
+    tl.to(els, { opacity: 0, duration: d(0.35), ease: EASE.IN, onComplete: () => els.forEach(e => e.remove()) }, d(at))
+  }
+  private clearMarks(): void { for (const f of this.figs) f.clearMarks() }
 
   /** the second hint's marking animation (repeated on later errors) */
   hintMarks(): void {
@@ -306,31 +306,31 @@ export class GateOverlay {
     this.clearMarks()
     const tl = gsap.timeline()
     this.timelines.push(tl)
-    let all: SVGPathElement[] = []
+    let all: HTMLElement[] = []
     switch (g) {
       case 0: // trace each side across all three triangles in the same order
-        ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ svg: 'all', part }], HINT, k * 0.45, 0.4)) })
+        ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ fig: 'all', part }], HINT, k * 0.45, 0.4)) })
         this.fadeOut(tl, all, 2.2); break
       case 1: // pulse the angle arcs in every choice equally
-        all = this.pulseMarks(tl, [{ svg: 'all', part: 'arc' }], HINT, 0); break
+        this.pulseMarks(tl, [{ fig: 'all', part: 'arc' }], HINT, 0); break
       case 2: // pulse the square
-        all = this.pulseMarks(tl, [{ svg: 0, part: 'square' }], HINT, 0, 8); break
-      case 3: // the matching ticks, then both base corners
-        all = this.pulseMarks(tl, [{ svg: 0, part: 'tick' }], HINT, 0, 8)
-        all = all.concat(this.pulseMarks(tl, [{ svg: 0, part: 'arc', index: 1 }, { svg: 0, d: 'M379.022,237.111 A35 35 0 0 0 355.993,270.000' }], HINT, 1.0)); break
+        this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0); break
+      case 3: // the matching ticks, then both base arcs
+        this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0)
+        this.pulseMarks(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], HINT, 1.0); break
       case 4: // all three matching ticks together
-        all = this.pulseMarks(tl, [{ svg: 0, part: 'tick' }], HINT, 0, 8); break
+        this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0); break
       case 5: // AB, BD, AD together, then the square at A (the x wedge stays distinct)
-        all = this.draw(tl, [{ svg: 0, part: 'ab' }, { svg: 0, d: 'M110,43 L302.258,154' }, { svg: 0, part: 'ad' }], HINT, 0, 0.5)
-        all = all.concat(this.pulseMarks(tl, [{ svg: 0, part: 'square' }], HINT, 0.7, 8))
+        all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, prim: { t: 'line', part: 'ab', a: [110, 43], b: [302.258, 154] } }, { fig: 0, part: 'ad' }], HINT, 0, 0.5)
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0.7))
         this.fadeOut(tl, all, 2.4); break
       case 6: // the two legs, then the square
-        all = this.draw(tl, [{ svg: 0, part: 'ab' }, { svg: 0, part: 'ca' }], HINT, 0, 0.45)
-        all = all.concat(this.pulseMarks(tl, [{ svg: 0, part: 'square' }], HINT, 0.6, 8))
+        all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, part: 'ca' }], HINT, 0, 0.45)
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0.6))
         this.fadeOut(tl, all, 2.3); break
       default: // the sloping 13 cm side, then the 5 cm leg
-        all = this.draw(tl, [{ svg: 0, part: 'bc' }], HINT, 0, 0.45)
-        all = all.concat(this.draw(tl, [{ svg: 0, part: 'ab' }], HINT, 0.55, 0.35))
+        all = this.draw(tl, [{ fig: 0, part: 'bc' }], HINT, 0, 0.45)
+        all = all.concat(this.draw(tl, [{ fig: 0, part: 'ab' }], HINT, 0.55, 0.35))
         this.fadeOut(tl, all, 2.3)
     }
   }
@@ -344,46 +344,46 @@ export class GateOverlay {
     this.timelines.push(tl)
     switch (g) {
       case 0: { // three edge glints meet at the apex
-        this.draw(tl, [{ svg: c, part: 'ab' }, { svg: c, part: 'bc', reverse: true }, { svg: c, part: 'ca' }], OK, 0, 0.36)
-        const svg = this.svgs[c], apex = { x: 180, y: 28 }
-        const starts = [{ x: 132.66, y: 110 }, { x: 227.34, y: 110 }, { x: 180, y: 192 }]
-        starts.forEach((s, k) => {
-          const dot = document.createElementNS(SVGNS, 'circle')
-          dot.setAttribute('r', '7'); dot.setAttribute('fill', '#FFFFFF'); dot.setAttribute('cx', '0'); dot.setAttribute('cy', '0')
-          this.marks[c].appendChild(dot)
+        this.draw(tl, [{ fig: c, part: 'ab' }, { fig: c, part: 'bc', reverse: true }, { fig: c, part: 'ca' }], OK, 0, 0.36)
+        const f = this.figs[c]
+        const [ab, bc, ca] = (['ab', 'bc', 'ca'].map(k => f.prims(k)[0]) as { a: [number, number]; b: [number, number] }[])
+        if (!ab || !bc || !ca) break
+        const mid = (l: { a: [number, number]; b: [number, number] }) => ({ x: (l.a[0] + l.b[0]) / 2, y: (l.a[1] + l.b[1]) / 2 })
+        const apex = { x: ab.b[0], y: ab.b[1] }
+        ;[mid(ab), mid(bc), mid(ca)].forEach((s, k) => {
+          const dot = document.createElement('div')
+          dot.className = 'dg-dot'
+          f.marks.appendChild(dot)
           gsap.set(dot, { x: s.x, y: s.y, opacity: 0 })
           tl.to(dot, { opacity: 1, duration: d(0.06) }, d(0.18 + k * 0.12))
           tl.to(dot, { x: apex.x, y: apex.y, duration: d(0.3), ease: 'power2.in' }, d(0.18 + k * 0.12))
-          tl.to(dot, { opacity: 0, scale: 1.8, transformOrigin: '50% 50%', duration: d(0.25), ease: EASE.OUT }, d(0.5 + k * 0.12))
+          tl.to(dot, { opacity: 0, scale: 1.8, duration: d(0.25), ease: EASE.OUT }, d(0.5 + k * 0.12))
         })
-        void svg
         break
       }
       case 1: // pair the equal arcs
-        this.draw(tl, [{ svg: c, part: 'arc', index: 0 }], OK, 0, 0.25, 6)
-        this.draw(tl, [{ svg: c, part: 'arc', index: 2 }], OK, 0.32, 0.25, 6); break
-      case 2: // from the square across to B
-        this.draw(tl, [{ svg: 0, d: 'M461,69 L300,161' }], OK, 0, 0.3, 4)
-        this.draw(tl, [{ svg: 0, part: 'ca' }], OK, 0.3, 0.35); break
+        this.draw(tl, [{ fig: c, part: 'arc', index: 0 }], OK, 0, 0.25)
+        this.draw(tl, [{ fig: c, part: 'arc', index: 2 }], OK, 0.32, 0.25); break
+      case 2: // the square lights, then the side opposite it (no line across the triangle: it would split it in two)
+        this.draw(tl, [{ fig: 0, part: 'square' }], OK, 0, 0.25)
+        this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0.25, 0.35); break
       case 3: // two matching arc sweeps at the base in 350 ms
-        this.draw(tl, [{ svg: 0, part: 'arc', index: 1 }, { svg: 0, d: 'M379.022,237.111 A35 35 0 0 0 355.993,270.000' }], OK, 0, 0.35, 6); break
+        this.draw(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], OK, 0, 0.35); break
       case 4: // trace the perimeter once over 0.6 s
-        this.draw(tl, [{ svg: 0, part: 'ab' }], OK, 0, 0.2)
-        this.draw(tl, [{ svg: 0, part: 'bc' }], OK, 0.2, 0.2)
-        this.draw(tl, [{ svg: 0, part: 'ca' }], OK, 0.4, 0.2); break
-      case 5: { // sweep the smaller wedge from AD to AC over 350 ms
-        const wedge = this.overlay(0, 'M110,265 L172.354,229 A72 72 0 0 1 182,265 Z', 'rgba(140,245,195,0.45)', 0, true)
-        this.draw(tl, [{ svg: 0, part: 'arc' }], OK, 0, 0.35, 6)
-        tl.to(wedge, { opacity: 1, duration: d(0.35), ease: EASE.OUT }, 0); break
-      }
+        this.draw(tl, [{ fig: 0, part: 'ab' }], OK, 0, 0.2)
+        this.draw(tl, [{ fig: 0, part: 'bc' }], OK, 0.2, 0.2)
+        this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0.4, 0.2); break
+      case 5: // sweep the smaller wedge from AD to AC over 350 ms
+        this.draw(tl, [{ fig: 0, prim: { t: 'sector', c: [110, 265], r: 72, a0: -30, sw: 30 } }], OK, 0, 0.35)
+        this.draw(tl, [{ fig: 0, part: 'arc' }], OK, 0, 0.35); break
       case 6: // each leg, then the slanted side, in 0.55 s
-        this.draw(tl, [{ svg: 0, part: 'ab' }], OK, 0, 0.18)
-        this.draw(tl, [{ svg: 0, part: 'ca' }], OK, 0.18, 0.18)
-        this.draw(tl, [{ svg: 0, part: 'bc' }], OK, 0.36, 0.19); break
+        this.draw(tl, [{ fig: 0, part: 'ab' }], OK, 0, 0.18)
+        this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0.18, 0.18)
+        this.draw(tl, [{ fig: 0, part: 'bc' }], OK, 0.36, 0.19); break
       default: { // accent x along the horizontal top edge
-        this.draw(tl, [{ svg: 0, part: 'ca' }], OK, 0, 0.4, 7)
-        const x = Array.from(this.svgs[0].querySelectorAll('text')).find(t => t.textContent === 'x')
-        if (x) tl.fromTo(x, { fill: '#F5FAFF' }, { fill: OK, duration: d(0.3) }, d(0.2))
+        this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0, 0.4)
+        const x = this.figs[0]?.label('varX')
+        if (x) this.draw(tl, [{ fig: 0, prim: x }], OK, 0.2, 0.3)
       }
     }
   }
@@ -405,7 +405,7 @@ export class GateOverlay {
     if (this.panel) gsap.killTweensOf([this.panel, this.fig, this.labelsRow, this.msgText])
     this.root.textContent = ''
     this.root.hidden = true
-    this.cells = []; this.labels = []; this.seps = []; this.switches = []; this.svgs = []; this.marks = []
+    this.cells = []; this.labels = []; this.seps = []; this.switches = []; this.figs = []
     this.enabled = false
     this.mounted = false
     this.gate = null

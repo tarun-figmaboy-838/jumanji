@@ -9,10 +9,6 @@ import * as THREE from 'three'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { edgeVectors, shapePts } from './shapes.ts'
 
-export const PALETTE = {
-  sky: '#8ACFF4', pearl: '#F1F7FF', cobalt: '#12345E', glass: '#39CADA', white: '#F5FAFF', coral: '#FF775B',
-}
-
 const GLASS_VERT = /* glsl */ `
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -155,14 +151,13 @@ void main() {
   #include <fog_fragment>
 }`
 
-export interface GlassUniforms { [k: string]: THREE.IUniform }
-
 export class Materials {
   readonly shared: {
     uSkyTop: THREE.IUniform<THREE.Color>; uSkyHor: THREE.IUniform<THREE.Color>; uSun: THREE.IUniform<THREE.Color>
   }
   private named = new Map<string, THREE.Material>()
   private glassCache = new Map<string, THREE.ShaderMaterial>()
+  private inst = new Map<THREE.Material, THREE.Material>()
   env: THREE.Texture | null = null
   readonly ball: THREE.MeshStandardMaterial
   readonly ballPulse: THREE.MeshStandardMaterial
@@ -194,8 +189,21 @@ export class Materials {
 
   setEnv(env: THREE.Texture | null): void {
     this.env = env
-    const all: THREE.Material[] = [...this.named.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace]
+    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace]
     for (const m of all) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { (m as THREE.MeshStandardMaterial).envMap = env; m.needsUpdate = true }
+  }
+
+  /** m's twin for InstancedMesh use. A material drawn both instanced and plain is re-resolved by three
+   *  (getParameters + program key) at every switch, 4-5 times a frame here. The twin shares m's colour objects,
+   *  so per-frame recolours (Accent) still reach both. */
+  forInstancing(m: THREE.Material): THREE.Material {
+    let c = this.inst.get(m)
+    if (!c) {
+      c = m.clone()
+      if (m instanceof THREE.MeshStandardMaterial && c instanceof THREE.MeshStandardMaterial) { c.color = m.color; c.emissive = m.emissive }
+      this.inst.set(m, c)
+    }
+    return c
   }
 
   /** the cached replacement for a Blender material name */

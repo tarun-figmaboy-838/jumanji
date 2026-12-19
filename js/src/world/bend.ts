@@ -76,6 +76,12 @@ export class Bend {
   pitch = 0
   private ox = new Float32Array(260)
   private oy = new Float32Array(260)
+  // update() scratch: the last kappaInto() result, the turns inside the window, the last camera seen
+  private kx = 0
+  private ky = 0
+  private near: Turn[] = []
+  private lastS = NaN
+  private lastScale = NaN
 
   constructor(route: RouteLayout) {
     // straight over every gate stop, gate and the first 8 m past it; turns and gentle rises inside each run
@@ -96,30 +102,42 @@ export class Bend {
 
   /** curvature (1/m) at distance s */
   kappa(s: number): [number, number] {
+    this.kappaInto(s, this.turns)
+    return [this.kx, this.ky]
+  }
+  /** kappa over the given turns, into this.kx / this.ky (no allocation) */
+  private kappaInto(s: number, list: Turn[]): void {
     let kx = 0, ky = 0
-    for (const t of this.turns) {
+    for (let j = 0; j < list.length; j++) {
+      const t = list[j]
       if (s <= t.a || s >= t.b) continue
       const w = Math.sin((Math.PI * (s - t.a)) / (t.b - t.a))
       kx += t.kx * w * w; ky += t.ky * w * w
     }
-    return [kx * this.scale, ky * this.scale]
+    this.kx = kx * this.scale; this.ky = ky * this.scale
   }
 
-  /** rebuild the offset table for a camera at distance s */
+  /** rebuild the offset table for a camera at distance s (nothing to do if it has not moved) */
   update(s: number, reduced: boolean): void {
-    this.scale = reduced ? 0.6 : 1
-    const h = 0.5, n = this.ox.length
+    const scale = reduced ? 0.6 : 1
+    if (s === this.lastS && scale === this.lastScale) return
+    this.lastS = s; this.lastScale = scale
+    this.scale = scale
+    const h = 0.5, n = this.ox.length, end = s + n * h
+    const near = this.near
+    near.length = 0
+    for (const t of this.turns) if (t.b > s && t.a < end) near.push(t)
     let tx = 0, ty = 0, x = 0, y = 0
     this.ox[0] = 0; this.oy[0] = 0
     for (let i = 1; i < n; i++) {
-      const [kx, ky] = this.kappa(s + (i - 0.5) * h)
-      tx += kx * h; ty += ky * h
+      this.kappaInto(s + (i - 0.5) * h, near)
+      tx += this.kx * h; ty += this.ky * h
       x += tx * h; y += ty * h
       this.ox[i] = x; this.oy[i] = y
     }
     for (let j = 0; j < N; j++) { const i = Math.min(n - 1, (j * STEP) / h); table[j * 2] = this.ox[i]; table[j * 2 + 1] = this.oy[i] }
-    const [k0] = this.kappa(s)
-    this.roll = reduced ? 0 : -k0 * 8
+    this.kappaInto(s, near)
+    this.roll = reduced ? 0 : -this.kx * 8
     const look = 10
     this.yaw = -Math.atan2(this.at(look, 0), look) * 0.45
     this.pitch = Math.atan2(this.at(look, 1), look) * 0.35

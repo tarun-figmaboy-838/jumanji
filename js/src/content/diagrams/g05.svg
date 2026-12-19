@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" role="img" data-i18n-aria-label="g5Diag" font-family="Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#F5FAFF" stroke="none">
-<path data-part="ab" d="M157.972,266.000 L300.000,20.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="bc" d="M300.000,20.000 L442.028,266.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="ca" d="M442.028,266.000 L157.972,266.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="tick" d="M220.326,138.000 L237.646,148.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="tick" d="M379.674,138.000 L362.354,148.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path data-part="tick" d="M300.000,256.000 L300.000,276.000" stroke="#F5FAFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="166.00" y="143.54" font-size="31" fill="#F5FAFF" data-i18n="cmValue" data-i18n-vars='{"n":9}'></text>
-</svg>

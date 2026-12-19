@@ -31,7 +31,7 @@ void main() {
 }`
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uBelow; uniform vec3 uSun; uniform vec3 uSunDir;
-uniform float uSunGlow; uniform float uTime;
+uniform float uSunGlow; uniform float uTime; uniform float uRealm;
 varying vec3 vDir;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -49,6 +49,16 @@ void main() {
     float streak = smoothstep(0.55, 0.85, n) * smoothstep(0.015, 0.12, h) * (1.0 - smoothstep(0.35, 0.8, h));
     col = mix(col, uHor * 1.3, streak * 0.3);
   }
+  // A star field, tilted nebula and paired worlds behind the open course.
+  vec2 uv = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0)));
+  vec2 cell = floor(uv * 190.0);
+  float star = step(.993, h21(cell)) * pow(max(0.0, 1.0 - length(fract(uv * 190.0) - .5) * 2.0), 5.0);
+  float band = exp(-pow((uv.y - .28 - sin(uv.x * 1.7 + uRealm) * .16) * 11.0, 2.0));
+  col += uSun * (star * .65 + band * vn(uv * 9.0 + uRealm) * .12) * smoothstep(.04, .3, h);
+  vec3 planetDir = normalize(vec3(.55 * sin(uRealm * 1.4 + .6), .38, -1.0));
+  float planet = smoothstep(.989, .991, dot(d, planetDir));
+  float crescent = smoothstep(.991, .995, dot(d, normalize(planetDir + vec3(.025,.012,0.0))));
+  col = mix(col, uHor * .28 + uSun * .28 * (1.0 - crescent), planet * .8);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -93,7 +103,13 @@ export class Sky {
   private from: SkyPalette = PALETTES[0]
   private to: SkyPalette = PALETTES[0]
   private blend = 1
-  private envDirty = true
+  /** the palette the reflection map shows, and one baked ahead waiting for the sky to get there */
+  private envFor = -1
+  private pending: THREE.WebGLRenderTarget | null = null
+  private pendingFor = -1
+  private envU: Record<string, THREE.IUniform>
+  /** told about each new reflection map (materials Materials.setEnv does not own, e.g. the shard clones) */
+  onEnv: ((env: THREE.Texture) => void) | null = null
   private pmrem: THREE.PMREMGenerator
   private envScene = new THREE.Scene()
   private envRT: THREE.WebGLRenderTarget | null = null
@@ -106,7 +122,7 @@ export class Sky {
     this.skyU = {
       uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uBelow: { value: new THREE.Color() },
       uSun: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0.0, 0.045, -1).normalize() },
-      uSunGlow: { value: 0.6 }, uTime: { value: 0 },
+      uSunGlow: { value: 0.6 }, uTime: { value: 0 }, uRealm: { value: 0 },
     }
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false }))
     this.dome.renderOrder = -10
@@ -134,7 +150,9 @@ export class Sky {
     this.glint.renderOrder = -8
     scene.add(this.glint)
     this.pmrem = new THREE.PMREMGenerator(renderer)
-    const envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false }))
+    // the bake has its own colours, so a palette can be baked before the sky shows it
+    this.envU = { ...this.skyU, uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uBelow: { value: new THREE.Color() }, uSun: { value: new THREE.Color() }, uSunGlow: { value: 0.6 }, uRealm: { value: 0 } }
+    const envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.envU, side: THREE.BackSide, depthWrite: false }))
     this.envScene.add(envDome)
     // the deck's own pale floor in the reflections, so metal reads as standing above cloud, not in a void
     const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1A262E' }))
@@ -147,10 +165,11 @@ export class Sky {
   setScene(i: number, instant = false): void {
     const p = PALETTES[Math.max(0, Math.min(PALETTES.length - 1, i))]
     if (p === this.to && !instant) return
+    this.skyU.uRealm.value = i
     this.from = this.snapshot()
     this.to = p
     this.blend = instant ? 1 : 0
-    if (instant) { this.apply(p); this.envDirty = true }
+    if (instant) { this.apply(p); this.bakeEnv(i) }
   }
   private snapshot(): SkyPalette {
     const hex = (k: string, fb: string) => (this.cur[k] ? '#' + this.cur[k].getHexString() : fb)
@@ -196,23 +215,39 @@ export class Sky {
       this.blend = Math.min(1, this.blend + dt / 1.2)
       const k = this.blend * this.blend * (3 - 2 * this.blend)
       this.apply(this.from, this.to, k)
-      if (this.blend >= 1) this.envDirty = true
+      if (this.blend >= 1) this.bakeEnv(PALETTES.indexOf(this.to))
     }
+    this.fog.color.copy(this.cur.fog)
+    this.solidColor.copy(this.cur.solid)
     if (this.glint.visible) {
       // always "on the horizon": a fixed direction, about 4.5 degrees up, far ahead of the camera
       this.glint.position.set(cam.position.x + 0, cam.position.y + 31.5, cam.position.z - 400)
     }
   }
 
-  /** bake the small reflection map (on load and after each colour change settles) */
-  refreshEnv(force = false): void {
-    if (!this.envDirty && !force) return
-    this.envDirty = false
-    const old = this.envRT
-    this.envRT = this.pmrem.fromScene(this.envScene, 0, 0.1, 100, { size: 64 })
-    this.mats.setEnv(this.envRT.texture)
-    old?.dispose()
+  /** bake the reflection map for palette i now (call it where a hitch cannot be seen, e.g. a gate's success hold);
+   *  it is shown once the sky has eased to that palette. A palette already baked or pending costs nothing. */
+  bakeEnv(i: number): void {
+    i = Math.max(0, Math.min(PALETTES.length - 1, i))
+    if (i !== this.envFor && i !== this.pendingFor) {
+      const p = PALETTES[i], u = this.envU
+      u.uTop.value.set(p.top); u.uHor.value.set(p.horizon); u.uBelow.value.set(p.below); u.uSun.value.set(p.sun)
+      u.uSunGlow.value = p.sunGlow; u.uRealm.value = i
+      this.pending?.dispose()
+      this.pending = this.pmrem.fromScene(this.envScene, 0, 0.1, 100) // r187 bakes 256 px whatever size says
+      this.pendingFor = i
+    }
+    if (this.pending && i === this.pendingFor && PALETTES[i] === this.to && this.blend >= 1) {
+      const old = this.envRT
+      this.envRT = this.pending
+      this.envFor = i; this.pending = null; this.pendingFor = -1
+      this.mats.setEnv(this.envRT.texture)
+      this.onEnv?.(this.envRT.texture)
+      old?.dispose()
+    }
   }
+  /** the first bake (constructor); later ones come from setScene and bakeEnv */
+  refreshEnv(force = false): void { if (force) this.bakeEnv(PALETTES.indexOf(this.to)) }
 }
 const _c = new THREE.Color()
 

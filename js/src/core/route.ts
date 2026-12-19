@@ -11,11 +11,7 @@ export const EYE = 1.7
 export const GATE_STOP = 4.85
 export const BRAKE_SEC = 0.8
 export const ACCEL_SEC = 0.5
-export const TRACK_W = 7
-export const TRACK_MODULE = 8
 export const PLAYER_R = 0.24
-export const GATE_W = 7.1
-export const GATE_H = 3.4
 
 export const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 /** integral of smooth() from 0 to x (x in 0..1) */
@@ -78,6 +74,8 @@ export interface RunLayout {
 }
 export interface RouteLayout {
   titleS: number; playS: number; missionS: number
+  /** the free entrance on the opening approach (no target, no cost) */
+  entranceS: number
   practicePaneS: number; practiceStopS: number
   demoGateS: number
   gateS: number[]
@@ -139,7 +137,7 @@ export function buildRoute(levels: Levels): RouteLayout {
   for (const [a, b] of gaps) { if (a > cur) segments.push([cur, a]); cur = Math.max(cur, b) }
   segments.push([cur, trackEndS])
   return {
-    titleS: 0, playS: 1.5, missionS: 4.5, practicePaneS: 15, practiceStopS: 8, demoGateS: 28,
+    titleS: 0, playS: 1.5, missionS: 4.5, entranceS: 5.2, practicePaneS: 15, practiceStopS: 8, demoGateS: 28,
     gateS: gateS.slice(0, 8), runs, finalRestS, prismS, prismY: 2.95, trackStartS, trackEndS, tipEndS, segments, finalV,
   }
 }

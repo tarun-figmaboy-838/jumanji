@@ -18,7 +18,7 @@ export class BallView {
 
   constructor(scene: THREE.Scene, mats: Materials) {
     const g = new THREE.SphereGeometry(BALL_R, 20, 14)
-    this.spheres = new THREE.InstancedMesh(g, mats.ball, MAX_BALLS)
+    this.spheres = new THREE.InstancedMesh(g, mats.forInstancing(mats.ball), MAX_BALLS)
     this.pulses = new THREE.InstancedMesh(g, mats.ballPulse, MAX_BALLS)
     const tg = new THREE.CylinderGeometry(BALL_R * 0.55, BALL_R * 0.05, 1, 8, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2)
     const tm = new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending })

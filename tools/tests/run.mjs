@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { buildRoute, runDistance, runSpeed, passSeconds, launchDistance, Glide, GATE_STOP, BRAKE_SEC, shutterX } from '../../js/src/core/route.ts'
 import { fracture } from '../../js/src/game/fracture.ts'
+import * as THREE from 'three'
+import { Entrance, pairOffset, ENTRANCE_SLIDE, ENTRANCE_STAGGER, ENTRANCE_TRAVEL, ENTRANCE_CLEAR } from '../../js/src/world/entrance.ts'
 import { axisBox, zBox, sweepBox, sweepSphere, sphereBox } from '../../js/src/game/collide.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
 let n = 0
@@ -79,5 +81,23 @@ test('the player volume (0.24 m) collides with a closed doorway, not with an ope
   assert(sphereBox(0, 1.7, -20, 0.24, door))
   door.cy = -100
   assert(!sphereBox(0, 1.7, -20, 0.24, door))
+})
+test('the free entrance opens in 650-850 ms with a 50-80 ms stagger, and is clear only when every pair has stopped', () => {
+  const e = new Entrance({ byName: () => new THREE.MeshBasicMaterial() }, R.entranceS)
+  assert(ENTRANCE_STAGGER >= 0.05 && ENTRANCE_STAGGER <= 0.08)
+  e.open(false)
+  assert(e.duration >= 0.65 && e.duration <= 0.85, 'duration ' + e.duration)
+  assert(!e.clear())
+  let t = 0
+  while (e.state !== 'open') { assert(!e.clear()); e.update(1 / 120); t += 1 / 120; assert(t < 2) }
+  near(t, e.duration, 1 / 120 + 1e-9)
+  assert(e.clear())
+  near(pairOffset(0, 0, ENTRANCE_SLIDE), 0); near(pairOffset(ENTRANCE_SLIDE, 0, ENTRANCE_SLIDE), ENTRANCE_TRAVEL)
+  for (let x = 0, prev = -1; x <= ENTRANCE_SLIDE; x += 0.01) { const o = pairOffset(x, 0, ENTRANCE_SLIDE); assert(o >= prev); prev = o }
+  assert(ENTRANCE_TRAVEL - 0.3 >= ENTRANCE_CLEAR + 1)
+  e.setClosed(); assert(!e.clear()); e.setOpen(); assert(e.clear())
+  // it stands between the title stop and the practice stop
+  assert(R.entranceS > R.titleS + 1.2 && R.entranceS < R.practiceStopS - 1)
+  e.dispose()
 })
 console.log(`PASS • ${n} engine tests (route, timing, fracture, collisions, hazards)`)

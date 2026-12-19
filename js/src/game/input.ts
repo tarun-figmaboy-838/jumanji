@@ -57,7 +57,7 @@ export class Input {
     }
     if (k === 'p' || k === 'P' || k === 'Escape') { e.preventDefault(); this.game.togglePause(); return }
     if (onButton && (k === ' ' || k === 'Enter')) return
-    if (k === '1' || k === '2' || k === '3') { this.game.answer(+k - 1); return }
+    if (k === '1' || k === '2' || k === '3') { if (!e.repeat) this.game.answer(+k - 1); return } // a held key answers once
     if (k === 'b' || k === 'B') { this.game.useBoost(); return }
     if (k.startsWith('Arrow')) {
       if (!this.game.keyboardAimAllowed()) return

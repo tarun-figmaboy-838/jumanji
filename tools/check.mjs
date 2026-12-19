@@ -6,6 +6,7 @@ import { startRun, fresh } from '../js/src/game/reserve.mjs'
 const read = p => readFileSync(new URL('../' + p, import.meta.url))
 const data = JSON.parse(read('js/src/content/levels.json'))
 const en = JSON.parse(read('locales/locales.json')).en
+const diagrams = JSON.parse(read('js/src/content/diagrams.json'))
 const say = o => en[o.key].replace('{n}', o.n)
 const { gates, runs, economy: e } = data
 assert.deepEqual(gates.map(g => say(g.options[g.correctIndex])), ['A', 'A', 'B', '70°', '27 cm', '30°', '10 cm', '12 cm'])
@@ -22,7 +23,13 @@ for (const g of gates) {
   assert.equal(g.options.length, 3)
   assert.equal(g.hints.length, 2)
   for (const k of [g.question, ...g.hints, g.success, ...g.options.map(o => o.key)]) assert(k in en, 'missing locale key ' + k)
-  for (const d of g.diagrams) assert.match(read('js/src/content/diagrams/' + d).toString(), /^<svg [^>]*viewBox/)
+  for (const d of g.diagrams) {
+    const fig = diagrams[d]
+    assert(fig, 'missing diagram ' + d)
+    for (const k of ['ab', 'bc', 'ca']) assert(fig.parts.some(p => p.t === 'line' && p.part === k), d + ' needs edge ' + k)
+    assert(en[fig.label], d + ' label key ' + fig.label)
+    for (const p of fig.parts) if (p.t === 'text') assert(en[p.key], d + ' text key ' + p.key)
+  }
 }
 // narration: the 36 lines of the kit's voice script, each recorded locally
 assert.equal(read('tools/voice-script.csv').toString().trim().split('\n').length, 37)
@@ -121,6 +128,6 @@ for (const file of ['gate', 'track', 'pane', 'arm', 'kite', 'twin', 'star', 'rew
     }
   }
 }
-console.log('PASS • 8 gates / 7 runs / 12 diagrams / 36 recorded VO lines / 42 crystals / 8 GLBs / 6 door puzzles / steady difficulty 3-4-4-5-6-7-9')
+console.log('PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / 42 crystals / 8 GLBs / 6 door puzzles / steady difficulty 3-4-4-5-6-7-9')
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')
