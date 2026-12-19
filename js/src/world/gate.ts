@@ -285,6 +285,21 @@ export class GateModel {
       dm.emissiveIntensity = color ? 0.42 : 0.25
     })
   }
+  /** a ruled-out answer: its dome goes grey and dull */
+  greyDisk(i: number): void {
+    const dm = this.domeMats[i]
+    if (!dm) return
+    dm.color.set('#8E9BA6'); dm.emissive.set('#56636E'); dm.emissiveIntensity = 0.12
+  }
+  /** an idle nudge: every answer still open swells and settles together (never only the right one) */
+  pulseDisks(skip: Set<number>): void {
+    if (Motion.reduced) return
+    this.disks.forEach((dk, i) => {
+      if (skip.has(i)) return
+      gsap.killTweensOf(dk.face.scale)
+      gsap.fromTo(dk.face.scale, { x: 1, y: 1, z: 1 }, { x: 1.12, y: 1.12, z: 1.12, duration: 0.35, ease: 'power2.out', yoyo: true, repeat: 3 })
+    })
+  }
   /** retract the disks into the door (0..1) */
   retractDisks(k: number): void { for (const d of this.disks) { d.group.position.z = DISK_Z * (1 - k); d.group.scale.setScalar(d.r * (1 - 0.5 * k)) } }
 
@@ -377,7 +392,7 @@ export class GateModel {
     }
   }
   private reduced = false
-  /** jump straight to the open pose (checkpoint continue, run retry) */
+  /** jump straight to the open pose (dev jump, run retry) */
   setOpen(): void {
     this.t = this.dur
     this.pose(1)

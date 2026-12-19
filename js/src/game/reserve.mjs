@@ -5,6 +5,8 @@ export function fresh(e) {
 }
 export function startRun(e, entry=fresh(e), retry=false) {
   const reserve={...entry}
+  // every run starts with at least this many balls: a top-up at each gate, so a long run is never lost before it starts
+  reserve.balls=Math.max(e.runStartFloor ?? 0, reserve.balls)
   if (retry) {
     reserve.balls=Math.max(e.checkpointRetryFloor, reserve.balls)
     reserve.streak=0

@@ -7,6 +7,7 @@
   <title data-i18n="docTitle">Prism Break</title>
   <link rel="icon" href="assets/images/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/fonts.css" />
+  <link rel="stylesheet" href="css/pills.css" />
   <link rel="stylesheet" href="css/game.css" />
   <link rel="stylesheet" href="css/gate.css" />
   <script src="locales/locales.js"></script>
@@ -82,7 +83,7 @@
     </h1>
     <div class="title__actions">
       <!-- one gem play button (Figma AI, assets/images/play.svg): continues a saved game when there is one -->
-      <button class="btn btn--icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><img class="btn__icon" src="assets/images/play.svg" alt="" draggable="false" /></button>
+      <button class="btn btn--icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><span class="btn__pulse" aria-hidden="true"></span><img class="btn__icon" src="assets/images/play.svg" alt="" draggable="false" /></button>
     </div>
   </section>
 
@@ -162,13 +163,12 @@
       </div>
       <div class="band__actions">
         <button class="btn btn--primary" id="btn-retry" type="button" data-i18n="btnRetryRun"></button>
-        <p class="panel__note" id="fail-note"></p>
-        <button class="btn btn--ghost btn--quiet" id="btn-fail-startover" type="button" data-i18n="btnStartOver"></button>
       </div>
     </div>
   </div>
 
   <section class="final" id="final" hidden>
+    <div class="final__stars" id="final-stars" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="final__row" id="final-row" aria-hidden="true">
       <span class="final__facets" id="final-facets"></span>
       <span class="final__score"><span class="final__ball"></span><b id="final-balls">0</b></span>

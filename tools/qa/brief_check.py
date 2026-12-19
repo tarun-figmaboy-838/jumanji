@@ -28,7 +28,7 @@ with sync_playwright() as p:
     print('entrance', {k: state(pg)[k] for k in ('phase', 'camS', 'balls')}, pg.evaluate('__prism.state().entrance ?? null'))
     # 2. Gate 4: 40 degrees, 80 degrees, then 70 degrees
     pg.evaluate('''() => { const g = __prism.game; g.cancelAll?.(); g.enterTitle(); g.screens.closeNow(g.screens.title);
-      g.store.clearCheckpoint(); g.solved = 7; g.camS = g.route.gateS[3] - 4.85; g.sky.setScene(3, true); g.view.gateBlend = 1;
+      g.solved = 7; g.camS = g.route.gateS[3] - 4.85; g.sky.setScene(3, true); g.view.gateBlend = 1;
       g.placeCamera(); for (let i = 0; i < 3; i++) g.gates[i].setOpen(); g.hud.visible(true); void g.gateStage(3, g.gen) }''')
     pg.wait_for_function('__prism.state().overlay === true', timeout=30000)
     cam0 = pg.evaluate('(() => { const c = __prism.game.view.camera.position; return [c.x, c.y, c.z] })()')
@@ -53,11 +53,7 @@ with sync_playwright() as p:
     s = state(pg); seq.append({'after': s['phase'], 'solved': s['solved'], 'camS': s['camS']})
     for row in seq: print('gate4', row)
     # 4. an exhausted run: two balls and no shooting
-    cp = {'prefs': {'sound': False, 'voice': False, 'reducedMotion': False}, 'best': 0,
-          'checkpoint': {'v': 2, 'nextRun': 1, 'solved': 3, 'reserve': {'balls': 2, 'streak': 0, 'bank': None, 'active': None, 'remaining': 0}}}
-    pg.evaluate(f'localStorage.setItem("prismBreak.v1", {json.dumps(json.dumps(cp))})'); pg.reload()
-    pg.wait_for_function('window.__prism && __prism.state().phase === "title"', timeout=30000)
-    pg.click('#btn-play')
+    pg.evaluate('__prism.game.devJump({kind: "run", k: 1, balls: 2})')
     pg.wait_for_function('__prism.state().phase === "fail"', timeout=90000)
     time.sleep(1.0); shot(pg, 'exhausted')
     print('fail text', pg.evaluate('document.getElementById("fail-panel")?.innerText ?? document.querySelector(".panel--fail")?.innerText ?? ""').replace('\n', ' | '))

@@ -5,6 +5,7 @@
 //  - rotor: two arm.glb clones 180 degrees apart on a small hub at x -2.45, y 2.30 (outside the lane), turning once
 //    every 4.4 s, phased so the approaching arm would sweep the lane centre at the crossing time (-14 degrees).
 // Each breakable sheet or arm is one GlassUnit with its own collision box; opaque parts are `solids`.
+import { gear, gearGeometry, bolts, band, rack, mechMats, lookOf } from './mech.ts'
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { axisBox, zBox, type Box } from '../game/collide.ts'
@@ -97,6 +98,8 @@ export class PaneObstacle implements Obstacle {
   private feet: THREE.Object3D[] = []
   private footShadows: THREE.Mesh[] = []
   private hangers: THREE.Mesh[][] = [[], []]
+  /** the trolley's gear rollers (they turn as it slides) */
+  private rollers: THREE.Mesh[] = []
   private mats: Materials
 
   constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials, ownMaterial = false) {
@@ -134,7 +137,8 @@ export class PaneObstacle implements Obstacle {
         clamp.position.set(sx * 1.55, 2.72, 0)
         const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.05), mats.metal)
         hanger.position.set(sx * 1.55, 2.98, 0)
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 14).rotateX(Math.PI / 2), mats.metal)
+        const wheel = new THREE.Mesh(gearGeometry(0.11, 10, 0.08), mechMats(mats).steel)
+        this.rollers.push(wheel)
         wheel.position.set(sx * 1.55, 3.12, 0)
         this.mover.add(clamp, hanger, wheel)
         this.hangers[sx < 0 ? 0 : 1].push(clamp, hanger, wheel)
@@ -144,6 +148,19 @@ export class PaneObstacle implements Obstacle {
       const railTop = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.012, 0.1), mats.byName('Accent'))
       railTop.position.set(0, 3.24, 0)
       this.group.add(rail, railTop)
+      // one of three builds: a toothed rack under the rail, a motor with a warning band at its end, or both
+      const look = lookOf(this.id, data.look)
+      if (look !== 1) { const rk = rack(mats, 7.0, 1); rk.rotation.z = -Math.PI / 2; rk.position.set(0, 3.1, -0.1); this.group.add(rk) }
+      if (look !== 0) {
+        const motor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.34), mechMats(mats).dark)
+        motor.position.set(-3.62, 3.2, -0.05)
+        const mg = gear(mats, 0.16, 8, 0.06)
+        mg.position.set(-3.62, 3.2, 0.14)
+        this.rollers.push(mg)
+        const mb = band(mats, 0.44, 0.12, 0.36)
+        mb.position.set(-3.62, 2.94, -0.05)
+        this.group.add(motor, mg, mb)
+      }
       for (const sx of [-1, 1]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 3.24, 0.07), mats.rail)
         post.position.set(sx * 3.62, 1.62, 0)
@@ -200,6 +217,7 @@ export class PaneObstacle implements Obstacle {
     const x = this.kind === 'shutter' ? shutterX(this.data, t) : this.cx
     this.curX = x
     this.mover.position.x = x
+    for (const r of this.rollers) r.rotation.z = -x / 0.11
     const u = this.units[0]
     u.box.cx = x; u.body.cx = x
   }
@@ -228,6 +246,8 @@ export class RotorObstacle implements Obstacle {
   private arms: THREE.Object3D[] = []
   private blades: THREE.Mesh[] = []
   private glass: THREE.ShaderMaterial
+  /** machinery that turns with arm 0 (rotation = angle x ratio) */
+  private gears: { m: THREE.Object3D; k: number }[] = []
 
   constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials) {
     this.id = data.id
@@ -251,6 +271,27 @@ export class RotorObstacle implements Obstacle {
     const sh = shadowQuad(mats, 0.7, 0.7)
     sh.position.set(this.hubX, 0, -0.8)
     this.group.add(hub, cap, axle, post, foot, sh)
+    // the machine behind the arms: a big gear on the axle (one of three builds), a drive gear or bolt ring, a bolted
+    // motor housing on the post and a warning band at its foot
+    const look = lookOf(this.id, data.look), mm = mechMats(mats)
+    const R = look === 1 ? 0.5 : 0.4
+    const big = gear(mats, R, look === 1 ? 18 : 14, 0.08)
+    big.position.set(this.hubX, this.hubY, -0.17)
+    this.group.add(big); this.gears.push({ m: big, k: 1 })
+    if (look !== 1) {
+      const r2 = look === 0 ? 0.22 : 0.16, dist = R + r2 + 0.03, at = look === 0 ? -2.3 : 2.6
+      const small = gear(mats, r2, look === 0 ? 9 : 7, 0.07, true)
+      small.position.set(this.hubX + Math.cos(at) * dist, this.hubY + Math.sin(at) * dist, -0.17)
+      this.group.add(small); this.gears.push({ m: small, k: -R / r2 })
+    }
+    if (look === 2) { const b = bolts(mats, R * 0.62, 6); b.position.set(this.hubX, this.hubY, -0.12); this.group.add(b); this.gears.push({ m: b, k: 1 }) }
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.3), mm.dark)
+    housing.position.set(this.hubX, this.hubY, -0.6)
+    const hb = bolts(mats, 0.22, 4, 0.03)
+    hb.position.set(this.hubX, this.hubY, -0.44)
+    const warn = band(mats, 0.14, 0.6, 0.14)
+    warn.position.set(this.hubX, 0.35, -0.8)
+    this.group.add(housing, hb, warn)
     this.solids.push(axisBox(this.hubX, this.hubY, -this.s, 0.17, 0.17, 0.14), axisBox(this.hubX, this.hubY / 2, -this.s - 0.8, 0.05, this.hubY / 2 + 0.05, 0.05))
     const ids = data.armIds ?? [this.id + 'a', this.id + 'b']
     for (let k = 0; k < 2; k++) {
@@ -285,6 +326,8 @@ export class RotorObstacle implements Obstacle {
     })
   }
   update(t: number): void {
+    const a0 = rotorAngle(this.data, t, 0)
+    for (const g of this.gears) g.m.rotation.z = a0 * g.k
     for (let k = 0; k < 2; k++) {
       const a = rotorAngle(this.data, t, k)
       this.pivots[k].rotation.z = a

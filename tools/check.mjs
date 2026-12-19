@@ -37,8 +37,7 @@ const voiced = ['s02Mission', 's03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7,
 assert.equal(voiced.length, 36)
 for (const k of voiced) { assert(k in en, k); assert(existsSync(new URL('../assets/VO/en/' + k + '.m4a', import.meta.url)), 'missing clip ' + k) }
 const gems = runs.flatMap(r => r.crystals)
-assert.equal(new Set(gems.map(c => c.id)).size, 42)
-assert.deepEqual(runs.map(x => x.cleanHits), [2, 3, 1, 2, 2, 4, 4])
+assert.equal(new Set(gems.map(c => c.id)).size, gems.length)
 for (const r of runs) {
   assert.equal(r.cleanHits, r.obstacles.reduce((sum, o) => sum + (o.arms || 1), 0))
   assert(r.durationSec >= r.rangeSec[0] && r.durationSec <= r.rangeSec[1])
@@ -46,10 +45,19 @@ for (const r of runs) {
   // added hazards keep a full second clear of the kit's obstacles
   for (const x of r.extras || []) for (const o of r.obstacles) assert(Math.abs(x.crossingSec - o.crossingSec) >= 1, r.id + ' ' + x.kind)
 }
-assert.deepEqual(runs.flatMap(r => (r.extras || []).filter(x => x.kind === 'door').map(x => x.style)), [0, 1, 3, 4, 5, 2])
-// difficulty climbs run by run: glass to break (kit hits + one per sweeper/pendulum + every door lock)
+// every door puzzle appears, each run introducing its own first
+assert.deepEqual([...new Set(runs.flatMap(r => (r.extras || []).filter(x => x.kind === 'door').map(x => x.style)))], [0, 1, 3, 4, 5, 2])
+// long journeys: every run holds more obstacles than the one before, and more glass to break (kit hits + one per
+// sweeper/pendulum + every door lock); obstacles never closer than 1.4 s
 const LOCKS = [1, 2, 4, 2, 2, 2]
-assert.deepEqual(runs.map(r => r.cleanHits + (r.extras || []).reduce((n, x) => n + (x.kind === 'door' ? LOCKS[x.style] : 1), 0)), [3, 4, 4, 5, 6, 7, 9])
+const count = r => r.obstacles.length + (r.extras || []).length
+const glass = r => r.cleanHits + (r.extras || []).reduce((n, x) => n + (x.kind === 'door' ? LOCKS[x.style] : 1), 0)
+for (let i = 0; i < runs.length; i++) {
+  assert(count(runs[i]) >= 8, runs[i].id + ' too few obstacles')
+  if (i) { assert(count(runs[i]) > count(runs[i - 1])); assert(glass(runs[i]) > glass(runs[i - 1])) }
+  const t = [...runs[i].obstacles, ...(runs[i].extras || [])].map(x => x.crossingSec).sort((a, b) => a - b)
+  for (let j = 1; j < t.length; j++) assert(t[j] - t[j - 1] >= 1.4, runs[i].id + ' obstacles too close at ' + t[j])
+}
 for (let i = 1; i < runs.length; i++) assert(runs[i].speedMps >= runs[i - 1].speedMps)
 let stock = fresh(e)
 assert.equal(stock.balls, 25)
@@ -60,7 +68,7 @@ assert.equal(r.snapshot().balls, 24)
 gems.forEach((c, i) => {
   assert.equal(r.crystal(c), e.crystalRewards[c.kind])
   assert.equal(r.crystal(c), 0)
-  assert.equal(r.volleySize(), 1 + Math.floor((i + 1) / 10))
+  assert.equal(r.volleySize(), Math.min(e.maxVolley, 1 + Math.floor((i + 1) / e.comboStep)))
 })
 let before = r.snapshot().balls
 assert.equal(r.fire(1).count, 5)
@@ -70,7 +78,8 @@ assert.equal(r.crash('b', 1.5), 0)
 assert.equal(r.crash('a', 2), 0)
 assert.equal(r.crash('c', 2), 10)
 assert.equal(r.volleySize(), 1)
-r = startRun(e, { ...stock, balls: 1 })
+const e0 = { ...e, runStartFloor: 0 } // the kit's own rules, without the run start top-up
+r = startRun(e0, { ...stock, balls: 1 })
 r.fire(0)
 assert(!r.exhausted(1))
 assert.equal(r.fire(.2), null)
@@ -78,7 +87,8 @@ r.crystal(gems[0])
 assert(!r.exhausted(0))
 assert.equal(r.crash('last', 1), 3)
 assert(r.exhausted(0))
-assert.equal(startRun(e, r.snapshot(), true).snapshot().balls, 12)
+assert.equal(startRun(e0, r.snapshot(), true).snapshot().balls, 12)
+assert.equal(startRun(e, r.snapshot()).snapshot().balls, e.runStartFloor)
 r = startRun(e, { ...stock, streak: 10 })
 r.crystal(gems[0], false)
 assert.equal(r.volleySize(), 1)
@@ -107,8 +117,9 @@ for (const level of runs) {
   ideal = a.snapshot()
   noRefill = b.snapshot()
 }
-assert.equal(ideal.balls, 105)
-assert.equal(noRefill.balls, 7)
+// a player who takes every crystal ends rich; one who takes none still starts every run with the floor
+assert(ideal.balls > 200)
+assert.equal(noRefill.balls, e.runStartFloor - runs[runs.length - 1].cleanHits)
 for (const file of ['gate', 'track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
   const bin = read('assets/models/' + file + '.glb')
   assert.equal(bin.readUInt32LE(0), 0x46546c67)
@@ -128,6 +139,6 @@ for (const file of ['gate', 'track', 'pane', 'arm', 'kite', 'twin', 'star', 'rew
     }
   }
 }
-console.log('PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / 42 crystals / 8 GLBs / 6 door puzzles / steady difficulty 3-4-4-5-6-7-9')
+console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / ${gems.length} crystals / 8 GLBs / 6 door puzzles / obstacles per run ${runs.map(count).join('-')}`)
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')

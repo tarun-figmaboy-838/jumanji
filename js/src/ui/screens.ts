@@ -17,22 +17,30 @@ export class Screens {
   readonly resumeTap = $('resume-tap')
   private missionBox = $('mission-facets')
   private tls: gsap.core.Timeline[] = []
+  private titleTl: gsap.core.Timeline | null = null
 
   // ---------- S01 ----------
-  showTitle(hasSave: boolean): void {
+  showTitle(): void {
     this.title.hidden = false
-    // one round play button: it continues a saved game when there is one
-    this.play.setAttribute('aria-label', T(hasSave ? 'btnContinue' : 'btnPlay'))
+    const r = Motion.reduced
     const tl = gsap.timeline()
     tl.fromTo(this.title, { opacity: 0 }, { opacity: 1, duration: d(0.3), ease: EASE.OUT })
-    tl.fromTo('.logo__word', { scale: Motion.reduced ? 1 : 0.94, transformOrigin: '50% 50%' }, { scale: 1, duration: d(0.4), ease: EASE.POP }, 0.05)
-    if (!Motion.reduced) tl.fromTo('#logo-sheen', { x: 0 }, { x: 1400, duration: 0.45, ease: 'power2.inOut' }, 0.2)
-    tl.fromTo('.title__actions', { opacity: 0, scale: Motion.reduced ? 1 : 0.9 }, { opacity: 1, scale: 1, duration: d(0.3), ease: EASE.POP }, 0.35)
+    // the studio title: the logo drops in on a spring, the sheen sweeps it, then it floats gently
+    tl.fromTo('#title-logo', { opacity: 0, y: r ? 0 : -28, scale: r ? 1 : 0.92 }, { opacity: 1, y: 0, scale: 1, duration: d(0.8), ease: 'back.out(1.6)' }, 0.05)
+    if (!r) tl.fromTo('#logo-sheen', { x: 0 }, { x: 1400, duration: 0.45, ease: 'power2.inOut' }, 0.55)
+    // the play button pops in (then breathes in CSS, with a soft glow pulse behind it)
+    tl.fromTo(this.play, { opacity: 0, scale: r ? 1 : 0.6 }, { opacity: 1, scale: 1, duration: d(0.7), ease: 'back.out(1.8)', clearProps: 'transform,opacity' }, 0.3)
+    if (!r) tl.to('#title-logo', { y: -6, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 }, 0.9)
     this.tls.push(tl)
+    this.titleTl = tl
     // keyboard-ready without a focus ring on load (the ring appears once the keyboard is used)
     this.play.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
   }
-  hideTitle(): Promise<void> { return exit(this.title, { hide: true, dur: 0.3 }) }
+  hideTitle(): Promise<void> {
+    // the endless logo float stops with the title
+    const tl = this.titleTl; this.titleTl = null
+    return exit(this.title, { hide: true, dur: 0.3 }).then(() => { tl?.kill() })
+  }
 
   // ---------- S02: eight empty facets fold into the progress display ----------
   mission(targets: { x: number; y: number }[]): Promise<void> {
@@ -90,37 +98,58 @@ export class Screens {
     if (on) gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: d(0.45), ease: EASE.OUT })
     else gsap.to(el, { opacity: 0, duration: d(0.2), ease: EASE.IN })
   }
-  fail(distance: number, best: number, floor: number): void {
+  fail(distance: number, best: number): void {
     $('fail-distance').textContent = T('distanceReached', { m: distance })
     $('fail-best').textContent = T('bestDistance', { m: best })
-    $('fail-note').textContent = T('retryNote', { n: floor })
     this.open(this.failPanel)
   }
 
   // ---------- S20 ----------
   /** S20: nothing but the prize until PLAY AGAIN */
-  finalText(): void { this.final.hidden = false; this.again.hidden = true; gsap.set(this.final, { opacity: 1 }); gsap.set('#final-row', { opacity: 0 }) }
-  /** the result without words: the eight facets pop in one by one (onFacet(i) for each), then the balls you kept
-   *  count up and the total bumps (onTotal). Resolves when it has landed. */
-  finalResult(balls: number, onFacet: (i: number) => void, onTotal: () => void): Promise<void> {
-    const row = $('final-row'), facets = $('final-facets'), num = $('final-balls')
-    facets.replaceChildren(...Array.from({ length: 8 }, () => document.createElement('i')))
+  finalText(): void { this.final.hidden = false; this.again.hidden = true; this.again.classList.remove('is-breathing'); gsap.set(this.final, { opacity: 1 }); gsap.set(['#final-row', '#final-stars'], { opacity: 0 }) }
+  /** the result without words: the eight facets pop in one by one (gold for a gate answered right first time,
+   *  onFacet(i, gold) for each), the balls you kept count up with a tick every few (onTick), the total bumps
+   *  (onTotal), then three stars land one by one, the earned ones gold (onStar(i, earned)). Resolves when it has landed. */
+  finalResult(balls: number, gold: number, stars: number, cb: { onFacet: (i: number, gold: boolean) => void; onTick: () => void; onTotal: () => void; onStar: (i: number, earned: boolean) => void }): Promise<void> {
+    const row = $('final-row'), facets = $('final-facets'), num = $('final-balls'), starRow = $('final-stars')
+    facets.replaceChildren(...Array.from({ length: 8 }, (_, i) => {
+      const f = document.createElement('i')
+      if (gold & (1 << i)) f.className = 'is-gold'
+      return f
+    }))
     num.textContent = '0'
+    const starEls = [...starRow.children] as HTMLElement[]
+    starEls.forEach((el, i) => el.classList.toggle('is-on', i < stars))
+    gsap.set(starRow, { opacity: 1 })
+    gsap.set(starEls, { opacity: 0 })
     return new Promise(res => {
       const tl = gsap.timeline({ onComplete: () => res() })
       tl.fromTo(row, { opacity: 0, y: Motion.reduced ? 0 : 16, scale: Motion.reduced ? 1 : 0.9 }, { opacity: 1, y: 0, scale: 1, duration: d(0.35), ease: EASE.POP })
       ;[...facets.children].forEach((f, i) => {
-        tl.fromTo(f, { opacity: 0, scale: Motion.reduced ? 1 : 0.2 }, { opacity: 1, scale: 1, duration: d(0.26), ease: 'back.out(2.6)', onStart: () => onFacet(i) }, d(0.25 + i * 0.12))
+        tl.fromTo(f, { opacity: 0, scale: Motion.reduced ? 1 : 0.2 }, { opacity: 1, scale: 1, duration: d(0.26), ease: 'back.out(2.6)', onStart: () => cb.onFacet(i, !!(gold & (1 << i))) }, d(0.25 + i * 0.12))
       })
+      // the count runs longer for a bigger total (0.6-1.8 s), ticking every third ball
       const c = { v: 0 }
-      tl.to(c, { v: balls, duration: d(0.9), ease: 'power2.out', onUpdate: () => { num.textContent = String(Math.round(c.v)) } }, d(1.3))
-      tl.fromTo(num, { scale: 1.3 }, { scale: 1, duration: d(0.4), ease: 'back.out(3)', onStart: onTotal }, '>')
+      let last = 0
+      tl.to(c, { v: balls, duration: d(Math.min(1.8, 0.6 + balls * 0.016)), ease: 'power2.out', onUpdate: () => {
+        const v = Math.round(c.v)
+        num.textContent = String(v)
+        if (v - last >= 3) { last = v; cb.onTick() }
+      } }, d(1.3))
+      tl.fromTo(num, { scale: 1.3 }, { scale: 1, duration: d(0.4), ease: 'back.out(3)', onStart: cb.onTotal }, '>')
+      // three stars, 0.32 s apart: earned ones spin in gold and overshoot, the others only fade up
+      starEls.forEach((el, i) => {
+        const on = i < stars
+        tl.fromTo(el, { opacity: 0, scale: Motion.reduced ? 1 : 0.2, rotation: Motion.reduced ? 0 : -40 },
+          { opacity: on ? 1 : 0.4, scale: 1, rotation: 0, duration: d(0.45), ease: on ? 'back.out(2.4)' : EASE.OUT, onStart: () => cb.onStar(i, on) }, i ? '>-0.13' : '>+0.15')
+      })
       this.tls.push(tl)
     })
   }
   finalButton(): void {
     this.again.hidden = false
     enter(this.again, { y: 10, dur: 0.25 })
+    this.again.classList.add('is-breathing')
     this.again.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
   }
   hideFinal(): void { gsap.killTweensOf(this.final); this.final.hidden = true }

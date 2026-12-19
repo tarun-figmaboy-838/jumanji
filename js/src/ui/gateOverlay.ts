@@ -42,6 +42,8 @@ export class GateOverlay {
   private compact = false
   private stacked = false
   private enabled = false
+  /** answers already tried and wrong: they stay greyed and cannot be picked again */
+  readonly ruledOut = new Set<number>()
   mounted = false
   onPick: ((i: number) => void) | null = null
   /** after every layout: each figure's triangle corners in page px (the gate raises them as blocks) */
@@ -105,7 +107,7 @@ export class GateOverlay {
       gsap.set(lab, { xPercent: -50, yPercent: -50 }) // centred on the dome at any size
       b.appendChild(lab)
       this.labels.push(lab)
-      b.addEventListener('click', e => { e.preventDefault(); if (this.enabled) this.onPick?.(i) })
+      b.addEventListener('click', e => { e.preventDefault(); if (this.canPick(i)) this.onPick?.(i) })
       gsap.set(b, { xPercent: -50, yPercent: -50 })
       this.disksRow.appendChild(b)
       this.switches.push(b)
@@ -263,10 +265,12 @@ export class GateOverlay {
   }
   enable(on: boolean): void {
     this.enabled = on
-    for (const b of this.switches) b.disabled = !on
+    this.switches.forEach((b, i) => { b.disabled = !on || this.ruledOut.has(i) })
     if (on && document.activeElement === document.body) { /* keyboard users reach the switches with Tab */ }
   }
   get isEnabled(): boolean { return this.enabled }
+  /** this answer can be picked now (enabled, and not already ruled out) */
+  canPick(i: number): boolean { return this.enabled && !this.ruledOut.has(i) && i >= 0 && i < this.switches.length }
 
   /** ONE box: it shows the question, or (in place of the question) what the voice says next: try again + hint, the
    *  solved equation. The box fits its words and takes the state's colour; the swap is a quick fade and settle
@@ -289,11 +293,15 @@ export class GateOverlay {
   }
   private swapBox(change: () => void): void {
     const box = this.msg
-    gsap.killTweensOf(box)
+    gsap.killTweensOf([box, this.q, this.msgText])
+    change()
+    gsap.set(box, { opacity: 1, scale: 1, x: 0 })
+    // the box never blinks: it takes its new colour at once and only its words settle in
+    const kind = this.panel.dataset.state
     const tl = gsap.timeline()
-    tl.to(box, { opacity: 0, scale: Motion.reduced ? 1 : 0.94, duration: d(0.09), ease: EASE.IN })
-    tl.add(change)
-    tl.fromTo(box, { opacity: 0, scale: Motion.reduced ? 1 : 0.9 }, { opacity: 1, scale: 1, duration: d(0.24), ease: Motion.reduced ? EASE.OUT : 'back.out(2)' })
+    tl.fromTo(kind ? this.msgText : this.q, { opacity: 0.15 }, { opacity: 1, duration: d(0.3), ease: 'power3.out' })
+    if (!Motion.reduced && kind === 'ok') tl.to(box, { scale: 1.05, duration: 0.14, ease: 'power2.out', yoyo: true, repeat: 1 }, 0)
+    if (!Motion.reduced && kind === 'hint') tl.to(box, { keyframes: [{ x: -6 }, { x: 6 }, { x: -4 }, { x: 3 }, { x: 0 }], duration: 0.4, ease: 'none' }, 0)
     this.timelines.push(tl)
   }
 
@@ -301,6 +309,10 @@ export class GateOverlay {
    *  (with the amber dome) until the next attempt starts. No icons. */
   wrong(i: number): void {
     const b = this.switches[i]
+    // ruled out: greyed and no longer pickable (it stays so until the gate is solved)
+    this.ruledOut.add(i)
+    b.classList.add('is-out')
+    this.labels[i]?.classList.add('is-out')
     const glow = b.querySelector('.switch__glow')!
     const tl = gsap.timeline()
     tl.to(b, { scale: 0.9, duration: 0.08, ease: EASE.OUT }).to(b, { scale: 1, duration: 0.16, ease: EASE.OUT })
@@ -317,6 +329,9 @@ export class GateOverlay {
   }
   /** correct: the green ring locks on over 160 ms (the dome turns green in 3D). No icons. */
   right(i: number): void {
+    // the other answers step back
+    this.switches.forEach((b, j) => { if (j !== i) b.classList.add('is-faded') })
+    this.labels.forEach((l, j) => { if (j !== i) l.classList.add('is-faded') })
     const ring = this.switches[i].querySelector('.switch__ring')!
     const tl = gsap.timeline()
     tl.fromTo(ring, { opacity: 0, scale: Motion.reduced ? 1 : 0.8 }, { opacity: 1, scale: 1, duration: d(0.16), ease: EASE.OUT })
@@ -470,6 +485,7 @@ export class GateOverlay {
     this.root.hidden = true
     this.cells = []; this.labels = []; this.seps = []; this.switches = []; this.figs = []
     this.enabled = false
+    this.ruledOut.clear()
     this.mounted = false
     this.gate = null
   }

@@ -4,13 +4,13 @@
 .gate-ui { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
 .gate-panel { position: absolute; left: 0; top: 0; width: 100px; height: 100px; container-type: size; display: grid; grid-template-rows: var(--q-h, auto) 1fr var(--label-h, 1.6em) var(--disk-h, 80px); grid-template-columns: minmax(0, 1fr); padding: 1.4cqh 0 0; color: var(--white); font-family: var(--ui); font-size: clamp(16px, 4.3cqh, 26px); opacity: 0; transform-origin: 50% 0; }
 /* the words and figures sit on the gate's pale glass (portrait adds a glass backing above the gate) */
-.gate-panel.is-portrait::before { content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: var(--disk-h, 80px); border-radius: 12px; background: rgba(236, 246, 252, .92); box-shadow: 0 0 0 2px rgba(255, 255, 255, .8), 0 6px 18px rgba(16, 48, 84, .25); }
+.gate-panel.is-portrait::before { content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: var(--disk-h, 80px); border-radius: 12px; background: rgba(236, 246, 252, .92); box-shadow: 0 6px 0 rgba(20, 58, 107, .18), 0 12px 24px rgba(16, 48, 84, .25); }
 .gate-panel > * { position: relative; }
 .gate-panel.is-compact .gate-q { margin-top: .25em; }
 
 .gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--display); font-weight: 700; font-size: max(18px, .9em); color: #1D4E7E; }
 .gate-panel--demo .gate-q { font-size: clamp(18px, 1.05em, 34px); }
-.gate-q { margin: .35em 2.2cqw 0; padding: .32em .6em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: #FFFFFF; border-radius: .45em; background: linear-gradient(180deg, #275B8F, #143A64); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 0 #0B2442, 0 8px 12px rgba(10, 34, 62, .25); }
+.gate-q { text-wrap: balance; margin: .35em 2.2cqw 0; padding: .32em .6em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: #FFFFFF; border-radius: .45em; background: linear-gradient(180deg, #275B8F, #143A64); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 0 #0B2442, 0 8px 12px rgba(10, 34, 62, .25); }
 
 
 
@@ -26,12 +26,17 @@
 /* the answer switches: transparent round buttons over the 3D disks (48 CSS px minimum) */
 .switch { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; }
 .switch:disabled { cursor: default; }
-.switch:focus-visible { outline: 3px solid var(--glass-2); outline-offset: 4px; }
+.switch:focus-visible { outline: none; }
+.switch:focus-visible .switch__glow { opacity: .85; }
+/* a ruled-out answer is greyed; after a right answer the others step back */
+.switch .switch__label, .gate-label { transition: opacity .25s ease-out; }
+.switch.is-out .switch__label, .gate-label.is-out { opacity: .55; }
+.switch.is-out { cursor: default; }
+.switch.is-faded .switch__label, .gate-label.is-faded { opacity: .5; }
 /* state blooms behind the domes: soft light, never a ring or outline */
 .switch__ring { position: absolute; inset: -22%; border-radius: 50%; background: radial-gradient(circle, rgba(34, 178, 107, .5) 30%, rgba(34, 178, 107, 0) 70%); opacity: 0; z-index: -1; }
 .switch__glow { position: absolute; inset: -22%; border-radius: 50%; background: radial-gradient(circle, rgba(245, 154, 35, .5) 30%, rgba(245, 154, 35, 0) 70%); opacity: 0; z-index: -1; }
 
-.gate-skip { position: absolute; right: 2.2cqw; bottom: calc(var(--disk-h, 80px) + .2em); pointer-events: auto; min-height: 44px; padding: 0 16px; font-size: 16px; border-radius: 12px; border: 0; background: rgba(20, 58, 100, .1); color: #143A64; box-shadow: inset 0 0 0 1.5px rgba(20, 58, 100, .35); cursor: pointer; }
 
 /* the diagrams, drawn with CSS (js/src/ui/diagram.ts): a stage in design units scaled into its cell, standing out of
    the puzzle wall as a raised glass piece (lit top edge, shadow under it): navy edges, navy words with a white keyline */
@@ -49,7 +54,7 @@
 .dg-mark.is-ok { color: #22B26B; }
 .dg-mark.dg-text.is-ok { color: #1B9A5B; }
 .dg-sector.is-ok { background: rgba(46, 190, 120, .4); border-radius: 50%; }
-.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #1E9E5E; box-shadow: 0 0 0 3px #fff; }
+.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #1E9E5E; box-shadow: 0 0 10px rgba(34, 178, 107, .7); }
 /* the answer values, on the button domes: bold white with a dark keyline so they read on cyan, amber or green */
 .switch__label { position: absolute; left: 50%; top: 50%; transform: none; line-height: 1; pointer-events: none; color: #FFFFFF !important; text-shadow: 1.5px 0 0 #0E3358, -1.5px 0 0 #0E3358, 0 1.5px 0 #0E3358, 0 -1.5px 0 #0E3358, 0 2px 3px rgba(8, 30, 60, .55) !important; }
 .gate-label { color: #123A63; text-shadow: 0 1px 0 rgba(255, 255, 255, .9); }

@@ -1,19 +1,21 @@
 // Glass destruction, driven by the real contact point. Timeline per hit (ms after contact):
 //    0 -  45  uneven radial fissures grow out from the hit; a white flash and a spray of glitter leave the contact
-//   45        the sheet is swapped for its fracture cells, still in place (thick glass with bright edges)
+//   45        the sheet is swapped for its fracture cells, still in place (thin see-through glass, bright edges); every
+//             big cell is cut again across its radial line, so the sheet bursts into many shards, small near the hit
 //   ~60 - 100 the innermost cells and a handful of small chips leave: a hole is open by 100 ms
 //  100 - 250  every other cell detaches, nearest first: the whole sheet or arm is clear by 250 ms
-//  250 - 750  the pieces tumble with spin and gravity; those over the deck land, bounce once, skid and lie flat
-//  after      debris stays on the deck until the camera has passed it (at most 5 s), then fades in 0.3 s
-// 12-24 cells per hit plus 10-14 chips. Slots are pooled: each is one draw call whose vertices are rewritten on the
+//  250 - 750  the pieces tumble with spin and gravity; those over the deck land, chip smaller with a glint, bounce
+//             once, skid and lie flat
+//  after      debris stays on the deck until the camera has passed it (at most 2.6 s), then fades in 0.5 s
+// 12-24 cells per hit, cut into up to 44 shards, plus 14-20 chips. Slots are pooled: each is one draw call whose vertices are rewritten on the
 // CPU only while a piece in it moves. Glitter is one shared point cloud; the flash is a pooled sprite.
 import * as THREE from 'three'
 import { fracture, mulberry32 } from '../game/fracture.ts'
 import type { Materials } from './materials.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 
-const MAX_CELLS = 24
-const MAX_CHIPS = 14
+const MAX_CELLS = 44
+const MAX_CHIPS = 20
 const MAX_POLY = 12
 const CELL_VERTS = (MAX_POLY - 2) * 3 * 2 + MAX_POLY * 6
 const CHIP_VERTS = 3 * 2 + 3 * 6
@@ -21,8 +23,12 @@ const SLOT_VERTS = MAX_CELLS * CELL_VERTS + MAX_CHIPS * CHIP_VERTS
 /** half the deck's width (the simulation's deck test uses the same) */
 const DECK_HALF = 3.5
 /** debris lies on the deck at most this long (s) */
-const LINGER = 5
-const FADE = 0.3
+const LINGER = 2.6
+const FADE = 0.5
+/** how see-through a shard is (the intact sheet is denser) */
+const SHARD_ALPHA = 0.72
+/** shards are thin, whatever the sheet's thickness (m, half) */
+const SHARD_HALF = 0.018
 const GRAV = 9.8
 
 const enum St { Wait, Fly, Skid, Rest, Gone }
@@ -33,6 +39,7 @@ interface Frag {
   local: Float32Array  // vertex positions relative to the piece's centre (sheet axes)
   nrm: Float32Array    // normals (sheet axes)
   shade: number        // face brightness: every facet catches the light a little differently
+  scale: number        // shrinks as the piece chips on landing
   rest: number         // height of its centre when it lies flat on the deck
   pos: THREE.Vector3
   q: THREE.Quaternion
@@ -140,15 +147,16 @@ export class Shatter {
     const inv = _m.copy(M).invert()
     const local = _v.copy(hitWorld).applyMatrix4(inv)
     const fr = fracture(src.w, src.h, local.x, local.y, seed, 12, 24, src.shape)
+    const cells = shards(fr.cells, fr.hx, fr.hy, src.w * src.h, this.rnd)
     const sheetQ = new THREE.Quaternion()
     const sheetP = new THREE.Vector3()
     M.decompose(sheetP, sheetQ, _s)
     const half = src.t / 2
-    const maxD = fr.cells.reduce((a, c) => Math.max(a, c.dist), 0.001)
+    const maxD = cells.reduce((a, c) => Math.max(a, c.dist), 0.001)
     const r = this.rnd
     slot.frags = []
     let off = 0
-    for (const c of fr.cells.slice(0, MAX_CELLS)) {
+    for (const c of cells.slice(0, MAX_CELLS)) {
       const n = Math.min(MAX_POLY, c.pts.length / 2)
       const pts: number[] = []
       for (let i = 0; i < n; i++) pts.push(c.pts[i * 2] - c.cx, c.pts[i * 2 + 1] - c.cy)
@@ -168,7 +176,7 @@ export class Shatter {
       off += f.n
     }
     // small chips thrown straight out of the contact
-    const chips = this.reduced ? 6 : 10 + Math.floor(r() * 5)
+    const chips = this.reduced ? 6 : 14 + Math.floor(r() * 7)
     for (let i = 0; i < chips; i++) {
       const a = r() * Math.PI * 2, d = r() * 0.1
       const cx = fr.hx + Math.cos(a) * d, cy = fr.hy + Math.sin(a) * d
@@ -208,15 +216,15 @@ export class Shatter {
     slot.swapAt = this.reduced ? 0.02 : 0.045
     slot.onSwap = onSwap
     slot.mesh.visible = false
-    slot.mat.opacity = 0.94
+    slot.mat.opacity = SHARD_ALPHA
     // the pieces keep the glass's own tint, a little deeper so they read against a bright sky
     const tint = ((src.sheet as THREE.Mesh).material as THREE.ShaderMaterial).uniforms?.uTint?.value as THREE.Color | undefined
-    if (tint) slot.mat.color.setRGB(Math.pow(tint.r, 1.3), Math.pow(tint.g, 1.3), Math.pow(tint.b, 1.3), THREE.LinearSRGBColorSpace)
+    if (tint) slot.mat.color.setRGB(tint.r, tint.g, tint.b, THREE.LinearSRGBColorSpace).lerp(_white, 0.2)
     // a little of its own light, so a piece turned away from the sun never goes dark
-    slot.mat.emissive.copy(slot.mat.color).multiplyScalar(0.28)
+    slot.mat.emissive.copy(slot.mat.color).multiplyScalar(0.12)
     this.write(slot, true)
     // glitter and a white flash at the contact
-    this.sparks.emit(hitWorld, push, this.reduced ? 14 : crash ? 52 : 38, r)
+    this.sparks.emit(hitWorld, push, this.reduced ? 14 : crash ? 70 : 54, r)
     this.flash(hitWorld, crash ? 1.5 : 1.15)
   }
 
@@ -224,7 +232,7 @@ export class Shatter {
   private piece(pts: number[], half: number, cx: number, cy: number, M: THREE.Matrix4, sheetQ: THREE.Quaternion, off: number, release: number): Frag {
     const n = pts.length / 2
     const verts: number[] = [], nrms: number[] = []
-    const th = half * 0.9
+    const th = Math.min(half * 0.9, SHARD_HALF)
     for (const side of [1, -1]) {
       for (let i = 1; i < n - 1; i++) {
         const idx = side > 0 ? [0, i, i + 1] : [0, i + 1, i]
@@ -241,7 +249,7 @@ export class Shatter {
     }
     const r = this.rnd
     return {
-      off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.72 + r() * 0.4, rest: th + 0.004,
+      off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.82 + r() * 0.34, scale: 1, rest: th + 0.004,
       pos: new THREE.Vector3(cx, cy, 0).applyMatrix4(M), q: sheetQ.clone(), flat: new THREE.Quaternion(), vel: new THREE.Vector3(), spin: new THREE.Vector3(),
       release: this.reduced ? release * 0.6 : release, st: St.Wait,
     }
@@ -255,7 +263,7 @@ export class Shatter {
     const pa = P.array as Float32Array, na = N.array as Float32Array, ca = C.array as Float32Array
     for (const f of s.frags) {
       if (!all && (f.st === St.Wait || f.st === St.Rest)) continue
-      _mf.compose(f.pos, f.q, _one)
+      _mf.compose(f.pos, f.q, _sc.setScalar(f.scale))
       _mr.makeRotationFromQuaternion(f.q)
       const gone = f.st === St.Gone
       for (let i = 0; i < f.n; i++) {
@@ -309,7 +317,7 @@ export class Shatter {
       if (s.fadeAt < 0 && (s.t > LINGER || s.hitZ > camZ + 6)) s.fadeAt = s.t
       if (s.fadeAt >= 0) {
         const k = (s.t - s.fadeAt) / FADE
-        s.mat.opacity = 0.94 * Math.max(0, 1 - k)
+        s.mat.opacity = SHARD_ALPHA * Math.max(0, 1 - k)
         if (k >= 1) this.retire(s)
       }
     }
@@ -333,9 +341,10 @@ export class Shatter {
     if (f.pos.y > -0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
       f.pos.y = f.rest
       if (f.vel.y < -1.4) {
-        // one lively bounce, losing most of its energy and spin
+        // one lively bounce, losing most of its energy and spin; the piece chips smaller and throws a glint
         f.vel.y *= -0.24; f.vel.x *= 0.55; f.vel.z *= 0.55
         f.spin.multiplyScalar(0.4)
+        if (f.scale > 0.6) { f.scale *= 0.72; this.sparks.emit(f.pos, _up, this.reduced ? 1 : 3, this.rnd) }
       } else {
         f.vel.y = 0
         f.st = St.Skid
@@ -488,6 +497,58 @@ function flashTexture(): THREE.Texture {
   return t
 }
 
-const _m = new THREE.Matrix4(), _mf = new THREE.Matrix4(), _mr = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1)
+const _m = new THREE.Matrix4(), _mf = new THREE.Matrix4(), _mr = new THREE.Matrix4()
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3()
-const _q = new THREE.Quaternion(), _white = new THREE.Color('#FFFFFF')
+const _q = new THREE.Quaternion(), _white = new THREE.Color('#FFFFFF'), _sc = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0)
+
+interface CellLike { pts: number[]; cx: number; cy: number; ring: number; dist: number; area: number }
+/** the part of a convex polygon on one side of the line n.p = d (side 1: n.p >= d) */
+function halfPlane(pts: number[], nx: number, ny: number, d: number, side: number): number[] {
+  const out: number[] = [], n = pts.length / 2
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const ax = pts[i * 2], ay = pts[i * 2 + 1], bx = pts[j * 2], by = pts[j * 2 + 1]
+    const da = side * (nx * ax + ny * ay - d), db = side * (nx * bx + ny * by - d)
+    if (da >= 0) out.push(ax, ay)
+    if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); out.push(ax + (bx - ax) * t, ay + (by - ay) * t) }
+  }
+  return out
+}
+function cellOf(pts: number[], parent: CellLike, hx: number, hy: number): CellLike {
+  let area = 0, cx = 0, cy = 0
+  const n = pts.length / 2
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    area += pts[i * 2] * pts[j * 2 + 1] - pts[j * 2] * pts[i * 2 + 1]
+    cx += pts[i * 2]; cy += pts[i * 2 + 1]
+  }
+  cx /= n; cy /= n
+  return { pts, cx, cy, ring: parent.ring, dist: Math.hypot(cx - hx, cy - hy), area: Math.abs(area) / 2 }
+}
+/** real glass does not break into a few big wedges: cut the biggest cell across its longer axis (near its middle, a
+ *  little askew) again and again until every shard is small or there are MAX_CELLS of them */
+function shards(cells: CellLike[], hx: number, hy: number, sheetArea: number, r: () => number): CellLike[] {
+  const amax = Math.max(0.04, sheetArea / 36)
+  const out = cells.slice(), stuck = new Set<CellLike>()
+  for (let guard = 0; guard < 120 && out.length < MAX_CELLS; guard++) {
+    let bi = -1, ba = amax
+    for (let i = 0; i < out.length; i++) if (out[i].area > ba && !stuck.has(out[i])) { ba = out[i].area; bi = i }
+    if (bi < 0) break
+    const c = out[bi]
+    // the radial direction from the hit and the one square to it; the cut is square to whichever the cell is longer in
+    const ra = Math.atan2(c.cy - hy, c.cx - hx)
+    const ext = (a: number) => {
+      const ux = Math.cos(a), uy = Math.sin(a)
+      let lo = Infinity, hi = -Infinity
+      for (let i = 0; i < c.pts.length; i += 2) { const p = ux * c.pts[i] + uy * c.pts[i + 1]; lo = Math.min(lo, p); hi = Math.max(hi, p) }
+      return hi - lo
+    }
+    const a = (ext(ra) >= ext(ra + Math.PI / 2) ? ra : ra + Math.PI / 2) + (r() - 0.5) * 0.7
+    const nx = Math.cos(a), ny = Math.sin(a)
+    const d = nx * c.cx + ny * c.cy + (r() - 0.5) * 0.35 * Math.sqrt(c.area)
+    const A = halfPlane(c.pts, nx, ny, d, 1), B = halfPlane(c.pts, nx, ny, d, -1)
+    if (A.length < 6 || B.length < 6) { stuck.add(c); continue }
+    out.splice(bi, 1, cellOf(A, c, hx, hy), cellOf(B, c, hx, hy))
+  }
+  return out
+}

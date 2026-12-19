@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { buildRoute, runDistance, runSpeed, passSeconds, launchDistance, Glide, GATE_STOP, BRAKE_SEC, shutterX } from '../../js/src/core/route.ts'
 import { fracture } from '../../js/src/game/fracture.ts'
+import { composeRuns, PLAN } from '../../js/src/core/runs.ts'
 import * as THREE from 'three'
 import { Entrance, pairOffset, ENTRANCE_SLIDE, ENTRANCE_STAGGER, ENTRANCE_TRAVEL, ENTRANCE_CLEAR } from '../../js/src/world/entrance.ts'
 import { axisBox, zBox, sweepBox, sweepSphere, sphereBox } from '../../js/src/game/collide.ts'
@@ -34,12 +35,29 @@ test('glides start and end at rest at their targets', () => {
 test('obstacles, crystals and hazards stand where their crossing times put them', () => {
   for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals, ...r.extras]) near(x.s, r.gateS + r.v * x.crossingSec, 1e-9)
 })
-test('added hazards: 6 doors, 4 sweepers, 3 pendulums, never over a deck gap', () => {
+test('added hazards: doors, sweepers and pendulums in every later run, never over a deck gap', () => {
   const ex = R.runs.flatMap(r => r.extras)
-  assert.equal(ex.filter(x => x.kind === 'door').length, 6)
-  assert.equal(ex.filter(x => x.kind === 'sweeper').length, 4)
-  assert.equal(ex.filter(x => x.kind === 'pendulum').length, 3)
+  for (const k of ['door', 'sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
   for (const x of ex) assert(R.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), x.id + ' over a gap')
+})
+test('random layouts (60 seeds): same families per run, fair order, generous spacing, nothing over a deck gap', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const L = composeRuns(levels, seed), RR = buildRoute(L)
+    L.runs.forEach((r, k) => {
+      const all = [...r.obstacles.map(o => [o.kind, o.crossingSec]), ...r.extras.map(x => [x.kind, x.crossingSec])].sort((a, b) => a[1] - b[1])
+      assert.equal(all.length, PLAN[k].seq.length, r.id + ' count')
+      assert.deepEqual(r.extras.filter(x => x.kind === 'door').map(x => x.style).sort(), PLAN[k].seq.filter(c => c[0] === 'd').map(c => +c.slice(1)).sort())
+      assert.notEqual(all[0][0], 'rotor', 'a wheel first')
+      for (let i = 1; i < all.length; i++) {
+        assert(all[i][1] - all[i - 1][1] >= PLAN[k].gap - 1e-9, `${seed} ${r.id} spacing ${all[i][1] - all[i - 1][1]}`)
+        if (all[i][0] === all[i - 1][0]) assert(all[i][0] !== 'door' && all[i][0] !== 'rotor', `${seed} ${r.id} two ${all[i][0]}s in a row`)
+      }
+      assert(all[all.length - 1][1] <= r.durationSec - 1.8 + 1e-9)
+      for (const c of [...r.crystals, ...(r.boost ? [r.boost] : [])]) assert(c.crossingSec > 0 && c.crossingSec <= r.durationSec - 1.8 + 1e-9)
+      assert.equal(new Set(r.crystals.map(c => c.id)).size, r.crystals.length)
+    })
+    for (const x of RR.runs.flatMap(r => r.extras)) assert(RR.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), seed + ' ' + x.id + ' over a gap')
+  }
 })
 test('a shutter is at its centre line at t = 0 and swings 1.12 m', () => {
   const o = { kind: 'shutter', crossingSec: 4 }
@@ -100,4 +118,4 @@ test('the free entrance opens in 650-850 ms with a 50-80 ms stagger, and is clea
   assert(R.entranceS > R.titleS + 1.2 && R.entranceS < R.practiceStopS - 1)
   e.dispose()
 })
-console.log(`PASS • ${n} engine tests (route, timing, fracture, collisions, hazards)`)
+console.log(`PASS • ${n} engine tests (route, timing, random layouts, fracture, collisions, hazards)`)

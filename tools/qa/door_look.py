@@ -1,7 +1,7 @@
 """Solve each in-run door puzzle by shooting (keep tapping whichever gem can break right now: a riding gem, the lit
 one, a cracked one again, an uncovered one, both of a pair), capturing it closed, after the first gem and coming apart.
 Reports whether it was solved by shots before the player reached it. Usage: door_look.py W H"""
-import sys, time, os, json
+import sys, time, os
 from playwright.sync_api import sync_playwright
 W, H = int(sys.argv[1]), int(sys.argv[2])
 OUT = os.path.join(os.path.dirname(__file__), 'shots'); os.makedirs(OUT, exist_ok=True)
@@ -12,15 +12,11 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://127.0.0.1:8080/'); pg.evaluate('localStorage.clear()'); pg.reload()
+    pg.goto('http://127.0.0.1:8080/'); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
     pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
     time.sleep(1.2); pg.screenshot(path=f'{OUT}/ui-title-{W}x{H}.png')
     for n, (k, tc) in enumerate(DOORS):
-        cp = {'prefs': {'sound': False, 'voice': False, 'reducedMotion': False}, 'best': 0,
-              'checkpoint': {'v': 2, 'nextRun': k, 'solved': (1 << (k + 1)) - 1, 'reserve': {'balls': 60, 'streak': 0, 'bank': None, 'active': None, 'remaining': 0}}}
-        pg.evaluate(f'localStorage.setItem("prismBreak.v1", {json.dumps(json.dumps(cp))})'); pg.reload()
-        pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
-        pg.click('#btn-play')
+        pg.evaluate(f'window.__prism.game.devJump({{kind: "run", k: {k}, balls: 60}})')
         # clear everything before the door so it stays in view
         pg.evaluate(f'''window.__clr = setInterval(() => {{ const g = window.__prism.game; if (g.phase !== 'run') return;
           for (const o of g.runs[{k}].all) if (o.kind !== 'door' && o.s < g.runs[{k}].all.find(d => d.kind === 'door').s)

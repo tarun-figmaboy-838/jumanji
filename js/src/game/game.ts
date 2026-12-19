@@ -32,6 +32,7 @@ import { Hud } from '../ui/hud.ts'
 import { GateOverlay } from '../ui/gateOverlay.ts'
 import { Screens } from '../ui/screens.ts'
 import { gsap, Motion, d, EASE } from '../ui/motion.ts'
+import { confettiBurst, confettiRain, confettiClear } from '../ui/confetti.ts'
 import { AudioSys } from '../audio/audio.ts'
 import { Music } from '../audio/music.ts'
 import { Voice } from '../audio/voice.ts'
@@ -77,7 +78,7 @@ class Waits {
 const _look = new THREE.Vector3(), _burst = new THREE.Vector3(), _burstPush = new THREE.Vector3()
 
 /** ?dev=1 jump targets */
-export type DevTarget = { kind: 'title' } | { kind: 'finale' } | { kind: 'gate' | 'run' | 'fail'; k: number }
+export type DevTarget = { kind: 'title' } | { kind: 'finale' } | { kind: 'gate' | 'run' | 'fail'; k: number; balls?: number }
 
 export class Game implements InputTarget {
   readonly route: RouteLayout
@@ -86,6 +87,10 @@ export class Game implements InputTarget {
   readonly bend: Bend
   private scenery: Scenery
   private realms: Realms
+  private lastCamS = 0
+  /** times this run has been lost in a row: every retry starts with more balls, so no run can block the way */
+  private runFails = 0
+  private retryFloor(): number { return Math.min(80, (ECON.runStartFloor ?? ECON.checkpointRetryFloor) + 15 * this.runFails) }
   /** the free entrance on the opening approach */
   readonly entrance: Entrance
   /** one id per answer attempt: a stale impact callback never judges */
@@ -144,6 +149,9 @@ export class Game implements InputTarget {
   // gate state
   curGate = -1
   wrongCount = 0
+  /** gates answered right first time (bit k), and how many in a row */
+  private firstTry = 0
+  private rightRun = 0
   // practice
   private practiceWaiting = false
   private practiceIdle = 0
@@ -266,7 +274,8 @@ export class Game implements InputTarget {
   private wireUi(): void {
     const S = this.screens
     const on = (id: string, f: () => void) => document.getElementById(id)!.addEventListener('click', e => { e.preventDefault(); f() })
-    on('btn-play', () => { if (this.phase === 'title' && this.store.checkpoint) this.continueGame(); else this.play() })
+    // gold sparks fly off the play button as it is pressed (the studio's play burst)
+    on('btn-play', () => { const r = S.play.getBoundingClientRect(); confettiBurst(r.left + r.width / 2, r.top + r.height / 2, 16); this.play() })
     on('btn-skip', () => this.skipIntro())
     on('btn-pause', () => this.togglePause())
     on('btn-voice', () => { if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
@@ -276,11 +285,10 @@ export class Game implements InputTarget {
     on('btn-motion', () => { this.store.setPref('reducedMotion', !Motion.reduced); this.applyPrefs() })
     on('btn-replay', () => { this.resume(); if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
     on('btn-startover', () => { S.closeNow(S.pausePanel); S.openNow(S.confirmPanel) })
-    on('btn-fail-startover', () => { S.closeNow(S.failPanel); S.open(S.confirmPanel) })
     on('btn-cancel', () => { S.closeNow(S.confirmPanel); if (this.phase === 'fail' && !this.paused) S.openNow(S.failPanel); else S.openNow(S.pausePanel) })
-    on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; gsap.globalTimeline.resume(); this.audio.resume(); this.store.clearCheckpoint(); this.toTitle() })
+    on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; gsap.globalTimeline.resume(); this.audio.resume(); this.toTitle() })
     on('btn-retry', () => this.retryRun())
-    on('btn-again', () => { this.screens.hideFinal(); this.toTitle() })
+    on('btn-again', () => { confettiClear(); this.screens.hideFinal(); this.toTitle() })
     S.resumeTap.addEventListener('click', () => this.resume())
     this.hud.boostBtn.addEventListener('click', e => { e.preventDefault(); this.useBoost() })
     document.addEventListener('visibilitychange', () => {
@@ -333,6 +341,7 @@ export class Game implements InputTarget {
   // ======================================================================== S01
   enterTitle(): void {
     this.cancelAll()
+    confettiClear()
     this.resetWorld()
     this.phase = 'title'
     this.camS = this.route.titleS
@@ -340,6 +349,7 @@ export class Game implements InputTarget {
     this.reserve = fresh(ECON)
     this.entry = fresh(ECON)
     this.solved = 0
+    this.firstTry = 0; this.rightRun = 0
     this.runIdx = -1
     this.curGate = -1
     this.farthest = 0
@@ -349,7 +359,7 @@ export class Game implements InputTarget {
     this.hud.setBoost(null, null, 0, 5, false)
     this.hud.voiceBtn.hidden = true
     this.screens.showSkip(false)
-    this.screens.showTitle(!!this.store.checkpoint)
+    this.screens.showTitle()
     if (this.audio.ctx) this.music.setMode('title', 1.5)
   }
   private toTitle(): void {
@@ -492,9 +502,10 @@ export class Game implements InputTarget {
     this.sky.glint.visible = true
     ;(this.sky.glint.material as THREE.SpriteMaterial).opacity = 1
     this.sky.glint.scale.setScalar(10)
-    this.reserve = { ...fresh(ECON), balls: 60 }
+    this.reserve = { ...fresh(ECON), balls: 'balls' in to && to.balls !== undefined ? to.balls : 60 }
     this.entry = { ...this.reserve }
     this.solved = to.kind === 'gate' ? (1 << k) - 1 : to.kind === 'finale' ? 255 : (1 << (k + 1)) - 1
+    this.firstTry = this.solved & 0b01011011 // a mix of gold and helped facets for the finale preview
     this.practice.units[0].intact = false
     this.practice.group.visible = false
     this.entrance.setOpen()
@@ -513,34 +524,6 @@ export class Game implements InputTarget {
     this.runIdx = k
     void this.passInto(k, g, false)
     if (to.kind === 'fail') void this.until(() => this.runT > 1.5).then(() => { if (g === this.gen) this.fail() })
-  }
-
-  /** CONTINUE: the next run after the last solved gate, with the saved stock */
-  continueGame(): void {
-    const cp = this.store.checkpoint
-    if (this.phase !== 'title' || !cp) return
-    this.startAudio()
-    const g = ++this.gen
-    void this.screens.hideTitle()
-    this.reserve = { ...cp.reserve }
-    this.solved = cp.solved
-    this.practice.units[0].intact = false
-    this.practice.group.visible = false
-    this.entrance.setOpen()
-    this.demoGate.setOpen()
-    for (let i = 0; i <= cp.nextRun; i++) this.gates[i].setOpen()
-    this.camS = this.route.gateS[cp.nextRun] - GATE_STOP
-    this.farthest = this.camS
-    this.sky.glint.visible = true
-    ;(this.sky.glint.material as THREE.SpriteMaterial).opacity = 1
-    this.sky.glint.scale.setScalar(10)
-    this.sky.setScene(cp.nextRun, true)
-    this.hud.visible(true)
-    this.hud.progressVisible(true)
-    this.hud.setProgress(this.solved)
-    this.view.gateBlend = 1
-    this.runIdx = cp.nextRun
-    void this.passInto(cp.nextRun, g, false)
   }
 
   // ======================================================================== S03 practice
@@ -598,16 +581,29 @@ export class Game implements InputTarget {
     this.voice.preload(gate.hints[0], gate.hints[1], gate.success)
     this.hud.voiceBtn.hidden = false
     // the switches answer as soon as the panel is up (no dead taps); picking one cuts the narration short
-    void this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
+    const asked = this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
     this.overlay.enable(true)
+    void asked.then(() => this.nudgeIdle(k, g))
+  }
+
+  /** nobody has picked for a while: every answer still open swells together with a soft bloop (5 s after the line,
+   *  then every 6 s, three times at most; it never points at the right one and never repeats the voice) */
+  private async nudgeIdle(k: number, g: number): Promise<void> {
+    const a = this.attempt
+    for (let n = 0; n < 3; n++) {
+      await this.wait(n ? 6 : 5)
+      if (g !== this.gen || this.attempt !== a || this.phase !== 'gate' || this.curGate !== k || !this.overlay.isEnabled) return
+      this.gates[k].pulseDisks(this.overlay.ruledOut)
+      this.audio.synth('bloop', { gain: 0.6 })
+    }
   }
 
   /** keys 1/2/3 (held-key repeats are dropped by the input layer) */
-  answer(i: number): void { if (this.phase === 'gate' && this.overlay.isEnabled && !this.paused) this.pick(i) }
+  answer(i: number): void { if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i) }
 
   /** one answer attempt: lock synchronously, one free guided ball over 300 ms, judged once at impact */
   private pick(i: number): void {
-    if (this.phase !== 'gate' || !this.overlay.isEnabled || this.paused) return
+    if (this.phase !== 'gate' || !this.overlay.canPick(i) || this.paused) return
     this.overlay.enable(false) // locked at once: double taps, touch + key together and repeats do nothing
     const attempt = ++this.attempt
     this.voice.cancel()
@@ -615,6 +611,7 @@ export class Game implements InputTarget {
     // the next attempt starts: the old amber mark goes; the hint text stays until it is replaced
     this.overlay.clearWrong()
     model.tintDisks(null)
+    for (const j of this.overlay.ruledOut) model.greyDisk(j)
     this.audio.play('throw', { gain: 0.7, pan: 0.25 })
     this.guidedShot(model.disks[i].group.getWorldPosition(new THREE.Vector3()), 0.3, () => {
       if (g === this.gen && attempt === this.attempt && this.phase === 'gate' && this.curGate === k) void this.judge(k, i, g, attempt)
@@ -629,6 +626,7 @@ export class Game implements InputTarget {
     if (i !== gate.correctIndex) {
       // a mistake: the gate stays shut and the camera stays still; no stock, progress or restart change
       this.wrongCount++
+      this.rightRun = 0
       const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
       this.overlay.wrong(i)
       model.tintDisks(TRY_AGAIN, i)
@@ -638,15 +636,19 @@ export class Game implements InputTarget {
       const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
       const light = this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint', lead)
       if (this.wrongCount >= 2) this.overlay.hintMarks((w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
-      void this.voice.say(hk, 0.4, false, light) // the words are in the strip: no caption
+      const said = this.voice.say(hk, 0.4, false, light) // the words are in the strip: no caption
       await this.wait(0.4); if (!live()) return
       this.overlay.enable(true) // the hint stays visible
+      void said.then(() => this.nudgeIdle(k, g))
       return
     }
     // correct: green check in 160 ms, the equation in the strip, one facet
     this.overlay.right(i)
     model.tintDisks(RIGHT, i)
-    this.audio.synth('right')
+    for (const j of this.overlay.ruledOut) model.greyDisk(j)
+    if (this.wrongCount === 0) { this.firstTry |= 1 << k; this.rightRun++ }
+    // the chime climbs with every first-try answer in a row
+    this.audio.synth('right', { k: Math.max(0, this.rightRun - 1) })
     this.music.success(k)
     this.overlay.successMarks()
     const lightOk = this.overlay.message(T(gate.success), 'ok', 0)
@@ -657,10 +659,9 @@ export class Game implements InputTarget {
     this.reserve = { ...this.reserve, balls: Math.min(9999, this.reserve.balls + bonus) }
     // the reward rises from the switch that earned it, clear of the diagram
     const sw = this.overlay.switches[i]?.getBoundingClientRect()
+    if (sw) confettiBurst(sw.left + sw.width / 2, sw.top + sw.height / 2, this.wrongCount === 0 ? 40 : 22)
     this.hud.plus(bonus, sw ? sw.left + sw.width / 2 : this.view.width / 2, sw ? sw.top - 8 : this.view.height * .8, 'crystal')
     this.audio.synth('badge', { when: this.audio.now + 0.35, gain: 0.8 })
-    if (k < 7) this.store.saveCheckpoint({ nextRun: k, solved: this.solved, reserve: this.reserve })
-    else this.store.clearCheckpoint()
     // finish the success audio (confirm.wav and the spoken line, which has its own bounded fallback), then hold 500 ms
     // with narration off or muted there is nothing to finish: a short read of the strip instead of a silent wait
     const said = this.voice.say(gate.success, 0.2, false, lightOk)
@@ -700,8 +701,10 @@ export class Game implements InputTarget {
     this.runReal = 0
     this.halt = 1; this.halting = false
     this.thrown = 0; this.throwing = false; this.kick = 0; this.orbitT = 0; this.screens.failGlow(false)
-    if (!retry) this.entry = { ...this.reserve }
-    this.rules = startRun(ECON, { ...this.entry }, retry)
+    if (!retry) { this.entry = { ...this.reserve }; this.runFails = 0 }
+    this.rules = startRun(retry ? { ...ECON, checkpointRetryFloor: this.retryFloor() } : ECON, { ...this.entry }, retry)
+    const topUp = this.rules.snapshot().balls - this.entry.balls
+    if (topUp > 0 && !retry) this.hud.plus(topUp, this.view.width / 2, 96, 'crystal')
     this.prevActive = this.rules.snapshot().active
     this.flowFresh = false
     const rw = this.runs[k]
@@ -733,6 +736,7 @@ export class Game implements InputTarget {
   private fail(): void {
     if (this.phase !== 'run') return
     this.phase = 'fail'
+    this.runFails++
     this.halting = true
     this.stopHums()
     this.music.setMode('think', 0.6)
@@ -751,11 +755,12 @@ export class Game implements InputTarget {
     }).then(() => {
       if (g !== this.gen) return
       const best = this.store.reach(this.farthest)
-      this.screens.fail(Math.floor(this.farthest), best, Math.max(ECON.checkpointRetryFloor, this.entry.balls))
+      this.screens.fail(Math.floor(this.farthest), best)
     })
   }
 
-  /** Retry run: the same run from its gate, with max(12, entry stock), one ball per tap and the entry layout */
+  /** Retry run: the same run from its gate, with max(retry floor, entry stock), one ball per tap and the entry layout;
+   *  the floor rises 15 balls with every loss in a row (20, 35, 50 ... 80) */
   retryRun(): void {
     if (this.phase !== 'fail') return
     const k = this.runIdx
@@ -822,9 +827,22 @@ export class Game implements InputTarget {
     this.screens.finalText()
     this.store.reach(this.farthest)
     void this.voice.say('s20Voice', 0, false)
-    // the result, with no words: eight facets (one rising chime each), then the balls kept count up
-    await this.screens.finalResult(this.reserve.balls, i => this.audio.synth('gem', { k: i, gain: 0.7 }), () => { this.audio.synth('right'); this.celebrate(1) })
+    // the result, with no words: eight facets (gold where the answer was right first time, one rising chime each),
+    // the balls kept count up, then three stars (all eight first time: 3; five or more: 2; else 1) and a confetti rain
+    let first = 0
+    for (let i = 0; i < 8; i++) if (this.firstTry & (1 << i)) first++
+    const stars = first === 8 ? 3 : first >= 5 ? 2 : 1
+    await this.screens.finalResult(this.reserve.balls, this.firstTry, stars, {
+      onFacet: (i, gold) => this.audio.synth('gem', { k: gold ? i + 2 : i, gain: 0.7 }),
+      onTick: () => this.audio.synth('tick', { gain: 0.6 }),
+      onTotal: () => { this.audio.synth('right'); this.celebrate(1) },
+      onStar: (i, on) => { if (on) this.audio.synth('star', { k: i }) },
+    })
     if (g !== this.gen) return
+    confettiRain(90)
+    this.audio.synth('badge', { gain: 0.9 })
+    await this.wait(0.6); if (g !== this.gen) return
+    this.audio.synth('bloop')
     this.screens.finalButton()
     this.music.setMode('title', 3)
   }
@@ -1215,6 +1233,11 @@ export class Game implements InputTarget {
     this.hud.update(dt)
     this.sky.update(dt, time, this.view.camera)
     this.realms.update(this.camS, this.sky.solidColor)
+    // a rush of air through every doorway between rooms
+    if (this.phase === 'run' && this.camS > this.lastCamS) {
+      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) this.audio.synth('whoosh')
+    }
+    this.lastCamS = this.camS
     this.scenery.update(this.sky, (this.view.scene.fog as THREE.Fog).color)
     // culling: only what is near the camera is drawn
     const ahead = this.camS + DRAW_AHEAD

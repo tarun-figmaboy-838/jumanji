@@ -1,8 +1,8 @@
 // The floating track and the open scenery around it. track.glb (a 7 x 8 m module) is tiled along -Z as instanced
 // meshes, one per material, stretched to fill each deck segment exactly; open-air gaps sit under every rotor and
-// between short floating segments in the later runs. No walls or ceilings: tinted monoliths rise out of the dark
-// and hang high above, open frames stand over the deck (some broken), light shafts fall through the gaps and mist
-// drifts below. Everything is instanced or merged (a handful of draw calls) and follows the sky's colour script.
+// between short floating segments in the later runs. Around it, outside the closed rooms of every run (realms.ts),
+// tinted monoliths rise out of the dark and hang high above, frames stand over the deck (some broken), light shafts
+// fall and mist drifts below: seen round the title, the practice and the finale, and past each gate's doorway. Everything is instanced or merged (a handful of draw calls) and follows the sky's colour script.
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { RouteLayout } from '../core/route.ts'

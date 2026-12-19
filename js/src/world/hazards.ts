@@ -5,11 +5,14 @@
 //    Six puzzles, one per door: 1 lock (halves slide apart), 2 locks (top rises, bottom sinks), 4 locks (each corner
 //    parts on its own), 2 locks (hinged leaves swing away), 2 locks (low slats drop, high slats lift), 2 locks (each
 //    half falls away flat like a drawbridge).
+//  Sweepers and pendulums wear one of three machine builds (mech.ts: racks, pistons, gears turned by the motion,
+//  warning bands); the dressing is visual only, never solid.
 //  - sweeper: a long glass bar riding up and down two side posts, y = 1.62 + 1.05 sin(2 pi (t - tc) / P): it passes
 //    eye height exactly as the camera crosses its plane.
 //  - pendulum: a glass blade hung on two rods from a beam high over the deck, swinging across the lane,
 //    angle = 0.55 sin(2 pi (t - tc) / P): it hangs straight down the middle at the crossing.
 // Each breakable part is one GlassUnit; frames, posts and closed leaves are solids that balls bounce off.
+import { gear, bolts, band, rack, piston, pistonTo, mechMats, lookOf } from './mech.ts'
 import * as THREE from 'three'
 import { axisBox, zBox, type Box } from '../game/collide.ts'
 import type { PlacedExtra } from '../core/route.ts'
@@ -492,12 +495,31 @@ export class SweeperObstacle implements Obstacle {
   private period = 2.8
   private barH = 0.44
   readonly material: THREE.ShaderMaterial
+  /** machinery: gears on the carriages (turn as the bar rides), piston rods (reach up to the bar) */
+  private gears: THREE.Mesh[] = []
+  private rods: THREE.Mesh[] = []
 
   constructor(readonly data: PlacedExtra, mats: Materials) {
     this.id = data.id
     this.s = data.s
     this.group.position.z = -this.s
+    // one of three builds: a rack-and-pinion lift, a pair of pistons that push the bar, or warning-banded posts
+    const look = lookOf(this.id, data.look)
     for (const sx of [-1, 1]) {
+      if (look === 0) { const rk = rack(mats, 3.1, -sx); rk.position.set(sx * 3.62, 1.65, 0.12); this.group.add(rk) }
+      if (look === 1) {
+        const p = piston(mats, 0.5, 0.13)
+        p.group.position.set(sx * 3.3, 0, -0.22)
+        this.group.add(p.group)
+        this.rods.push(p.rod)
+      }
+      if (look === 2) for (const y of [0.35, 3.0]) { const b = band(mats, 0.2, 0.3, 0.2); b.position.set(sx * 3.62, y, 0); this.group.add(b) }
+      if (look !== 1) {
+        const g = gear(mats, 0.16, 10, 0.07)
+        g.position.set(sx * 3.5, 0, 0.16)
+        this.mover.add(g)
+        this.gears.push(g)
+      }
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.3, 0.1), mats.rail)
       post.position.set(sx * 3.62, 1.65, 0)
       const cap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.2), mats.metal)
@@ -536,6 +558,8 @@ export class SweeperObstacle implements Obstacle {
     const P = this.period
     this.y = 1.62 + 1.05 * Math.sin((2 * Math.PI * (t - this.data.crossingSec)) / P)
     this.mover.position.y = this.y
+    this.gears.forEach((g, i) => { g.rotation.z = (i ? -1 : 1) * this.y / 0.16 })
+    for (const r of this.rods) pistonTo(r, 0.5, this.y - 0.1)
     const u = this.units[0]
     u.box.cy = this.y; u.body.cy = this.y
   }
@@ -562,6 +586,8 @@ export class PendulumObstacle implements Obstacle {
   private rods: THREE.Mesh[] = []
   private size = { w: 1.52, h: 2.32 }
   readonly material: THREE.ShaderMaterial
+  /** gears driven by the swing (rotation = angle x ratio) */
+  private gears: { m: THREE.Object3D; k: number }[] = []
 
   constructor(readonly data: PlacedExtra, mats: Materials) {
     this.id = data.id
@@ -580,6 +606,24 @@ export class PendulumObstacle implements Obstacle {
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.4, 20).rotateX(Math.PI / 2), mats.metal)
     hub.position.y = PIVOT_Y
     this.group.add(hub)
+    // the drive: a big gear on the pivot turning with the swing, and (one of three builds) a drive gear on the beam,
+    // a pair of idlers either side, or a bolted flywheel; warning bands low on the posts
+    const look = lookOf(this.id, data.look)
+    const R = look === 2 ? 0.5 : 0.42
+    const big = gear(mats, R, look === 2 ? 16 : 13, 0.08)
+    big.position.set(0, PIVOT_Y, -0.26)
+    this.group.add(big); this.gears.push({ m: big, k: 1 })
+    const pair = look === 1 ? [-1, 1] : look === 0 ? [1] : []
+    for (const sx of pair) {
+      const r2 = 0.2, g = gear(mats, r2, 8, 0.07, true)
+      g.position.set(sx * (R + r2 + 0.03), PIVOT_Y + 0.04, -0.26)
+      this.group.add(g); this.gears.push({ m: g, k: -R / r2 })
+    }
+    if (look === 2) { const b = bolts(mats, R * 0.62, 6); b.position.set(0, PIVOT_Y, -0.2); this.group.add(b); this.gears.push({ m: b, k: 1 }) }
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.46, 16).rotateX(Math.PI / 2), mechMats(mats).amber)
+    cap.position.y = PIVOT_Y
+    this.group.add(cap)
+    for (const sx of [-1, 1]) { const b = band(mats, 0.2, 0.5, 0.2); b.position.set(sx * 3.95, 0.4, 0); this.group.add(b) }
     this.pivot.position.y = PIVOT_Y
     for (const sx of [-1, 1]) {
       const rod = new THREE.Mesh(new THREE.BoxGeometry(0.04, ARM - 1.15, 0.04), mats.metal)
@@ -620,6 +664,7 @@ export class PendulumObstacle implements Obstacle {
     const a = 0.55 * Math.sin((2 * Math.PI * (t - this.data.crossingSec)) / P)
     this.a = a
     this.pivot.rotation.z = a
+    for (const g of this.gears) g.m.rotation.z = a * 2.2 * g.k
     const c = Math.cos(a), s = Math.sin(a)
     for (const b of [this.units[0].box, this.units[0].body]) {
       b.cx = s * ARM; b.cy = PIVOT_Y - c * ARM

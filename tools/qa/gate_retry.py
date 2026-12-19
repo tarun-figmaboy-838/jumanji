@@ -19,7 +19,7 @@ fails = []
 def check(ok, what):
     if not ok: fails.append(what); print('  FAIL', what)
 
-JUMP = '''k => { const g = __prism.game; g.enterTitle(); g.screens.closeNow(g.screens.title); g.store.clearCheckpoint();
+JUMP = '''k => { const g = __prism.game; g.enterTitle(); g.screens.closeNow(g.screens.title);
   g.reserve = { ...g.reserve, balls: 30 }; g.solved = (1 << k) - 1; g.camS = g.route.gateS[k] - 4.85; g.sky.setScene(Math.max(0, k - 1), true);
   g.view.gateBlend = 1; g.placeCamera(); g.entrance.setOpen(); g.demoGate.setOpen(); for (let i = 0; i < k; i++) g.gates[i].setOpen();
   g.hud.visible(true); void g.gateStage(k, g.gen) }'''
@@ -53,7 +53,7 @@ with sync_playwright() as p:
         pg.evaluate(JUMP, k)
         pg.wait_for_function('__prism.state().overlay === true', timeout=30000)
         s0 = pg.evaluate('__prism.state()')
-        for miss, idx in enumerate([(c + 1) % 3, (c + 2) % 3, (c + 1) % 3], 1):
+        for miss, idx in enumerate([(c + 1) % 3, (c + 2) % 3], 1):
             cam0 = pg.evaluate(CAM)
             pg.evaluate(SAMPLE)
             press(pg, idx)
@@ -77,6 +77,9 @@ with sync_playwright() as p:
             if miss >= 2: check(marks > 0, f'g{k+1} miss {miss}: no diagram marks')
             else: check(marks == 0, f'g{k+1} miss 1: marks before hint 2')
             if k == 3 and miss <= 2: pg.screenshot(path=f'{OUT}/retry-g4-miss{miss}-{W}x{H}{"-touch" if TOUCH else ""}.png')
+        # both wrong answers are ruled out: greyed and no longer pickable; only the right one is left
+        dis = pg.evaluate("[...document.querySelectorAll('.gate-disks .switch')].map(b => b.disabled)")
+        check(dis == [i != c for i in range(3)], f'g{k+1}: ruled-out answers still pickable {dis}')
         # the right answer
         pg.evaluate(WATCH, k)
         press(pg, c)
@@ -108,22 +111,23 @@ with sync_playwright() as p:
     pg.evaluate('''() => { const b = document.querySelectorAll('.gate-disks .switch')[1]; b.click(); b.click(); b.click() }''')
     pg.wait_for_function('__prism.state().overlay === true', timeout=10000); time.sleep(0.2)
     check(pg.evaluate('__prism.state().wrong') == 1, 'triple click judged more than once')
-    pg.evaluate('''() => { for (let i = 0; i < 4; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', repeat: i > 0, bubbles: true })) }''')
+    # the ruled-out answer: held key and a click on it do nothing
+    pg.evaluate('''() => { for (let i = 0; i < 4; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', repeat: i > 0, bubbles: true })); document.querySelectorAll('.gate-disks .switch')[1].click() }''')
+    time.sleep(0.6)
+    check(pg.evaluate('__prism.state().wrong') == 1 and pg.evaluate('__prism.state().overlay') is True, 'a ruled-out answer was judged again')
+    pg.evaluate('''() => { document.querySelectorAll('.gate-disks .switch')[2].click(); window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true })) }''')
     pg.wait_for_function('__prism.state().overlay === true', timeout=10000); time.sleep(0.2)
-    check(pg.evaluate('__prism.state().wrong') == 2, f'held key judged {pg.evaluate("__prism.state().wrong") - 1} times')
-    pg.evaluate('''() => { document.querySelectorAll('.gate-disks .switch')[2].click(); window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true })) }''')
-    pg.wait_for_function('__prism.state().overlay === true', timeout=10000); time.sleep(0.2)
-    check(pg.evaluate('__prism.state().wrong') == 3, 'tap + key together judged twice')
+    check(pg.evaluate('__prism.state().wrong') == 2, 'tap + key together judged twice')
     pg.mouse.click(W * 0.5, H * 0.12); time.sleep(0.5)
     s = pg.evaluate('__prism.state()')
-    check(s['wrong'] == 3 and s['phase'] == 'gate' and s['inFlight'] == 0, 'a background click did something')
-    # pause while the ball is in flight: judged once, after resume
-    pg.evaluate('''() => { document.querySelectorAll('.gate-disks .switch')[1].click(); __prism.game.togglePause() }''')
+    check(s['wrong'] == 2 and s['phase'] == 'gate' and s['inFlight'] == 0, 'a background click did something')
+    # pause while the ball is in flight: judged once, after resume (only the right answer is left)
+    pg.evaluate('''() => { document.querySelectorAll('.gate-disks .switch')[0].click(); __prism.game.togglePause() }''')
     time.sleep(0.8)
-    check(pg.evaluate('__prism.state().wrong') == 3, 'judged while paused')
+    check(pg.evaluate('__prism.state().solved') == 0, 'judged while paused')
     pg.evaluate('__prism.game.togglePause()')
-    pg.wait_for_function('__prism.state().overlay === true', timeout=10000); time.sleep(0.2)
-    check(pg.evaluate('__prism.state().wrong') == 4, 'not judged exactly once after resume')
+    pg.wait_for_function('__prism.state().solved === 1', timeout=10000)
+    check(pg.evaluate('__prism.state().wrong') == 2, 'not judged exactly once after resume')
     print('input abuse checked')
     print(W, H, 'touch' if TOUCH else 'mouse', 'errors:', errs[:6])
     print('RESULT', 'PASS' if not fails and not errs else 'FAIL', len(fails), 'failures')

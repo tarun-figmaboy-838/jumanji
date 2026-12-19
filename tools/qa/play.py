@@ -4,7 +4,7 @@ Usage: python3 tools/qa/play.py [width height] [wrongs]"""
 import sys, time, json, os
 from playwright.sync_api import sync_playwright
 W, H = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (1280, 720)
-WRONGS = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+WRONGS = min(2, int(sys.argv[3]) if len(sys.argv) > 3 else 2)  # a wrong answer is ruled out: at most 2
 OUT = os.path.join(os.path.dirname(__file__), 'shots'); os.makedirs(OUT, exist_ok=True)
 CORRECT = [0, 0, 1, 1, 1, 0, 0, 2]
 AUTO = """
@@ -45,12 +45,12 @@ with sync_playwright() as p:
             k = s['curGate']
             n = gate_seen.get(k, 0)
             if n == 0: pg.screenshot(path=f'{OUT}/g{k+1}-question-{W}x{H}.png')
-            pick = CORRECT[k] if n >= WRONGS else (CORRECT[k] + 1 + (n % 2)) % 3
+            pick = CORRECT[k] if n >= WRONGS else (CORRECT[k] + 1 + n) % 3
             pg.locator('.gate-disks .switch').nth(pick).click()
             gate_seen[k] = n + 1
             events.append(f'gate {k+1}: clicked {pick} ({"right" if pick == CORRECT[k] else "wrong"}) balls={s["balls"]}')
             time.sleep(0.7)
-            if n == 2 or (n == WRONGS - 1 and WRONGS >= 2): pg.screenshot(path=f'{OUT}/g{k+1}-hint2-{W}x{H}.png')
+            if n == WRONGS - 1 and WRONGS >= 1: pg.screenshot(path=f'{OUT}/g{k+1}-hint2-{W}x{H}.png')
             if pick == CORRECT[k]:
                 time.sleep(0.5); pg.screenshot(path=f'{OUT}/g{k+1}-success-{W}x{H}.png')
             continue

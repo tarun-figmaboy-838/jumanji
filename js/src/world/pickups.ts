@@ -1,5 +1,5 @@
-// Crystals (kite +3, twin-ring +5, star +10) from the kit's GLBs, and the three boost rings built here: an open ring
-// with a distinct centre symbol (a clock for Focus, a radial mark for Burst, a loop for Flow). Pickups are small,
+// Crystals (kite +3, twin-ring +5, star +10) from the kit's GLBs, and the three boosts built here: a solid faceted
+// hexagonal prism with a glowing symbol on its face (a clock for Focus, a radial mark for Burst, a loop for Flow). Pickups are small,
 // opaque and faceted so they never read as breakable sheets. Each spins slowly about its own parent.
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -83,12 +83,11 @@ function symbol(kind: BoostKind): THREE.BufferGeometry[] {
   const tube = (pts: THREE.Vector3[], closed = false, r = 0.028) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), closed ? 48 : 16, r, 6, closed)
   const out: THREE.BufferGeometry[] = []
   if (kind === 'focus') {
-    const ring: THREE.Vector3[] = []
-    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; ring.push(new THREE.Vector3(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0)) }
-    out.push(tube(ring, true, 0.024))
-    out.push(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 8).translate(0, 0.08, 0))
-    out.push(new THREE.CylinderGeometry(0.026, 0.026, 0.12, 8).translate(0, 0.06, 0).rotateZ(-Math.PI / 2.2))
-    out.push(new THREE.SphereGeometry(0.04, 10, 8))
+    // a clock: twelve hour marks round a centre, the hands at ten past (no outline round it)
+    for (let i = 0; i < 12; i++) out.push(new THREE.SphereGeometry(i % 3 ? 0.022 : 0.036, 8, 6).translate(0, 0.22, 0).rotateZ((i / 12) * Math.PI * 2))
+    out.push(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8).translate(0, 0.08, 0))
+    out.push(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8).translate(0, 0.06, 0).rotateZ(-Math.PI / 2.2))
+    out.push(new THREE.SphereGeometry(0.05, 10, 8))
   } else if (kind === 'burst') {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2
@@ -118,14 +117,15 @@ export class BoostRing {
     this.id = data.id
     this.kind = data.kind
     this.s = data.s
-    const ringMat = new THREE.MeshStandardMaterial({ color: '#F5FAFF', metalness: 0.6, roughness: 0.18, envMap: mats.env, transparent: true })
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#CFEFFF', metalness: 0.35, roughness: 0.16, flatShading: true, envMap: mats.env, transparent: true })
     const symMat = new THREE.MeshStandardMaterial({ color: '#FFC35C', metalness: 0.4, roughness: 0.25, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.7, envMap: mats.env, transparent: true })
-    this.mats.push(ringMat, symMat)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 12, 48), ringMat)
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.02, 8, 48), mats.byName('Accent'))
-    ring2.position.z = -0.06
-    this.group.add(ring, ring2)
-    for (const g of symbol(data.kind)) this.group.add(new THREE.Mesh(g, symMat))
+    this.mats.push(bodyMat, symMat)
+    // a six-sided prism, its front face narrower than its back so the rim reads as bevelled facets
+    const body = new THREE.CylinderGeometry(0.44, 0.56, 0.2, 6)
+    body.rotateX(Math.PI / 2)
+    body.rotateZ(Math.PI / 6)
+    this.group.add(new THREE.Mesh(body, bodyMat))
+    for (const g of symbol(data.kind)) { const sym = new THREE.Mesh(g, symMat); sym.position.z = 0.13; this.group.add(sym) }
     this.group.position.set(data.xM, data.yM, -data.s)
   }
   setEnabled(on: boolean): void {

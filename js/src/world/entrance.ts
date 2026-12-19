@@ -1,7 +1,7 @@
 // The free entrance on the opening approach (after Play, before the practice pane). An original wall of bevelled
 // block segments with a stepped silhouette: each row is one left/right pair, and the seam steps from row to row so
 // the two halves interlock. As the camera approaches, the pairs retract outward on floor tracks, eye-level pair
-// first: 0.45 s each, 65 ms apart, 0.775 s in all. It is not glass and not a target: no tap, no stock, no checkpoint.
+// first: 0.45 s each, 65 ms apart, 0.775 s in all. It is not glass and not a target: no tap, no stock.
 // The camera may cross only once clear() confirms every pair has stopped outside the travel corridor.
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'

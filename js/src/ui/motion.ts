@@ -11,7 +11,11 @@ let override: boolean | null = null
 export const Motion = {
   /** true when the player (or the system) asked for less motion */
   get reduced(): boolean { return override ?? !!mq?.matches },
-  set(v: boolean | null): void { override = v },
+  set(v: boolean | null): void {
+    override = v
+    // CSS keyframe motion (breathing keys, word pops) follows the in-game switch too
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('reduce-motion', override ?? !!mq?.matches)
+  },
   systemReduced(): boolean { return !!mq?.matches },
 }
 /** a duration, scaled to ~0 under reduced motion */

@@ -1,6 +1,6 @@
-"""Jump into runs through a saved checkpoint and capture the course mid-run (no shooting unless --shoot).
+"""Jump into runs (the dev jump) and capture the course mid-run (no shooting unless --shoot).
 Usage: run_look.py W H runs(e.g. 0,3,6) [--shoot]"""
-import sys, time, os, json
+import sys, time, os
 from playwright.sync_api import sync_playwright
 W, H = int(sys.argv[1]), int(sys.argv[2])
 RUNS = [int(x) for x in sys.argv[3].split(',')]
@@ -17,14 +17,11 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://127.0.0.1:8080/')
+    pg.goto('http://127.0.0.1:8080/'); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
+    pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
+    time.sleep(0.8); pg.screenshot(path=f'{OUT}/new-title-{W}x{H}.png')
     for k in RUNS:
-        cp = {'prefs': {'sound': False, 'voice': False, 'reducedMotion': False}, 'best': 0,
-              'checkpoint': {'v': 2, 'nextRun': k, 'solved': (1 << (k + 1)) - 1, 'reserve': {'balls': 40, 'streak': 0, 'bank': None, 'active': None, 'remaining': 0}}}
-        pg.evaluate(f'localStorage.setItem("prismBreak.v1", {json.dumps(json.dumps(cp))})'); pg.reload()
-        pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
-        if k == RUNS[0]: time.sleep(0.8); pg.screenshot(path=f'{OUT}/new-title-{W}x{H}.png')
-        pg.click('#btn-play')
+        pg.evaluate(f'window.__prism.game.devJump({{kind: "run", k: {k}, balls: 40}})')
         if SHOOT: pg.evaluate(SHOOTER)
         T = pg.evaluate(f'window.__prism.game.route.runs[{k}].T')
         for i, frac in enumerate([0.12, 0.4, 0.68]):
