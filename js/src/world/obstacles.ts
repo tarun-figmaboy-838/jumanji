@@ -308,7 +308,8 @@ export class RotorObstacle implements Obstacle {
       this.pivots.push(pivot)
       this.units.push({
         id: ids[k], kind: 'arm', intact: true, visual: arm, sheet: blade, w: 3.07, h: 0.37, t: 0.14,
-        box: zBox(0, 0, -this.s, 0, 1.6, 0.3, 0.08), body: zBox(0, 0, -this.s, 0, 1.6, 0.185, 0.07), owner: this, material: glass,
+        // the hit box reaches past the blade on every side (game.ts ARM_HIT_MARGIN); the body is the blade itself
+        box: zBox(0, 0, -this.s, 0, 2.1, 0.78, 0.1), body: zBox(0, 0, -this.s, 0, 1.6, 0.185, 0.07), owner: this, material: glass,
       })
     }
     this.update(0)

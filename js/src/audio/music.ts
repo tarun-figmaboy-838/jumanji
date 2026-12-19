@@ -186,7 +186,6 @@ export class Music {
   /** a door puzzle solved: four bells rising */
   solved(): void { if (!this.ok()) return; const t = this.ctx!.currentTime + 0.01; [81, 85, 88, 93].forEach((m, i) => this.bell(m, t + i * 0.085, 0.16, 0.9)) }
   /** a lone broken gem grows back: two falling bells */
-  regrow(): void { if (!this.ok()) return; const t = this.ctx!.currentTime + 0.01; this.bell(86, t, 0.12, 0.7); this.bell(79, t + 0.1, 0.12, 0.9) }
   beatPing(m = 86): void { if (!this.ok()) return; this.bell(m, this.nextBeat(), 0.08, 0.5) }
   /** the success figure for gate g (0..7); never delayed to the beat */
   success(g: number): void {

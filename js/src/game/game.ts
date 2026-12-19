@@ -77,6 +77,9 @@ class Waits {
 
 const _look = new THREE.Vector3(), _burst = new THREE.Vector3(), _burstPush = new THREE.Vector3()
 
+/** how far (m) beside a rotor blade's outline a ball still breaks it (the blade turns while the ball is in flight) */
+const ARM_HIT_MARGIN = 0.55
+
 /** ?dev=1 jump targets */
 export type DevTarget = { kind: 'title' } | { kind: 'finale' } | { kind: 'gate' | 'run' | 'fail'; k: number; balls?: number }
 
@@ -493,6 +496,10 @@ export class Game implements InputTarget {
 
   /** ?dev=1 only: jump straight to a screen from any state (a clean world first, like Start over) */
   devJump(to: DevTarget): void {
+    for (const p of [this.screens.failPanel, this.screens.pausePanel, this.screens.confirmPanel]) this.screens.closeNow(p)
+    this.screens.hideFinal()
+    this.paused = false
+    gsap.globalTimeline.resume()
     this.enterTitle()
     if (to.kind === 'title') return
     this.startAudio()
@@ -941,8 +948,9 @@ export class Game implements InputTarget {
   }
   private onGlass(u: GlassUnit, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball): 'miss' | 'bounce' | void {
     if (u.shape) {
+      // a spinning rotor blade is a thin sliver that moves on while the ball flies: a near miss still counts
       const l = boxLocal(at.x, at.y, at.z, u.box)
-      if (!insideShape(u.shape, l[0], l[1], 0.075)) return 'miss'
+      if (!insideShape(u.shape, l[0], l[1], u.kind === 'arm' ? ARM_HIT_MARGIN : 0.075)) return 'miss'
     }
     if (u.owner.absorb?.(u)) {
       this.audio.play('bump', { gain: 0.45, rate: 1.6 })
@@ -968,12 +976,9 @@ export class Game implements InputTarget {
     if (u.owner.onBreak) { u.owner.onBreak(u, crash); if (u.kind === 'lock') this.audio.play('slide', { gain: 0.55, rate: crash ? 1.3 : 1.1 }) }
     this.audio.glass(Math.max(-0.8, Math.min(0.8, at.x / 3)), crash ? 0.7 : 0.85)
   }
-  /** door puzzles: solving one quickly (8 m or more before it) is worth a crystal's +3 balls; a tough gem cracks
-   *  with a tick; a lone gem growing back sounds two falling bells */
-  private onDoor(door: DoorObstacle, e: DoorEvent, run: number): void {
+  /** door puzzles: solving one quickly (8 m or more before it) is worth a crystal's +3 balls */
+  private onDoor(door: DoorObstacle, _e: DoorEvent, run: number): void {
     if (this.runIdx !== run || this.phase !== 'run') return
-    if (e === 'crack') { this.audio.glass(0, 0.35); return }
-    if (e === 'regrow') { this.music.regrow(); return }
     this.music.solved()
     if (!this.rules || door.s - this.camS < 8) return
     const n = this.rules.crystal({ id: door.id + '#quick', kind: 'kite' }, true)

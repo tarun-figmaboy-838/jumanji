@@ -1,6 +1,6 @@
 // The run hazards added to the kit's three obstacle kinds (all original designs, built here from primitives):
-//  - door: a brick puzzle in a slim frame. Its leaves are walls of bricks; each glass lock opens its own leaves
-//    (0.45 s), and the way through is clear only when every lock is broken. Reach it with a lock still whole and you
+//  - door: a heavy coloured machine door in a pale frame. Its leaves are walls of blocks; each glowing crystal lock
+//    (one hit) opens its own leaves (0.45 s), and the way through is clear only when every lock is broken. Reach it with a lock still whole and you
 //    crash through: that lock shatters, the whole door bursts open and the crash costs balls like any other glass.
 //    Six puzzles, one per door: 1 lock (halves slide apart), 2 locks (top rises, bottom sinks), 4 locks (each corner
 //    parts on its own), 2 locks (hinged leaves swing away), 2 locks (low slats drop, high slats lift), 2 locks (each
@@ -27,21 +27,21 @@ function strip(mats: Materials, w: number, h: number, d: number, x: number, y: n
   return m
 }
 
-/** six brick door puzzles, one per door on the course (in course order: R1 0, R3 1, R4 3, R5 4, R6 5, R7 2). Each
- *  has its own wall, its own rule and its own way of coming apart, and nothing on screen explains it: the rule shows.
+/** six machine doors, one per door on the course (in course order: R1 0, R3 1, R4 3, R5 4, R6 5, R7 2). Each has
+ *  its own wall, its own lock layout and its own way of coming apart. Every lock is a big glowing crystal on a pale
+ *  base that breaks with one hit (never a hidden rule: a door you shoot right always opens).
  *   0 running-bond brick, halves slide apart. 'ride': the one gem rides up and down a lit slot in the seam.
- *   1 rough stone, top rises, bottom sinks. 'order': one gem is lit; the other waits behind a closed shutter that
- *     opens when the first breaks.
- *   2 hexagonal prism tiles, four corners part. 'chase': the light hops round the four gems; only the lit one is open.
- *   3 two-size brick, hinged leaves swing. 'tough': each gem takes two hits; the first cracks it.
- *   4 square tiles, slats drop and lift. 'covers': a metal cover slides to and fro across each gem.
- *   5 timber planks, drawbridge halves. 'pair': break both gems within 1.5 s; a lone broken gem grows back.
- *  A closed shutter or cover is solid: a ball knocks off it. Each lock opens its own leaves; the wall comes apart
+ *   1 rough stone, top rises, bottom sinks (two gems).
+ *   2 hexagonal prism tiles, four corners part (four gems).
+ *   3 two-size brick, hinged leaves swing (two gems).
+ *   4 square tiles, slats drop and lift. 'covers': an amber cover slides to and fro across each gem.
+ *   5 timber planks, drawbridge halves (two gems).
+ *  A cover is solid: a ball knocks off it. Each lock opens its own leaves; the wall comes apart
  *  piece by piece (bricks zip out, stones lift and sink in a wave, tiles flip away, bricks turn like blinds, tiles
  *  shuffle out in steps, planks topple like dominoes) before the leaves themselves clear the doorway. */
 type DoorStyle = 0 | 1 | 2 | 3 | 4 | 5
-type DoorRule = 'ride' | 'order' | 'chase' | 'tough' | 'covers' | 'pair'
-export type DoorEvent = 'solved' | 'crack' | 'regrow'
+type DoorRule = 'ride' | 'covers' | 'open'
+export type DoorEvent = 'solved'
 interface LeafDef { w: number; h: number; x: number; y: number; pivotX?: number; pivotY?: number; open: (g: THREE.Group, k: number) => void }
 interface LockDef { x: number; y: number; w: number; h: number; rot: number; leaves: number[] }
 const D = 1.72 // half the door height: the seam at eye level
@@ -53,19 +53,19 @@ const STYLES: { leaves: LeafDef[]; locks: LockDef[]; tint: string; rule: DoorRul
     locks: [{ x: 0, y: D, w: 0.66, h: 0.66, rot: Math.PI / 4, leaves: [0, 1] }],
   },
   { // 1: two locks; the top half rises over the lintel, the bottom half sinks below the deck
-    rule: 'order',
+    rule: 'open',
     tint: '#C9B8FF',
     leaves: [1, -1].map(sy => ({ w: 7.0, h: D, x: 0, y: D + sy * D / 2, open: (g: THREE.Group, k: number) => { g.position.y = sy * k * (sy > 0 ? 3.4 : 2.2) } })),
     locks: [{ x: -1.9, y: 2.6, w: 1.0, h: 0.34, rot: 0, leaves: [0] }, { x: 1.9, y: 0.86, w: 1.0, h: 0.34, rot: 0, leaves: [1] }],
   },
   { // 2: four locks, one per corner; each corner parts diagonally on its own
-    rule: 'chase',
+    rule: 'open',
     tint: '#9DFFD6',
     leaves: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy]) => ({ w: 3.5, h: D, x: sx * 1.75, y: D + sy * D / 2, open: (g: THREE.Group, k: number) => { g.position.set(sx * k * 3.2, sy * k * 2.4, 0) } })),
     locks: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy], i) => ({ x: sx * 1.75, y: D + sy * D / 2, w: 0.5, h: 0.5, rot: 0, leaves: [i] })),
   },
   { // 3: two locks, one per leaf; each leaf swings away on its hinge at the post
-    rule: 'tough',
+    rule: 'open',
     tint: '#FFD9A0',
     leaves: [-1, 1].map(sx => ({ w: 3.5, h: 3.44, x: -sx * 1.75, y: D, pivotX: sx * 3.5, open: (g: THREE.Group, k: number) => { g.rotation.y = -sx * k * 1.75 } })),
     locks: [-1, 1].map((sx, i) => ({ x: sx * 1.75, y: 2.3, w: 0.34, h: 0.9, rot: 0, leaves: [i] })),
@@ -77,7 +77,7 @@ const STYLES: { leaves: LeafDef[]; locks: LockDef[]; tint: string; rule: DoorRul
     locks: [{ x: -2.3, y: 1.29, w: 0.62, h: 0.62, rot: Math.PI / 4, leaves: [0, 1] }, { x: 2.3, y: 2.15, w: 0.62, h: 0.62, rot: Math.PI / 4, leaves: [2, 3] }],
   },
   { // 5: two locks; each half is a drawbridge hinged at the deck that falls away flat
-    rule: 'pair',
+    rule: 'open',
     tint: '#B8E6FF',
     leaves: [-1, 1].map(sx => ({ w: 3.5, h: 3.44, x: sx * 1.75, y: D, pivotY: 0, open: (g: THREE.Group, k: number) => { g.rotation.x = -k * 1.52 } })),
     locks: [-1, 1].map((sx, i) => ({ x: sx * 1.75, y: 2.75, w: 0.56, h: 0.56, rot: 0, leaves: [i] })),
@@ -176,13 +176,16 @@ interface WallPart { mesh: THREE.InstancedMesh; pieces: Piece[]; delay: number[]
 interface LeafState { node: THREE.Group; def: LeafDef; open: number; opening: boolean; rate: number; box: Box; cy: number; walls: WallPart[]; drawnK: number; wx: number; lock: { x: number; y: number } }
 interface LockState {
   def: LockDef; unit: GlassUnit; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; sock: THREE.Mesh
-  /** a shutter or sliding cover in front of the gem (solid while closed), and how closed it is (1 = shut) */
+  /** a sliding cover in front of the gem (solid), and whether it is over the gem now (1) */
   cover: THREE.Mesh | null; coverBox: Box | null; coverK: number; coverY: number
-  hits: number; brokenAt: number; grow: number
+  /** the gem's circumradius */
+  g: number
 }
 /** an upright triangle of circumradius g round the origin (counter-clockwise) */
 const triPts = (g: number) => [-0.866 * g, -0.5 * g, 0.866 * g, -0.5 * g, 0, g]
-const OPEN_SEC = 0.9, CRASH_SEC = 0.32, PAIR_SEC = 1.5, CHASE_SEC = 1.1
+const OPEN_SEC = 0.9, CRASH_SEC = 0.32
+/** locks are drawn this much bigger than their slot in the layout (the eye finds them at once) */
+const GEM = 1.35
 
 export class DoorObstacle implements Obstacle {
   readonly id: string
@@ -200,7 +203,7 @@ export class DoorObstacle implements Obstacle {
   readonly rule: DoorRule
   readonly material: THREE.ShaderMaterial
   private mats: Materials
-  /** the game listens: the door was solved (every gem broken, not crashed), a tough gem cracked, a lone gem grew back */
+  /** the game listens: the door was solved (every gem broken, not crashed) */
   onEvent: ((e: DoorEvent) => void) | null = null
 
   constructor(readonly data: PlacedExtra, mats: Materials) {
@@ -261,14 +264,14 @@ export class DoorObstacle implements Obstacle {
       this.solids.push(box)
       this.leaves.push({ node, def, open: 0, opening: false, rate: 1 / OPEN_SEC, box, cy: def.y, walls, drawnK: -1, wx, lock })
     })
-    // the locks: prism gems set in a dark socket on their leaf; the socket lights when its gem breaks
+    // the locks: big prism gems on a filled pale base on their leaf; the base lights when its gem breaks
     st.locks.forEach((L, i) => {
       const m = mats.glass(L.w / 2, L.h / 2, true)
       m.uniforms.uTint.value.set(st.tint)
       m.uniforms.uRim.value.set('#FFFFFF')
       m.uniforms.uPattern.value = 3 * (i + 2) // a triangle cut
       // a triangle gem (circumradius g), point up, in a triangle socket
-      const g = Math.max(L.w, L.h) * 0.62
+      const g = Math.max(L.w, L.h) * 0.62 * GEM
       const gemPts = triPts(g)
       m.uniforms.uEdge.value = edgeVectors(gemPts)
       const mesh = new THREE.Mesh(prismGeometry(gemPts, 0.1, 0.025), m)
@@ -277,34 +280,32 @@ export class DoorObstacle implements Obstacle {
       this.group.add(mesh)
       const leaf = this.leaves[L.leaves[0]]
       const r = g + 0.14
-      const sock = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.1, 3, 1, Math.PI / 2), frame)
-      sock.position.set(L.x - (leaf.def.pivotX ?? 0), L.y - (leaf.def.pivotY ?? 0), 0.12)
+      const sock = new THREE.Mesh(prismGeometry(triPts(r), 0.05, 0.015), frame)
+      sock.position.set(L.x - (leaf.def.pivotX ?? 0), L.y - (leaf.def.pivotY ?? 0), 0.1)
       leaf.node.add(sock)
       // the player's volume: the leaves this lock holds shut
       const ls = L.leaves.map(k => this.leaves[k])
       const x0 = Math.min(...ls.map(l => l.box.cx - l.box.hu)), x1 = Math.max(...ls.map(l => l.box.cx + l.box.hu))
       const y0 = Math.min(...ls.map(l => l.cy - l.box.hv)), y1 = Math.max(...ls.map(l => l.cy + l.box.hv))
-      const half = L.rot ? (L.w / 2) * 1.05 + 0.04 : 0
+      // the hit area covers the whole drawn gem
+      const half = g * 0.82 + 0.04
       const unit: GlassUnit = {
         id: st.locks.length > 1 ? this.id + 'L' + (i + 1) : this.id, kind: 'lock', intact: true, visual: mesh, sheet: mesh, w: L.w, h: L.h, t: 0.1,
-        box: zBox(L.x, L.y, -this.s + 0.16, L.rot, half || L.w / 2 + 0.04, half || L.h / 2 + 0.04, 0.06),
+        box: zBox(L.x, L.y - g * 0.12, -this.s + 0.16, 0, half, half, 0.06),
         body: axisBox((x0 + x1) / 2, (y0 + y1) / 2, -this.s, (x1 - x0) / 2, (y1 - y0) / 2, 0.09), owner: this, material: m,
       }
       this.units.push(unit)
-      // a shutter (order, chase) or a sliding cover (covers): a dark octagon plate in front of the gem
+      // covers: a solid amber plate sliding to and fro in front of the gem
       let cover: THREE.Mesh | null = null, coverBox: Box | null = null
-      if (this.rule === 'order' || this.rule === 'chase' || this.rule === 'covers') {
+      if (this.rule === 'covers') {
         const cr = r + 0.06
-        cover = new THREE.Mesh(prismGeometry(triPts(cr), 0.07, 0.02), mats.byName('Cobalt'))
-        const rim = new THREE.Mesh(new THREE.RingGeometry(cr * 0.5, cr * 0.58, 3, 1, Math.PI / 2), mats.byName('Accent'))
-        rim.position.z = 0.04
-        cover.add(rim)
+        cover = new THREE.Mesh(prismGeometry(triPts(cr), 0.07, 0.02), mechMats(mats).amber)
         cover.position.set(L.x, L.y, 0.27)
         this.group.add(cover)
         coverBox = axisBox(L.x, L.y - cr * 0.25, -this.s + 0.27, cr * 0.87, cr * 0.75, 0.045)
         this.solids.push(coverBox)
       }
-      this.locks.push({ def: L, unit, mesh, mat: m, sock, cover, coverBox, coverK: 0, coverY: coverBox ? coverBox.cy : 0, hits: 0, brokenAt: -1, grow: 1 })
+      this.locks.push({ def: L, unit, mesh, mat: m, sock, cover, coverBox, coverK: 0, coverY: coverBox ? coverBox.cy : 0, g })
     })
     // ride: a lit slot down the seam that the gem rides in
     if (this.rule === 'ride') {
@@ -319,19 +320,8 @@ export class DoorObstacle implements Obstacle {
   }
   x(): number { return 0 }
 
-  /** a ball met this gem: it holds while a shutter or cover is over it, and a tough gem holds once (it cracks) */
-  absorb(u: GlassUnit): boolean {
-    const L = this.locks.find(l => l.unit === u)
-    if (!L) return false
-    if (L.cover && L.coverK > 0.4 && this.rule !== 'covers') return true
-    if (this.rule === 'tough' && L.hits === 0) {
-      L.hits = 1
-      L.mat.uniforms.uCrack.value = 1
-      this.onEvent?.('crack')
-      return true
-    }
-    return false
-  }
+  /** a ball met this gem: it always breaks (a cover in front stops the ball before it gets here) */
+  absorb(_u: GlassUnit): boolean { return false }
 
   /** a gem broke: its leaves open (fast when the player crashed through, and then the whole door bursts open) */
   onBreak(u: GlassUnit, crash: boolean): void {
@@ -339,7 +329,6 @@ export class DoorObstacle implements Obstacle {
     if (i < 0) return
     const L = this.locks[i]
     L.sock.material = this.mats.byName('Accent')
-    L.brokenAt = Number.isNaN(this.lastT) ? 0 : this.lastT
     const open = (k: number) => { const l = this.leaves[k]; l.opening = true; l.rate = crash ? 1 / CRASH_SEC : Math.max(l.rate, 1 / OPEN_SEC) }
     if (crash) {
       this.leaves.forEach((_, k) => open(k))
@@ -351,60 +340,34 @@ export class DoorObstacle implements Obstacle {
       return
     }
     const allBroken = this.locks.every(o => !o.unit.intact)
-    if (this.rule === 'pair') {
-      // both halves fall only together
-      if (allBroken) this.leaves.forEach((_, k) => open(k))
-    } else L.def.leaves.forEach(open)
+    L.def.leaves.forEach(open)
     if (allBroken && !this.solved) { this.solved = true; this.onEvent?.('solved') }
   }
 
   update(t: number): void {
     const dt = Number.isNaN(this.lastT) ? 0 : Math.max(0, Math.min(0.1, t - this.lastT))
     this.lastT = t
-    // the rule
-    const active = this.activeLocks(t)
     for (let i = 0; i < this.locks.length; i++) {
       const L = this.locks[i], u = L.unit
-      // pair: a lone broken gem grows back
-      if (this.rule === 'pair' && !u.intact && !this.solved && L.brokenAt >= 0 && t - L.brokenAt > PAIR_SEC) {
-        u.intact = true
-        u.visual.visible = true
-        L.grow = 0
-        L.brokenAt = -1
-        L.sock.material = this.mats.rail
-        this.onEvent?.('regrow')
-      }
-      if (L.grow < 1) { L.grow = Math.min(1, L.grow + dt / 0.3); L.mesh.scale.setScalar(Math.max(0.01, smooth(L.grow))) }
-      if (this.rule === 'pair' && !u.intact && !this.solved) L.sock.material = Math.floor(t * 7) % 2 ? this.mats.byName('Spark') : this.mats.rail
       // ride: the gem rides its slot
       if (this.rule === 'ride' && u.intact) {
         const y = D + 0.78 * Math.sin((2 * Math.PI * t) / 2.6)
         L.mesh.position.y = y
-        u.box.cy = y
+        u.box.cy = y - L.g * 0.12
         L.sock.position.y = y - (this.leaves[L.def.leaves[0]].def.pivotY ?? 0)
       }
-      // shutters: closed over every gem but the active one; sliding covers: to and fro across the gem
+      // sliding covers: to and fro across the gem
       if (L.cover && L.coverBox) {
-        if (this.rule === 'covers') {
-          const x = L.def.x + 0.85 * Math.sin((2 * Math.PI * t) / 2.4 + i * Math.PI * 0.8)
-          L.cover.position.x = x
-          L.coverBox.cx = x
-          L.coverK = Math.abs(x - L.def.x) < 0.7 ? 1 : 0
-          const gone = !u.intact || this.solved
-          L.cover.visible = !gone
-          L.coverBox.cy = gone ? -100 : L.coverY
-        } else {
-          const want = u.intact && !this.solved && !active.includes(i) ? 1 : 0
-          L.coverK += Math.sign(want - L.coverK) * Math.min(Math.abs(want - L.coverK), dt / 0.18)
-          if (dt === 0) L.coverK = want
-          const k = Math.max(0.001, smooth(L.coverK))
-          L.cover.scale.set(k, k, 1)
-          L.cover.visible = L.coverK > 0.01
-          L.coverBox.cy = L.coverK > 0.4 ? L.coverY : -100
-        }
+        const x = L.def.x + 0.85 * Math.sin((2 * Math.PI * t) / 2.4 + i * Math.PI * 0.8)
+        L.cover.position.x = x
+        L.coverBox.cx = x
+        L.coverK = Math.abs(x - L.def.x) < 0.7 ? 1 : 0
+        const gone = !u.intact || this.solved
+        L.cover.visible = !gone
+        L.coverBox.cy = gone ? -100 : L.coverY
       }
-      // only a gem you can break glows, and a light sweeps it now and then (the eye finds it)
-      const live = u.intact && (!L.cover || this.rule === 'covers' || L.coverK < 0.4)
+      // every whole gem glows, and a light sweeps it now and then (the eye finds it)
+      const live = u.intact
       L.mat.uniforms.uGlow.value = live ? 0.55 + 0.45 * Math.sin(t * 5.5) : 0
       const ph = (t + i * 0.45) % 1.8
       L.mat.uniforms.uSweep.value = live && ph < 0.6 ? -1 + (ph / 0.6) * 2 : -99
@@ -417,17 +380,6 @@ export class DoorObstacle implements Obstacle {
       // a leaf stops balls until it is half open
       l.box.cy = l.open < 0.5 ? l.cy : -100
     }
-  }
-
-  /** the gems that can break right now */
-  private activeLocks(t: number): number[] {
-    const live = this.locks.map((l, i) => (l.unit.intact ? i : -1)).filter(i => i >= 0)
-    if (this.rule === 'order') return live.slice(0, 1)
-    if (this.rule === 'chase') {
-      const ring = [0, 1, 3, 2].filter(i => live.includes(i)) // clockwise round the corners
-      return ring.length ? [ring[Math.floor(Math.max(0, t) / CHASE_SEC) % ring.length]] : []
-    }
-    return live
   }
 
   private drawLeaf(l: LeafState): void {
@@ -472,11 +424,11 @@ export class DoorObstacle implements Obstacle {
       const u = L.unit
       u.intact = true; u.visual.visible = true; u.material.uniforms.uFade.value = 1
       L.mat.uniforms.uCrack.value = 0
-      L.hits = 0; L.brokenAt = -1; L.grow = 1; L.coverK = 0
+      L.coverK = 0
       L.mesh.scale.setScalar(1)
       L.mesh.position.y = L.def.y
-      u.box.cy = L.def.y
-      L.sock.material = this.mats.rail
+      u.box.cy = L.def.y - L.g * 0.12
+      L.sock.material = this.mats.byName('Pearl')
       if (L.cover) L.cover.visible = true
     }
     this.update(0)

@@ -67,9 +67,15 @@ export class Hud {
   setBalls(n: number, volley: number, animate = true): void {
     if (n !== this.shown) {
       const up = n > this.shown && this.shown >= 0
+      const prev = this.shown
       this.ammoN.textContent = String(n)
       this.ammoSr.textContent = T('ballsLabel', { n })
       if (animate && up) pulse(this.ammo, 1.08)
+      // the count itself bounces: up with a springy pop, down with a quick squash
+      if (animate && prev >= 0 && !Motion.reduced) {
+        gsap.killTweensOf(this.ammoN)
+        gsap.fromTo(this.ammoN, { scale: up ? 1.32 : 0.82, y: up ? -3 : 2 }, { scale: 1, y: 0, duration: up ? 0.38 : 0.22, ease: up ? 'back.out(3)' : 'back.out(2)' })
+      }
       this.shown = n
     }
     this.ammo.classList.toggle('is-low', n > 0 && n <= 5)

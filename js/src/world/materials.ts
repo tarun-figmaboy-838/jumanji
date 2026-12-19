@@ -231,12 +231,12 @@ export class Materials {
       case 'Spark': m = std({ color: '#FFC35C', metalness: 0.55, roughness: 0.2, flatShading: true, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.45 }); break
       case 'Refill': m = std({ color: '#16D2BC', metalness: 0.38, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0BA592'), emissiveIntensity: 0.5 }); break
       // door leaves: one finish per door design
-      case 'Door0': m = std({ color: '#DCE6EE', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#DCE6EE'), emissiveIntensity: 0.28 }); break
-      case 'Door1': m = std({ color: '#E2DEEE', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#E2DEEE'), emissiveIntensity: 0.28 }); break
-      case 'Door2': m = std({ color: '#D8ECE6', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#D8ECE6'), emissiveIntensity: 0.28 }); break
-      case 'Door3': m = std({ color: '#ECE4DA', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#ECE4DA'), emissiveIntensity: 0.28 }); break
-      case 'Door4': m = std({ color: '#E0E4EA', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#E0E4EA'), emissiveIntensity: 0.28 }); break
-      case 'Door5': m = std({ color: '#EAE2D6', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#EAE2D6'), emissiveIntensity: 0.28 }); break
+      case 'Door0': m = std({ color: '#3A5878', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#3A5878'), emissiveIntensity: 0.12 }); break
+      case 'Door1': m = std({ color: '#4D4580', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#4D4580'), emissiveIntensity: 0.12 }); break
+      case 'Door2': m = std({ color: '#2F6660', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#2F6660'), emissiveIntensity: 0.12 }); break
+      case 'Door3': m = std({ color: '#7A5238', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#7A5238'), emissiveIntensity: 0.12 }); break
+      case 'Door4': m = std({ color: '#6A3D62', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#6A3D62'), emissiveIntensity: 0.12 }); break
+      case 'Door5': m = std({ color: '#6E5534', metalness: 0.3, roughness: 0.42, emissive: new THREE.Color('#6E5534'), emissiveIntensity: 0.12 }); break
       case 'Breakable': m = this.glass(2.11, 1.28); break
       default: m = std({ color: '#AFC6DA', metalness: 0.3, roughness: 0.4 })
     }

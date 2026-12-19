@@ -4,7 +4,7 @@
 .gate-ui { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
 .gate-panel { position: absolute; left: 0; top: 0; width: 100px; height: 100px; container-type: size; display: grid; grid-template-rows: var(--q-h, auto) 1fr var(--label-h, 1.6em) var(--disk-h, 80px); grid-template-columns: minmax(0, 1fr); padding: 1.4cqh 0 0; color: var(--white); font-family: var(--ui); font-size: clamp(16px, 4.3cqh, 26px); opacity: 0; transform-origin: 50% 0; }
 /* the words and figures sit on the gate's pale glass (portrait adds a glass backing above the gate) */
-.gate-panel.is-portrait::before { content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: var(--disk-h, 80px); border-radius: 12px; background: rgba(236, 246, 252, .92); box-shadow: 0 6px 0 rgba(20, 58, 107, .18), 0 12px 24px rgba(16, 48, 84, .25); }
+.gate-panel.is-portrait::before { content: ''; position: absolute; left: -12px; right: -12px; top: -200px; bottom: var(--disk-h, 80px); background: linear-gradient(180deg, rgba(222, 240, 250, .96) 0%, rgba(236, 246, 252, .94) 70%, rgba(236, 246, 252, 0) 100%); }
 .gate-panel > * { position: relative; }
 .gate-panel.is-compact .gate-q { margin-top: .25em; }
 
