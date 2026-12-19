@@ -137,7 +137,8 @@ export class Bend {
     }
     for (let j = 0; j < N; j++) { const i = Math.min(n - 1, (j * STEP) / h); table[j * 2] = this.ox[i]; table[j * 2 + 1] = this.oy[i] }
     this.kappaInto(s, near)
-    this.roll = reduced ? 0 : -this.kx * 8
+    // the camera banks into every bend, as a game camera does (none with reduced motion)
+    this.roll = reduced ? 0 : Math.max(-0.12, Math.min(0.12, -this.kx * 9))
     const look = 10
     this.yaw = -Math.atan2(this.at(look, 0), look) * 0.45
     this.pitch = Math.atan2(this.at(look, 1), look) * 0.35

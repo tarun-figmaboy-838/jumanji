@@ -15,8 +15,11 @@ Run (macOS: AAC is encoded with /usr/bin/afconvert):
     <venv>/bin/python tools/build_vo.py --model-dir <model-dir> --only g4Success
     python3 tools/build_locales.py                                          # list them (with seconds) in locales/voice.js
 
-Each clip: Kokoro af_heart at 24 kHz, a little slower than normal (SPEED) -> silence trimmed -> loudness matched
-(speech about -18 dBFS RMS, peaks no higher than -1 dBFS) -> AAC-LC, mono, 24 kHz, 48 kbps in .m4a.
+Each clip: a blend of two Kokoro voices (VOICES: the stock voice alone sounds like every other TTS demo) at a
+natural teaching pace (SPEED) -> a little warmth and a small, dry room so the voice sits in a space -> silence trimmed
+-> loudness matched (speech about -18 dBFS RMS, peaks no higher than -1 dBFS) -> AAC-LC, mono, 24 kHz, 48 kbps.
+Every word's start and end (s, in the trimmed clip) go to tools/vo_words.json; build_locales.py puts them in
+locales/voice.js so the game can light the words on screen, and start the hint animations, as they are spoken.
 """
 import argparse, json, os, pathlib, shutil, subprocess, sys, tempfile
 
@@ -28,8 +31,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOCALES = ROOT / 'locales' / 'locales.json'
 OUT = ROOT / 'assets' / 'VO' / 'en'
 SR = 24000
-VOICE = 'af_heart'   # warm, clear narrator
-SPEED = 0.9
+VOICES = [('af_heart', 0.6), ('bf_emma', 0.4)]   # one warm, clear narrator of our own
+SPEED = 0.96
+WORDS = ROOT / 'tools' / 'vo_words.json'
 KEYS = (['s02Mission', 's03Practice', 's04Demo']
         + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2', 'Success')]
         + ['s20Voice'])
@@ -50,6 +54,7 @@ def frame_rms(y, n):
 
 
 def trim(y, floor_db=-42.0):
+    trim.cut = 0.0
     n = SR // 100
     e = frame_rms(y, n)
     on = np.nonzero(e > e.max() * 10 ** (floor_db / 20))[0]
@@ -57,11 +62,31 @@ def trim(y, floor_db=-42.0):
         return y
     a = max(0, on[0] * n - int(LEAD * SR))
     b = min(len(y), (on[-1] + 1) * n + int(TAIL * SR))
+    trim.cut = a / SR  # seconds removed from the front (word times move back by this)
     y = y[a:b].copy()
     fi, fo = int(0.005 * SR), int(0.03 * SR)
     y[:fi] *= np.linspace(0, 1, fi)
     y[-fo:] *= np.linspace(1, 0, fo)
     return y
+
+
+def polish(y):
+    """warmth (a gentle lift under 300 Hz), a softer top (TTS hiss and sibilance), and a small dry room: a few early
+    reflections and a short tail far below the voice, so it does not sound pasted on"""
+    from scipy.signal import lfilter
+    def lowpass(x, fc):
+        k = np.exp(-2 * np.pi * fc / SR)
+        return lfilter([1 - k], [1, -k], x)
+    y = y + 0.2 * lowpass(y, 300)
+    y = y - 0.15 * (y - lowpass(y, 6500))
+    ir = np.zeros(int(0.24 * SR))
+    ir[0] = 1.0
+    for d, g in ((0.011, 0.16), (0.019, 0.11), (0.029, 0.08), (0.043, 0.05)):
+        ir[int(d * SR)] += g
+    t = np.arange(len(ir))
+    tail = np.random.default_rng(7).standard_normal(len(ir)) * np.exp(-t / (0.055 * SR)) * 0.018
+    ir += np.where(t > int(0.03 * SR), tail, 0.0)
+    return np.convolve(y, ir)[:len(y) + int(0.12 * SR)].astype(np.float32)
 
 
 def active_rms(y):
@@ -88,20 +113,36 @@ class Kokoro:
                        model=str(self.dir / 'kokoro-v1_0.pth')).to('cpu').eval()
         self.pipe = KPipeline(lang_code='a', repo_id='hexgrad/Kokoro-82M', model=model)
 
+    def voice(self):
+        """the narrator: a weighted blend of the voice packs in VOICES"""
+        if getattr(self, '_voice', None) is None:
+            mix = None
+            for name, w in VOICES:
+                path = self.dir / 'voices' / (name + '.pt')
+                if not path.is_file():
+                    sys.exit('missing voice file %s' % path)
+                v = self.torch.load(str(path), weights_only=True) * w
+                mix = v if mix is None else mix + v
+            self._voice = mix
+        return self._voice
+
     def say(self, text):
-        path = self.dir / 'voices' / (VOICE + '.pt')
-        if not path.is_file():
-            sys.exit('missing voice file %s' % path)
+        """the audio and every spoken word with its start and end (s)"""
         self.torch.manual_seed(0)  # the vocoder adds a little noise: seed it so every build is identical
-        parts = [r.audio.numpy() for r in self.pipe(text, voice=str(path), speed=SPEED, split_pattern=None)
-                 if r.audio is not None]
-        if not parts:
-            sys.exit('no audio for %r' % text)
+        out, words, t0 = None, [], 0.0
         gap = np.zeros(int(0.12 * SR), np.float32)
-        out = parts[0]
-        for p in parts[1:]:
-            out = np.concatenate([out, gap, p])
-        return out.astype(np.float32)
+        for r in self.pipe(text, voice=self.voice(), speed=SPEED, split_pattern=None):
+            if r.audio is None:
+                continue
+            a = r.audio.numpy().astype(np.float32)
+            for tk in (r.tokens or []):
+                if tk.start_ts is not None and tk.end_ts is not None and any(ch.isalnum() for ch in tk.text):
+                    words.append([tk.text, round(t0 + tk.start_ts, 3), round(t0 + tk.end_ts, 3)])
+            out = a if out is None else np.concatenate([out, gap, a])
+            t0 = len(out) / SR + len(gap) / SR
+        if out is None:
+            sys.exit('no audio for %r' % text)
+        return out, words
 
 
 def encode(y, wav, m4a):
@@ -141,13 +182,17 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     total = 0
     with tempfile.TemporaryDirectory() as tmp:
+        timing = json.loads(WORDS.read_text(encoding='utf-8')) if WORDS.is_file() else {}
         for key, text in jobs:
-            y = normalize(trim(tts.say(text) - 0))
+            raw, words = tts.say(text)
+            y = normalize(trim(polish(raw)))
+            timing[key] = [[w, round(max(0.0, a - trim.cut), 3), round(max(0.0, b - trim.cut), 3)] for w, a, b in words]
             m4a = OUT / (key + '.m4a')
             encode(y, pathlib.Path(tmp) / (key + '.wav'), m4a)
             total += m4a.stat().st_size
             print('%-12s %5.2f s  %5.1f KB  %s' % (key, len(y) / SR, m4a.stat().st_size / 1024, text), flush=True)
-    print('%d clips, %.2f MB -> %s' % (len(jobs), total / 1048576, OUT.relative_to(ROOT)))
+        WORDS.write_text(json.dumps(timing, ensure_ascii=False, indent=0, sort_keys=True) + '\n', encoding='utf-8')
+    print('%d clips, %.2f MB -> %s; word timings -> %s' % (len(jobs), total / 1048576, OUT.relative_to(ROOT), WORDS.relative_to(ROOT)))
     print('next: python3 tools/build_locales.py')
 
 

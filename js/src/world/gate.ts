@@ -1,5 +1,6 @@
-// A question gate (7.1 x 3.4 m): a fixed bevelled frame around a puzzle door built from interlocking prism pieces.
-// Each of the eight gates has its own piece layout and its own unlocking sequence (STYLES); none of them slides.
+// A question gate (7.1 x 3.4 m): a fixed bevelled frame around a pattern door: a geometric tiling in two tones with
+// dark gaps (a different tiling on every gate) and a raised picture plate in the middle, each gate with its own
+// unlocking sequence (STYLES); none of them slides.
 // The door stays shut until the right answer; then its pieces unlock in sequence and the camera may move only after
 // verifyOpen() confirms every piece has left the travel corridor. The dark piece faces carry the question overlay.
 // The three answer switches are real 3D sockets standing just in front of the door.
@@ -8,8 +9,9 @@ import type { Materials } from './materials.ts'
 import type { View } from './view.ts'
 import { axisBox, type Box } from '../game/collide.ts'
 import { prismGeometry } from './shapes.ts'
+import { gsap, Motion } from '../ui/motion.ts'
 
-export interface Disk { group: THREE.Group; face: THREE.Group; ring: THREE.Mesh; r: number; world: THREE.Vector3; press: number }
+export interface Disk { group: THREE.Group; face: THREE.Group; dome: THREE.Mesh; r: number; world: THREE.Vector3; press: number }
 
 /** how each gate unlocks, in course order */
 export const STYLES = ['iris', 'jigsaw', 'louvre', 'vault', 'cascade', 'fan', 'jaws', 'burst'] as const
@@ -19,11 +21,41 @@ const OPEN_SEC: Record<GateStyle, number> = { iris: 0.9, jigsaw: 0.95, louvre: 1
 /** the travel corridor every piece must leave (gate-local metres); flat plates low on the floor are allowed */
 const CLEAR = new THREE.Box3(new THREE.Vector3(-1.1, 0.45, -0.6), new THREE.Vector3(1.1, 2.7, 0.6))
 const DISK_Z = 0.34
+/** the gap round each door piece (m) */
+const GAP = 0.055
+/** colour roles (the same everywhere): azure = something to press, amber = try again, green = right. The panel is a
+ *  calm near-white, the frame and the words navy, so the one saturated colour on the gate is the thing to act on. */
+export const DOME = '#1E8FE0', DOME_GLOW = '#0F5FA8', TRY_AGAIN = '#F59A23', RIGHT = '#22B26B'
 const W = 3.55, H = 3.4, CY = 1.7, DEPTH = 0.32
 
 interface Piece { node: THREE.Group; c: THREE.Vector2; i: number; n: number; tag: number }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
+/** the grooves between the door's tiles: a soft mid blue, so the pattern stays quieter than the diagram's navy lines */
+const GROOVE = new THREE.MeshStandardMaterial({ color: '#7F9DBA', roughness: 0.7, metalness: 0, emissive: new THREE.Color('#5F7F9E'), emissiveIntensity: 0.35 })
+/** the question's triangle as a block: light glass blue, glossy */
+const BLOCK = new THREE.MeshStandardMaterial({ color: '#8ED4F2', roughness: 0.2, metalness: 0.1, emissive: new THREE.Color('#5DB9E6'), emissiveIntensity: 0.38 })
+/** the block's front face (gate-local z) and depth */
+const BLOCK_FRONT = 0.3, BLOCK_DEPTH = 0.44
+/** a polygon (flat x, y list) clipped to a rectangle (Sutherland-Hodgman) */
+function clipRect(pts: number[], x0: number, y0: number, x1: number, y1: number): number[] {
+  let out = pts
+  const edges: [(x: number, y: number) => number][] = [[(x) => x - x0], [(x) => x1 - x], [(_x, y) => y - y0], [(_x, y) => y1 - y]]
+  for (const [f] of edges) {
+    const src = out; out = []
+    const m = src.length / 2
+    for (let k = 0; k < m; k++) {
+      const ax = src[2 * k], ay = src[2 * k + 1], bx = src[(2 * k + 2) % src.length], by = src[(2 * k + 3) % src.length]
+      const fa = f(ax, ay), fb = f(bx, by)
+      if (fa >= 0) out.push(ax, ay)
+      if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); out.push(ax + (bx - ax) * t, ay + (by - ay) * t) }
+    }
+    if (!out.length) return out
+  }
+  return out
+}
+/** the area of a polygon (flat x, y list) */
+function area(p: number[]): number { let a = 0; for (let k = 0; k < p.length; k += 2) a += p[k] * p[(k + 3) % p.length] - p[(k + 2) % p.length] * p[k + 1]; return Math.abs(a) / 2 }
 const easeIO = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
 const easeIn = (x: number) => x * x * x
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 3)
@@ -36,15 +68,22 @@ export class GateModel {
   readonly solids: Box[]
   state: 'closed' | 'opening' | 'open' = 'closed'
   private pieces: Piece[] = []
-  private ringMats: THREE.MeshStandardMaterial[] = []
   private domeMats: THREE.MeshStandardMaterial[] = []
   private seamMat: THREE.LineBasicMaterial
+  /** a dark plate behind the closed door: it shows only in the gaps, so the pieces read as a puzzle wall */
+  private backing: THREE.Mesh
   private mats: Materials
   private t = 0
   private dur: number
   private resolveOpen: (() => void) | null = null
 
-  constructor(mats: Materials, s: number, style: GateStyle = 'iris') {
+  /** the question's triangles, raised out of the door as blocks (rebuilt whenever the overlay lays out) */
+  private blocks: Piece[] = []
+  private motif: [number, number][] | null
+
+  /** motif: the triangle the door's pattern is tiled from (the question's own figure, design units, y down) */
+  constructor(mats: Materials, s: number, style: GateStyle = 'iris', motif: [number, number][] | null = null) {
+    this.motif = motif
     this.s = s
     this.style = style
     this.mats = mats
@@ -53,6 +92,9 @@ export class GateModel {
     this.seamMat = new THREE.LineBasicMaterial({ color: '#7FF3FF', transparent: true, opacity: 0.3 })
     this.buildFrame(mats)
     this.buildPieces(mats)
+    this.backing = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, H), GROOVE)
+    this.backing.position.set(0, CY, -DEPTH / 2 + 0.02)
+    this.group.add(this.backing)
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 1.1).rotateX(-Math.PI / 2), mats.shadow)
     sh.position.set(0, 0.004, 0)
     this.group.add(sh)
@@ -60,120 +102,137 @@ export class GateModel {
     for (let i = 0; i < 3; i++) this.disks.push(this.makeDisk(mats))
   }
 
-  /** a fixed bevelled frame (two posts and a lintel) with a lit inner edge; it never blocks the opening */
+  /** a fixed bevelled navy frame (two posts and a lintel); it never blocks the opening */
   private buildFrame(mats: Materials): void {
-    const pearl = mats.byName('Pearl'), edge = mats.byName('Edge')
+    const navy = mats.rail
     const bar = (x0: number, y0: number, x1: number, y1: number, m: THREE.Material, d: number, z = 0) => {
       const mesh = new THREE.Mesh(prismGeometry([x0, y0, x1, y0, x1, y1, x0, y1], d, 0.05), m)
       mesh.position.z = z
       this.group.add(mesh)
     }
-    bar(-W - 0.32, 0, -W, H + 0.32, pearl, 0.5)
-    bar(W, 0, W + 0.32, H + 0.32, pearl, 0.5)
-    bar(-W - 0.32, H, W + 0.32, H + 0.32, pearl, 0.5)
-    bar(-W - 0.05, 0.05, -W + 0.02, H - 0.02, edge, 0.06, 0.27)
-    bar(W - 0.02, 0.05, W + 0.05, H - 0.02, edge, 0.06, 0.27)
+    bar(-W - 0.32, 0, -W, H + 0.32, navy, 0.5)
+    bar(W, 0, W + 0.32, H + 0.32, navy, 0.5)
+    bar(-W - 0.32, H, W + 0.32, H + 0.32, navy, 0.5)
   }
 
   /** one piece: a bevelled prism from an outline in gate coordinates, its node placed at the outline's centroid */
-  private addPiece(pts: number[], face: THREE.Material, tag = 0): void {
+  private addPiece(pts: number[], face: THREE.Material, tag = 0, z = 0, depth = DEPTH, shrink = true): Piece {
     let cx = 0, cy = 0
     const n = pts.length / 2
     for (let k = 0; k < n; k++) { cx += pts[2 * k]; cy += pts[2 * k + 1] }
     cx /= n; cy /= n
+    // every piece pulled in a little from its outline: dark gaps between the pieces draw the pattern
     const local = pts.map((v, k) => v - (k % 2 ? cy : cx))
-    const geo = prismGeometry(local, DEPTH, 0.03)
+    for (let k = 0; k < n; k++) {
+      const x = local[2 * k], y = local[2 * k + 1], l = Math.hypot(x, y) || 1
+      const f = shrink ? Math.max(0.5, (l - GAP) / l) : 1
+      local[2 * k] = x * f; local[2 * k + 1] = y * f
+    }
+    const geo = prismGeometry(local, depth, 0.04)
+    geo.translate(0, 0, z)
     const node = new THREE.Group()
     node.position.set(cx, cy, 0)
     node.add(new THREE.Mesh(geo, face))
     const seam = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), this.seamMat)
     node.add(seam)
     this.group.add(node)
-    this.pieces.push({ node, c: new THREE.Vector2(cx, cy), i: this.pieces.length, n: 0, tag })
+    const piece = { node, c: new THREE.Vector2(cx, cy), i: this.pieces.length, n: 0, tag }
+    this.pieces.push(piece)
+    return piece
   }
 
   private buildPieces(mats: Materials): void {
-    const face = mats.gateFace
-    const add = (pts: number[], tag = 0) => this.addPiece(pts, face, tag)
-    const rect = (x0: number, y0: number, x1: number, y1: number, tag = 0) => add([x0, y0, x1, y0, x1, y1, x0, y1], tag)
-    // the rectangle's rim, eight points, counter-clockwise from the bottom-left corner
-    const rim = [[-W, 0], [0, 0], [W, 0], [W, CY], [W, H], [0, H], [-W, H], [-W, CY]]
-    const triGrid = (rows: number, cols: number) => {
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const x0 = -W + (c * 2 * W) / cols, x1 = -W + ((c + 1) * 2 * W) / cols, y0 = (r * H) / rows, y1 = ((r + 1) * H) / rows
-        if ((r + c) % 2) { add([x0, y0, x1, y0, x0, y1]); add([x1, y0, x1, y1, x0, y1]) } else { add([x0, y0, x1, y0, x1, y1]); add([x0, y0, x1, y1, x0, y1]) }
+    // every door is a simple PATTERN tiled from the question's own triangle (the triangle and its half-turn copy
+    // fill the plane), in two tones with soft grooves; the question's figure stands out of it as a raised block
+    // (setBlocks). A door without a figure gets equilateral tiles.
+    const m = this.motif ?? [[0, 0.866], [0.5, 0], [1, 0.866]]
+    // y up, scaled so one tile covers about 0.8 square metres, centred on the door
+    let pts = m.map(([x, y]) => [x, -y])
+    const ar = Math.abs((pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[2][0] - pts[0][0]) * (pts[1][1] - pts[0][1])) / 2
+    const k = Math.sqrt(0.8 / Math.max(1e-6, ar))
+    pts = pts.map(([x, y]) => [x * k, y * k])
+    const [A, B, C] = pts, ux = B[0] - A[0], uy = B[1] - A[1], vx = C[0] - A[0], vy = C[1] - A[1]
+    const ox = -A[0] - (ux + vx) / 3, oy = CY - A[1] - (uy + vy) / 3
+    for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+      const bx = ox + A[0] + i * ux + j * vx, by = oy + A[1] + i * uy + j * vy
+      if (bx < -W - 6 || bx > W + 6 || by < -6 || by > H + 6) continue
+      for (const [tri, tone] of [[[0, 0, ux, uy, vx, vy], (i + j) & 1], [[ux, uy, ux + vx, uy + vy, vx, vy], ((i + j) & 1) ^ 1]] as [number[], number][]) {
+        const c = clipRect(tri.map((v, q) => v + (q % 2 ? by : bx)), -W, 0, W, H)
+        if (c.length < 6 || area(c) < 0.02) continue
+        this.addPiece(c, tone ? mats.gateFaceAlt : mats.gateFaceMid, 0)
       }
     }
-    switch (this.style) {
-      case 'iris': // eight blades meeting at the centre
-        rim.forEach((p, k) => { const q = rim[(k + 1) % rim.length]; add([0, CY, p[0], p[1], q[0], q[1]]) }); break
-      case 'jigsaw': { // four rows, each split by a stepped seam that alternates: the halves interlock
-        const seams = [0.4, -0.4, 0.4, -0.4]
-        seams.forEach((o, r) => { const y0 = (r * H) / 4, y1 = ((r + 1) * H) / 4; rect(-W, y0, o, y1, r * 2); rect(o, y0, W, y1, r * 2 + 1) }); break
-      }
-      case 'louvre': { // six slanted slats
-        const n = 6, lean = 0.5
-        for (let k = 0; k < n; k++) {
-          const x0 = -W + (k * 2 * W) / n, x1 = -W + ((k + 1) * 2 * W) / n
-          const a = k === 0 ? x0 : x0 - lean / 2, b = k === n - 1 ? x1 : x1 - lean / 2, c = k === n - 1 ? x1 : x1 + lean / 2, dd = k === 0 ? x0 : x0 + lean / 2
-          add([a, 0, b, 0, c, H, dd, H], k)
-        }
-        break
-      }
-      case 'vault': { // a centre diamond lock and four quarters around it
-        const dx = 1.35, dy = 1.15
-        add([0, CY - dy, dx, CY, 0, CY + dy, -dx, CY], 99)
-        add([-W, 0, 0, 0, 0, CY - dy, -dx, CY, -W, CY], 0)
-        add([0, 0, W, 0, W, CY, dx, CY, 0, CY - dy], 1)
-        add([dx, CY, W, CY, W, H, 0, H, 0, CY + dy], 2)
-        add([-W, CY, -dx, CY, 0, CY + dy, 0, H, -W, H], 3)
-        break
-      }
-      case 'cascade': triGrid(3, 4); break
-      case 'fan': { // six petals hinged at the foot of the centre line
-        const pts = [[W, 0], [W, H * 0.55], [W, H], [W * 0.33, H], [-W * 0.33, H], [-W, H], [-W, H * 0.55], [-W, 0]]
-        for (let k = 0; k < pts.length - 1; k++) add([0, 0, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]], k)
-        break
-      }
-      case 'jaws': { // an upper and a lower jaw, each cut into three teeth
-        const m = CY + 0.2
-        add([-W, m, -W / 3, m - 0.35, -W / 3, H, -W, H], 1); add([-W / 3, m - 0.35, W / 3, m + 0.35, W / 3, H, -W / 3, H], 1); add([W / 3, m + 0.35, W, m, W, H, W / 3, H], 1)
-        add([-W, 0, -W / 3, 0, -W / 3, m - 0.35, -W, m], 0); add([-W / 3, 0, W / 3, 0, W / 3, m + 0.35, -W / 3, m - 0.35], 0); add([W / 3, 0, W, 0, W, m, W / 3, m + 0.35], 0)
-        break
-      }
-      case 'burst': triGrid(4, 6); break
-    }
-    const n = this.pieces.length
-    for (const p of this.pieces) p.n = n
+    this.retag()
   }
 
-  /** a physical switch set into the door: a bevelled collar standing proud, a dark recessed well and a glossy
-   *  domed button that dips when the guided ball lands (all in units of the disk radius) */
+  /** each opening style reads its own tag: rows and halves, columns, upper or lower jaw, order round the hinge; the
+   *  question's block is the vault's lock */
+  private retag(): void {
+    const n = this.pieces.length
+    const byAngle = [...this.pieces].sort((p, q) => Math.atan2(q.c.y, q.c.x) - Math.atan2(p.c.y, p.c.x))
+    this.pieces.forEach((pc, i) => {
+      pc.i = i; pc.n = n
+      const block = this.blocks.includes(pc)
+      switch (this.style) {
+        case 'jigsaw': pc.tag = Math.max(0, Math.min(3, Math.floor((pc.c.y / H) * 4))) * 2 + (pc.c.x < 0 ? 0 : 1); break
+        case 'louvre': pc.tag = Math.max(0, Math.min(5, Math.floor(((pc.c.x + W) / (2 * W)) * 6))); break
+        case 'jaws': pc.tag = pc.c.y > CY ? 1 : 0; break
+        case 'fan': pc.tag = byAngle.indexOf(pc); break
+        case 'vault': pc.tag = block ? 99 : 0; break
+        default: pc.tag = 0
+      }
+    })
+  }
+
+  /** raise the question's figures out of the door: each outline (page px, as the overlay laid it out) is unprojected
+   *  onto the block's front plane, so the block sits exactly under the drawn lines; it rises out of the wall */
+  setBlocks(view: View, outlines: [number, number][][]): void {
+    for (const b of this.blocks) {
+      this.group.remove(b.node)
+      b.node.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose() })
+      this.pieces.splice(this.pieces.indexOf(b), 1)
+    }
+    this.blocks = []
+    if (this.state !== 'closed') return
+    const z = -this.s + BLOCK_FRONT
+    for (const o of outlines) {
+      const pts: number[] = []
+      for (const [x, y] of o) { view.unprojectToZ(x, y, z, _p); pts.push(_p.x, _p.y) }
+      const b = this.addPiece(pts, BLOCK, 98, BLOCK_FRONT - BLOCK_DEPTH / 2, BLOCK_DEPTH, false)
+      this.blocks.push(b)
+      const mesh = b.node.children[0]
+      mesh.position.z = -BLOCK_DEPTH
+      gsap.to(mesh.position, { z: 0, duration: Motion.reduced ? 0 : 0.42, ease: 'back.out(1.6)', delay: 0.15 })
+      const seam = b.node.children[1]
+      seam.visible = false
+    }
+    this.retag()
+    if (BLOCK.envMap !== this.mats.env) { BLOCK.envMap = this.mats.env; BLOCK.needsUpdate = true }
+  }
+
+  /** a physical switch set into the door: a solid round base plate standing proud and a glossy domed button on it
+   *  that dips when the guided ball lands (all in units of the disk radius). No rings or outlines: the dome's own
+   *  colour carries the state (cyan waiting, amber try again, green right). */
   private makeDisk(mats: Materials): Disk {
     const group = new THREE.Group()
     const face = new THREE.Group()
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.17, 18, 56), mats.byName('Pearl'))
-    collar.position.z = 0.04
-    const well = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.12, 48).rotateX(Math.PI / 2), mats.disk)
-    well.position.z = -0.05
-    const ringMat = mats.diskRing.clone()
-    this.ringMats.push(ringMat)
-    const domeMat = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.35, roughness: 0.16, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.22 })
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.16, 0.16, 56).rotateX(Math.PI / 2), mats.byName('Pearl'))
+    plate.position.z = -0.02
+    const domeMat = new THREE.MeshStandardMaterial({ color: DOME, metalness: 0.3, roughness: 0.16, emissive: new THREE.Color(DOME_GLOW), emissiveIntensity: 0.25 })
     this.domeMats.push(domeMat)
-    // a sphere cap 0.78 wide and 0.3 high, facing the camera
-    const R = 1.2, th = 2 * Math.atan(0.3 / 0.78)
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 14, 0, Math.PI * 2, 0, th).rotateX(Math.PI / 2).translate(0, 0, -R * Math.cos(th)), domeMat)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.05, 10, 56), ringMat)
-    ring.position.z = 0.02
-    face.add(dome, ring)
-    group.add(well, collar, face)
+    // a sphere cap 0.9 wide and 0.34 high, facing the camera
+    const R = 1.2, th = 2 * Math.atan(0.34 / 0.9)
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 44, 16, 0, Math.PI * 2, 0, th).rotateX(Math.PI / 2).translate(0, 0, -R * Math.cos(th) + 0.06), domeMat)
+    face.add(dome)
+    group.add(plate, face)
     group.visible = false
     this.group.add(group)
-    return { group, face, ring, r: 0.25, world: new THREE.Vector3(), press: 0 }
+    return { group, face, dome, r: 0.25, world: new THREE.Vector3(), press: 0 }
   }
 
-  /** the seams glow softly while the door waits, and dim under the question */
-  setMarks(visible: boolean): void { this.seamMat.opacity = visible ? 0.3 : 0.12 }
+  /** the seams between the pieces show only while the door waits; under the question they are gone (no lines behind
+   *  the diagram or the buttons), and they come back as the pieces unlock */
+  setMarks(visible: boolean): void { this.seamMat.opacity = visible ? 0.22 : 0; this.seamMat.visible = visible }
 
   /** place the three disks under 25 %, 50 % and 75 % of the screen width, near the foot of the gate */
   layoutDisks(view: View): void {
@@ -197,21 +256,33 @@ export class GateModel {
   showDisks(on: boolean): void {
     for (const d of this.disks) { d.group.visible = on; d.face.position.z = 0; d.press = 0 }
     // the switches reflect the current sky (it changes per run)
-    if (on) for (const m of [...this.domeMats, ...this.ringMats]) if (m.envMap !== this.mats.env) { m.envMap = this.mats.env; m.needsUpdate = true }
+    if (on) for (const m of this.domeMats) if (m.envMap !== this.mats.env) { m.envMap = this.mats.env; m.needsUpdate = true }
     this.tintDisks(null)
   }
-  /** colour all rings: null = neutral cyan */
+  /** the switches pop out of the door one by one (0.24 s apart), from `delay` s */
+  popDisks(delay: number): void {
+    this.disks.forEach((dk, i) => {
+      gsap.killTweensOf(dk.face.scale)
+      if (Motion.reduced) { dk.face.scale.setScalar(1); return }
+      gsap.fromTo(dk.face.scale, { x: 0.2, y: 0.2, z: 0.2 }, { x: 1, y: 1, z: 1, duration: 0.36, ease: 'back.out(2.2)', delay: delay + i * 0.24 })
+    })
+  }
+  /** a wrong answer: the chosen switch shakes its head and settles (0.7 s) */
+  wobble(i: number): void {
+    const f = this.disks[i]?.face
+    if (!f || Motion.reduced) return
+    const st = { p: 0 }
+    gsap.killTweensOf(st)
+    gsap.to(st, { p: 1, duration: 0.7, ease: 'none', onUpdate: () => { const a = Math.sin(st.p * 0.7 * 34) * (1 - st.p); f.rotation.y = a * 0.35; f.position.x = a * 0.1 }, onComplete: () => { f.rotation.y = 0; f.position.x = 0 } })
+  }
+  /** colour the domes: null = neutral cyan */
   tintDisks(color: string | null, only = -1): void {
-    this.ringMats.forEach((m, i) => {
+    this.domeMats.forEach((dm, i) => {
       if (only >= 0 && i !== only) return
-      const c = color ?? '#5FE3F0'
-      m.color.set(c)
-      m.emissive.set(color ? c : '#2FB8CC')
-      m.emissiveIntensity = color ? 0.75 : 0.55
-      const dm = this.domeMats[i]
+      const c = color ?? DOME
       dm.color.set(c)
-      dm.emissive.set(color ? c : '#2FB8CC')
-      dm.emissiveIntensity = color ? 0.38 : 0.22
+      dm.emissive.set(color ? c : DOME_GLOW)
+      dm.emissiveIntensity = color ? 0.42 : 0.25
     })
   }
   /** retract the disks into the door (0..1) */
@@ -221,6 +292,8 @@ export class GateModel {
     if (this.state !== 'closed') return Promise.resolve()
     this.state = 'opening'
     this.t = 0
+    // the navy backing goes with the first piece: the way through shows the road behind
+    this.backing.visible = false
     return new Promise(resolve => { this.resolveOpen = resolve })
   }
 
@@ -308,12 +381,14 @@ export class GateModel {
   setOpen(): void {
     this.t = this.dur
     this.pose(1)
+    this.backing.visible = false
     this.state = 'open'
     this.resolveOpen?.(); this.resolveOpen = null
   }
   setClosed(): void {
     this.t = 0
     this.pose(0)
+    this.backing.visible = true
     this.resolveOpen = null
     this.state = 'closed'
   }

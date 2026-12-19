@@ -4,6 +4,7 @@ import { loadKit, type Kit } from './world/assets.ts'
 import { Game } from './game/game.ts'
 import { Screens } from './ui/screens.ts'
 import { loadOfflineFiles } from './core/offline.ts'
+import { mountDev } from './ui/dev.ts'
 
 function fatal(titleKey: string, bodyKey: string): void {
   document.body.classList.remove('is-booting')
@@ -36,6 +37,13 @@ async function boot(): Promise<void> {
   requestAnimationFrame(t => { last = t; loop(t) })
   // QA hooks: state plus the game object (used by tools/qa only)
   window.__prism = { game, state: () => game.state() }
+  // every button answers a press with a soft tap (the answer switches have their own sounds)
+  document.addEventListener('pointerdown', e => {
+    const b = (e.target as Element | null)?.closest?.('button')
+    if (b && !b.disabled && !b.classList.contains('switch')) game.audio.synth('tap')
+  }, true)
+  // ?dev=1: the jump menu (testing only)
+  if (new URLSearchParams(location.search).get('dev') === '1') mountDev(game)
 }
 
 I18n.load(() => { void boot() })

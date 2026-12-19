@@ -1,5 +1,6 @@
 // The page's i18n runtime (js/i18n.js), loaded before the game bundle.
-interface VoiceClipInfo { key: string; url: string; seconds: number; words: number[] | null }
+/** words: each spoken word with its start and end (s) in the clip */
+interface VoiceClipInfo { key: string; url: string; seconds: number; words: [string, number, number][] | null }
 interface I18nApi {
   readonly lang: string
   t(key: string, vars?: Record<string, string | number>): string

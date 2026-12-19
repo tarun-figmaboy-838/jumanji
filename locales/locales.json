@@ -16,7 +16,6 @@
     "s02Mission": "Eight gates stand between you and the exit",
     "s03Practice": "Tap a glass barrier to smash it",
     "s04Demo": "Hit the button below the correct answer",
-    "refillTip": "Hit crystals for more balls",
     "rewardPlus": "+{n}",
     "gateInstruction": "Hit the button below your answer",
     "optA": "A",
@@ -144,6 +143,12 @@
     "btnRetry": "Retry",
     "loadTitle": "Game files missing",
     "loadFailed": "Some game files did not load. Check that the whole game folder is present, then retry.",
-    "fileProtocol": "js/offline-files.js is missing. Copy the whole game folder again, or run npm run build to make it."
+    "fileProtocol": "js/offline-files.js is missing. Copy the whole game folder again, or run npm run build to make it.",
+    "devMenu": "Jump",
+    "devTitle": "Title",
+    "devGate": "Gate {n}",
+    "devRun": "Run {n}",
+    "devFinale": "Finale",
+    "devFail": "Out of balls"
   }
 }

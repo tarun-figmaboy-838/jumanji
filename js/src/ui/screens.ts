@@ -83,6 +83,13 @@ export class Screens {
     $('btn-voice-toggle').setAttribute('aria-pressed', String(voice))
     $('btn-motion').setAttribute('aria-pressed', String(reduced))
   }
+  /** run failure: a red glow rises round the edges of the screen (and fades when the run restarts) */
+  failGlow(on: boolean): void {
+    const el = $('fail-glow')
+    gsap.killTweensOf(el)
+    if (on) gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: d(0.45), ease: EASE.OUT })
+    else gsap.to(el, { opacity: 0, duration: d(0.2), ease: EASE.IN })
+  }
   fail(distance: number, best: number, floor: number): void {
     $('fail-distance').textContent = T('distanceReached', { m: distance })
     $('fail-best').textContent = T('bestDistance', { m: best })
@@ -92,7 +99,25 @@ export class Screens {
 
   // ---------- S20 ----------
   /** S20: nothing but the prize until PLAY AGAIN */
-  finalText(): void { this.final.hidden = false; this.again.hidden = true; gsap.set(this.final, { opacity: 1 }) }
+  finalText(): void { this.final.hidden = false; this.again.hidden = true; gsap.set(this.final, { opacity: 1 }); gsap.set('#final-row', { opacity: 0 }) }
+  /** the result without words: the eight facets pop in one by one (onFacet(i) for each), then the balls you kept
+   *  count up and the total bumps (onTotal). Resolves when it has landed. */
+  finalResult(balls: number, onFacet: (i: number) => void, onTotal: () => void): Promise<void> {
+    const row = $('final-row'), facets = $('final-facets'), num = $('final-balls')
+    facets.replaceChildren(...Array.from({ length: 8 }, () => document.createElement('i')))
+    num.textContent = '0'
+    return new Promise(res => {
+      const tl = gsap.timeline({ onComplete: () => res() })
+      tl.fromTo(row, { opacity: 0, y: Motion.reduced ? 0 : 16, scale: Motion.reduced ? 1 : 0.9 }, { opacity: 1, y: 0, scale: 1, duration: d(0.35), ease: EASE.POP })
+      ;[...facets.children].forEach((f, i) => {
+        tl.fromTo(f, { opacity: 0, scale: Motion.reduced ? 1 : 0.2 }, { opacity: 1, scale: 1, duration: d(0.26), ease: 'back.out(2.6)', onStart: () => onFacet(i) }, d(0.25 + i * 0.12))
+      })
+      const c = { v: 0 }
+      tl.to(c, { v: balls, duration: d(0.9), ease: 'power2.out', onUpdate: () => { num.textContent = String(Math.round(c.v)) } }, d(1.3))
+      tl.fromTo(num, { scale: 1.3 }, { scale: 1, duration: d(0.4), ease: 'back.out(3)', onStart: onTotal }, '>')
+      this.tls.push(tl)
+    })
+  }
   finalButton(): void {
     this.again.hidden = false
     enter(this.again, { y: 10, dur: 0.25 })

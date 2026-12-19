@@ -45,6 +45,8 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   solids: Box[] = []
   /** is there deck under (x, z)? */
   deck: (x: number, z: number) => boolean = () => true
+  /** a free ball leaves the simulation (its flight time is up): where it was and how it moved */
+  onExpire: ((p: THREE.Vector3, v: THREE.Vector3) => void) | null = null
   private pool: Ball[] = []
 
   private hooks: SimHooks<U, C, R>
@@ -80,7 +82,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
       if (b.dead) continue
       b.age += h
       if (b.guide) { this.stepGuide(b, h); continue }
-      if (b.age > MAX_FLIGHT || b.p.y < -8) { b.dead = true; continue }
+      if (b.age > MAX_FLIGHT || b.p.y < -8) { if (b.p.y > -8) this.onExpire?.(b.p, b.v); b.dead = true; continue }
       this.stepFree(b, h)
     }
     // compact

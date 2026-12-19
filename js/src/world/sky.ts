@@ -11,14 +11,15 @@ export interface SkyPalette {
 // colour script: one tinted, foggy mood per stretch (intro + R1 deep teal, R2 ocean, R3 violet, R4 jade, R5 plum,
 // R6 amber dusk, R7 ember, finale gold). Horizon = fog, so distant blocks melt into the colour of the air.
 export const PALETTES: SkyPalette[] = [
-  { top: '#06161C', horizon: '#2B6C74', below: '#081A20', sun: '#B8F6FF', sunGlow: 0.55, cloudLit: '#2B6068', cloudShade: '#0A1D22', fog: '#2B6C74', hemiSky: '#C9F4FA', hemiGround: '#123038', key: '#E4FCFF', solid: '#4E98A2', glow: '#7FF3FF' },
-  { top: '#060F22', horizon: '#26487A', below: '#08122A', sun: '#BCD8FF', sunGlow: 0.55, cloudLit: '#284A78', cloudShade: '#0A1630', fog: '#26487A', hemiSky: '#CFE0FF', hemiGround: '#122444', key: '#E6EEFF', solid: '#4F74AE', glow: '#8CC2FF' },
-  { top: '#0E0820', horizon: '#4A3A80', below: '#120C2A', sun: '#E0CCFF', sunGlow: 0.6, cloudLit: '#463878', cloudShade: '#140E2C', fog: '#4A3A80', hemiSky: '#E2D8FF', hemiGround: '#221A44', key: '#F0E8FF', solid: '#7462B4', glow: '#C3A8FF' },
-  { top: '#04170F', horizon: '#256A52', below: '#061C14', sun: '#C2FFE2', sunGlow: 0.55, cloudLit: '#266650', cloudShade: '#08201A', fog: '#256A52', hemiSky: '#D2FFEA', hemiGround: '#103828', key: '#E8FFF4', solid: '#4A9C7E', glow: '#7CFFC8' },
-  { top: '#18061A', horizon: '#6C3070', below: '#1E0A22', sun: '#FFD0F6', sunGlow: 0.6, cloudLit: '#622C66', cloudShade: '#200C24', fog: '#6C3070', hemiSky: '#FFDDF8', hemiGround: '#3A163E', key: '#FFEFFC', solid: '#A0569E', glow: '#FF9CEB' },
-  { top: '#1C0E04', horizon: '#86542A', below: '#221206', sun: '#FFDCA8', sunGlow: 0.75, cloudLit: '#7A4E28', cloudShade: '#26160A', fog: '#86542A', hemiSky: '#FFE6C8', hemiGround: '#46280E', key: '#FFF0DC', solid: '#B88452', glow: '#FFC27A' },
-  { top: '#1C0508', horizon: '#7E2E36', below: '#22080C', sun: '#FFC0B0', sunGlow: 0.8, cloudLit: '#722A32', cloudShade: '#260A0E', fog: '#7E2E36', hemiSky: '#FFD8D2', hemiGround: '#441418', key: '#FFEAE4', solid: '#B45A60', glow: '#FF8F86' },
-  { top: '#2A1A06', horizon: '#C08A40', below: '#3A2610', sun: '#FFE9B8', sunGlow: 1.0, cloudLit: '#B0803E', cloudShade: '#3E2A12', fog: '#B88540', hemiSky: '#FFF0D2', hemiGround: '#5A3C18', key: '#FFF4E0', solid: '#D8A866', glow: '#FFD68C' },
+  // bright, hazy worlds: a clear gradient overhead, a pale glowing horizon, far shapes softening into light
+  { top: '#3E9DB3', horizon: '#DDF8F7', below: '#A6DCE0', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#EEFCFB', cloudShade: '#A9D9DE', fog: '#C9EFF0', hemiSky: '#F4FFFF', hemiGround: '#6FA7AF', key: '#FFFFFF', solid: '#D3EFF1', glow: '#45D6E6' },
+  { top: '#3263BC', horizon: '#D6E6FF', below: '#A4BEEA', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#E8F0FF', cloudShade: '#A3B9E2', fog: '#C2D7F7', hemiSky: '#F2F6FF', hemiGround: '#6178A8', key: '#FFFFFF', solid: '#CEDCF5', glow: '#6FA6FF' },
+  { top: '#6A55B0', horizon: '#EAE2FC', below: '#BDAFE6', sun: '#FFF6FF', sunGlow: 0.55, cloudLit: '#F3EEFF', cloudShade: '#BAADE2', fog: '#D8CEF4', hemiSky: '#F8F4FF', hemiGround: '#7A6AA8', key: '#FFFFFF', solid: '#DED6F5', glow: '#A98CFF' },
+  { top: '#2E8F6E', horizon: '#DAF8E8', below: '#A4DBC2', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#EAFBF2', cloudShade: '#A5DAC2', fog: '#C6EFDB', hemiSky: '#F3FFF8', hemiGround: '#5E9C82', key: '#FFFFFF', solid: '#D0F0E1', glow: '#3FE3A2' },
+  { top: '#B0477E', horizon: '#FCE1EE', below: '#EAADCA', sun: '#FFF6FA', sunGlow: 0.6, cloudLit: '#FFEFF6', cloudShade: '#E4AAC5', fog: '#F4CDDF', hemiSky: '#FFF4F9', hemiGround: '#A2607F', key: '#FFFFFF', solid: '#F3D6E3', glow: '#FF7EC6' },
+  { top: '#B4692A', horizon: '#FFECCF', below: '#F1C590', sun: '#FFF3DC', sunGlow: 0.75, cloudLit: '#FFF3E0', cloudShade: '#E8BC86', fog: '#F7DBB4', hemiSky: '#FFF8EC', hemiGround: '#A57446', key: '#FFF8EE', solid: '#F4DFC4', glow: '#FFA94A' },
+  { top: '#B03C3C', horizon: '#FFDED8', below: '#F0A8A0', sun: '#FFF1EC', sunGlow: 0.75, cloudLit: '#FFEDE9', cloudShade: '#E4A59D', fog: '#F6C7C0', hemiSky: '#FFF3F0', hemiGround: '#A55A54', key: '#FFF6F2', solid: '#F3D3CE', glow: '#FF6F60' },
+  { top: '#C08A2E', horizon: '#FFF3D4', below: '#F4D89C', sun: '#FFF8E2', sunGlow: 1.0, cloudLit: '#FFF7E4', cloudShade: '#E9CB8A', fog: '#F9E7BC', hemiSky: '#FFFBF0', hemiGround: '#A88A4E', key: '#FFF9EE', solid: '#F7E8C8', glow: '#FFC24A' },
 ]
 
 const SKY_VERT = /* glsl */ `
@@ -49,16 +50,6 @@ void main() {
     float streak = smoothstep(0.55, 0.85, n) * smoothstep(0.015, 0.12, h) * (1.0 - smoothstep(0.35, 0.8, h));
     col = mix(col, uHor * 1.3, streak * 0.3);
   }
-  // A star field, tilted nebula and paired worlds behind the open course.
-  vec2 uv = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0)));
-  vec2 cell = floor(uv * 190.0);
-  float star = step(.993, h21(cell)) * pow(max(0.0, 1.0 - length(fract(uv * 190.0) - .5) * 2.0), 5.0);
-  float band = exp(-pow((uv.y - .28 - sin(uv.x * 1.7 + uRealm) * .16) * 11.0, 2.0));
-  col += uSun * (star * .65 + band * vn(uv * 9.0 + uRealm) * .12) * smoothstep(.04, .3, h);
-  vec3 planetDir = normalize(vec3(.55 * sin(uRealm * 1.4 + .6), .38, -1.0));
-  float planet = smoothstep(.989, .991, dot(d, planetDir));
-  float crescent = smoothstep(.991, .995, dot(d, normalize(planetDir + vec3(.025,.012,0.0))));
-  col = mix(col, uHor * .28 + uSun * .28 * (1.0 - crescent), planet * .8);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -141,7 +132,7 @@ export class Sky {
     this.key = new THREE.DirectionalLight('#FFF6EA', 1.9)
     this.key.position.set(-6, 14, 10)
     scene.add(this.key, this.key.target)
-    this.fog = new THREE.Fog('#2B6C74', 9, 96)
+    this.fog = new THREE.Fog('#2B6C74', 7, 84) // a deep haze: the far road and walls fade into light
     scene.fog = this.fog
     // the prize glint: a tiny amber star above the horizon, always far ahead
     this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTexture(), color: '#FFC46A', transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }))

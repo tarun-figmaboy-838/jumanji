@@ -38,7 +38,7 @@ export class Crystal {
   settled = false
   private vanish = -1
   private spin: number
-  private glow: THREE.Sprite
+  readonly glow: THREE.Sprite
 
   constructor(readonly data: PlacedCrystal, gltf: GLTF, mats: Materials) {
     this.id = data.id

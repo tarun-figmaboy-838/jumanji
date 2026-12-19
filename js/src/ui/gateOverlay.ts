@@ -9,7 +9,8 @@ import type { GateData } from '../core/data.ts'
 import { Diagram, type Prim } from './diagram.ts'
 import type { View } from '../world/view.ts'
 import type { GateModel } from '../world/gate.ts'
-import { gsap, enter, exit, d, DUR, EASE, Motion } from './motion.ts'
+import { wordSpans, lightWords, type OnWord } from '../audio/voice.ts'
+import { gsap, d, DUR, EASE, Motion } from './motion.ts'
 import * as THREE from 'three'
 import { safeInsets } from './safe.ts'
 
@@ -43,6 +44,8 @@ export class GateOverlay {
   private enabled = false
   mounted = false
   onPick: ((i: number) => void) | null = null
+  /** after every layout: each figure's triangle corners in page px (the gate raises them as blocks) */
+  onFigures: ((outlines: [number, number][][]) => void) | null = null
 
   mount(gate: GateData | null, index: number): void {
     this.unmount()
@@ -52,14 +55,13 @@ export class GateOverlay {
     this.demo = !gate
     const p = document.createElement('div')
     p.className = 'gate-panel' + (this.demo ? ' gate-panel--demo' : '')
-    p.innerHTML = `<h2 class="gate-q"><span class="gate-q__text"></span></h2>
-      <div class="gate-msg" aria-live="polite"><span class="gate-msg__text"></span></div>
+    p.innerHTML = `<h2 class="gate-q"><span class="gate-q__text"></span><span class="gate-msg__text" aria-live="polite" hidden></span></h2>
       <div class="gate-fig"></div>
       <div class="gate-labels" aria-hidden="true"></div>
       <div class="gate-disks"></div>`
     this.panel = p
     this.q = p.querySelector('.gate-q__text')!
-    this.msg = p.querySelector('.gate-msg')!
+    this.msg = p.querySelector('.gate-q')!
     this.msgText = p.querySelector('.gate-msg__text')!
     this.fig = p.querySelector('.gate-fig')!
     this.labelsRow = p.querySelector('.gate-labels')!
@@ -92,7 +94,14 @@ export class GateOverlay {
       const lab = document.createElement('span')
       lab.className = 'gate-label switch__label'
       lab.setAttribute('aria-hidden', 'true')
-      lab.textContent = text
+      // a value with a unit sits on two lines on the dome: the number large, the unit small under it
+      const m = /^(.*\d)\s+(\p{L}+)$/u.exec(text)
+      if (m) {
+        lab.classList.add('switch__label--unit')
+        const num = document.createElement('b'), unit = document.createElement('small')
+        num.textContent = m[1]; unit.textContent = m[2]
+        lab.append(num, unit)
+      } else lab.textContent = text
       gsap.set(lab, { xPercent: -50, yPercent: -50 }) // centred on the dome at any size
       b.appendChild(lab)
       this.labels.push(lab)
@@ -141,11 +150,17 @@ export class GateOverlay {
     this.panel.style.top = top + 'px'
     this.panel.style.setProperty('--disk-h', diskH + 'px')
     // the strip reserves one line when every message this gate can show fits on one line, else two (no reflow later)
-    this.panel.style.setProperty('--msg-h', this.msgLines() > 1 ? (this.compact ? '2.7em' : '2.9em') : '1.8em')
+    // the box's row is reserved for the most lines it will ever need here (question or any feedback), so nothing
+    // below it moves when its words change; the box itself fits its words
+    const fs = parseFloat(getComputedStyle(this.msg).fontSize) || 20
+    this.panel.style.setProperty('--q-h', Math.ceil(fs * (0.3 + 0.56 + 1.2 * this.msgLines()) + 8) + 'px')
     this.switches.forEach((b, i) => { b.style.width = b.style.height = btn + 'px'; b.style.left = disks[i].x + 'px'; b.style.top = (disks[i].y - (h - diskH)) + 'px' })
     // values on the domes: as large as the dome allows, 16 CSS px at least
     const domePx = (btn - 10) * 0.78
-    this.labels.forEach(l => { const len = Math.max(2, (l.textContent || '').length); l.style.fontSize = Math.max(16, Math.min(btn * 0.34, (domePx * 1.55) / len)) + 'px' })
+    this.labels.forEach(l => {
+      const big = l.querySelector('b'), len = Math.max(2, ((big ?? l).textContent || '').length)
+      l.style.fontSize = Math.max(16, Math.min(btn * (big ? 0.36 : 0.34), (domePx * (big ? 1.45 : 1.55)) / len)) + 'px'
+    })
     this.panel.style.setProperty('--label-h', '0px')
     // figure cells: three columns centred over the disks, or one shared figure
     const figRect = { w, h: 0 }
@@ -162,13 +177,16 @@ export class GateOverlay {
         this.seps.forEach((s, i) => { s.hidden = false; s.style.left = (disks[i].x + disks[i + 1].x) / 2 + 'px' })
       } else if (three) {
         const rowH = figRect.h / 3
-        this.cells.forEach((c, i) => { c.style.left = (w / 2 + 14) + 'px'; c.style.width = Math.min(w - 64, rowH * 1.9) + 'px'; c.style.top = rowH * i + 'px'; c.style.height = rowH + 'px'; c.dataset.letter = T(this.gate!.options[i].key) })
+        this.cells.forEach((c, i) => { c.style.left = (w / 2 + 14) + 'px'; c.style.width = (w - 64) + 'px'; c.style.top = rowH * i + 'px'; c.style.height = rowH + 'px'; c.dataset.letter = T(this.gate!.options[i].key) })
         this.seps.forEach(s => { s.hidden = true })
       } else if (this.cells.length) {
         const c = this.cells[0]
         c.style.left = w / 2 + 'px'; c.style.width = (w - 16) + 'px'; c.style.top = '0'; c.style.height = '100%'
       }
       this.fitPlates()
+      this.cropFigures() // labels grew to their shown size: crop and fit once more
+      this.fitPlates()
+      this.onFigures?.(this.figureOutlines())
     })
   }
   /** crop each diagram to what it draws (plus a margin). Side-by-side diagrams share one box, so their relative
@@ -176,7 +194,9 @@ export class GateOverlay {
   private cropFigures(): void {
     if (!this.figs.length) return
     const boxes = this.figs.map(f => f.bounds())
-    if (boxes.length === 1) { this.figs[0].setCrop(boxes[0]); return }
+    // one shared box keeps the choices at one scale (Gate 1 compares lengths); stacked on a phone, the angle choices
+    // (Gate 2) each fill their own row instead, or they would be too small to read
+    if (boxes.length === 1 || (this.stacked && this.gateIndex !== 0)) { this.figs.forEach((f, i) => f.setCrop(boxes[i])); return }
     const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y))
     const x1 = Math.max(...boxes.map(b => b.x + b.w)), y1 = Math.max(...boxes.map(b => b.y + b.h))
     for (const f of this.figs) f.setCrop({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
@@ -191,19 +211,39 @@ export class GateOverlay {
       cell.style.setProperty('--ph', s.h.toFixed(0) + 'px')
     })
   }
-  /** lines the strip needs for this gate's longest message at the current width (1 or 2) */
+  /** each figure's triangle corners in page px, from the laid-out offsets (no transforms, so an entrance in flight
+   *  does not move them) */
+  figureOutlines(): [number, number][][] {
+    const out: [number, number][][] = []
+    const P = this.panel, F = this.fig
+    if (P.classList.contains('is-portrait')) return out // the drawing is not over the door: no blocks
+    this.figs.forEach((f, i) => {
+      const cell = this.cells[i], o = f.outline()
+      if (!cell || !o) return
+      const x0 = P.offsetLeft + F.offsetLeft + cell.offsetLeft - cell.offsetWidth / 2 + f.el.offsetLeft
+      const y0 = P.offsetTop + F.offsetTop + cell.offsetTop + f.el.offsetTop
+      out.push(o.map(([x, y]) => { const [sx, sy] = f.toStage(x, y); return [x0 + sx, y0 + sy] as [number, number] }))
+    })
+    return out
+  }
+  /** lines the box needs at the current width for the longest thing it shows here (question, hints, success) */
   private msgLines(): number {
     const g = this.gate
-    if (!g) return 1
     const cs = getComputedStyle(this.msg)
     const px = parseFloat(cs.fontSize) || 16
     const ctx = (measureCtx ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return 2
-    const avail = this.msg.clientWidth - px * 2.4 - 8
-    const display = getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily
-    const fits = (text: string, font: string) => { ctx.font = font; return ctx.measureText(text).width <= avail }
-    const ui = `600 ${px}px ${cs.fontFamily}`
-    return g.hints.every(h => fits(T('tryAgainHint', { hint: T(h) }), ui)) && fits(T(g.success), `700 ${px * 1.12}px ${display}`) ? 1 : 2
+    const avail = this.panel.clientWidth * 0.956 - px * 1.2 - 4
+    const font = `700 ${px}px ${getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily}`
+    ctx.font = font
+    const lines = (text: string, scale = 1) => Math.ceil((ctx.measureText(text).width * scale) / avail)
+    const texts = [this.q.textContent ?? '']
+    let most = lines(texts[0])
+    if (g) {
+      for (const h of g.hints) most = Math.max(most, lines(T('tryAgainHint', { hint: T(h) }), 0.9))
+      most = Math.max(most, lines(T(g.success), 0.9))
+    }
+    return Math.max(1, Math.min(3, most))
   }
   /** the panel, then the figure in 180 ms */
   introduce(): Promise<void> {
@@ -228,16 +268,34 @@ export class GateOverlay {
   }
   get isEnabled(): boolean { return this.enabled }
 
-  /** one message at a time in the reserved strip */
-  message(text: string, kind: 'hint' | 'ok' | 'demo' | 'note'): void {
-    const el = this.msgText
-    gsap.killTweensOf(el)
-    this.msg.classList.remove('is-hint', 'is-ok', 'is-demo', 'is-note')
-    this.msg.classList.add('is-' + kind)
-    el.textContent = text
-    enter(el, { y: 6, dur: DUR.NORMAL })
+  /** ONE box: it shows the question, or (in place of the question) what the voice says next: try again + hint, the
+   *  solved equation. The box fits its words and takes the state's colour; the swap is a quick fade and settle
+   *  (opacity and transform only). `syncFrom`: words from that index on light up with the voice (pass the returned
+   *  listener to Voice.say); the words before it (e.g. "Try again.") show at once. */
+  message(text: string, kind: 'hint' | 'ok' | 'demo' | 'note', syncFrom = -1): OnWord {
+    const dim = wordSpans(this.msgText, text, syncFrom)
+    this.swapBox(() => { this.q.hidden = true; this.msgText.hidden = false; this.panel.dataset.state = kind })
+    return (i, n) => lightWords(dim, i, n)
   }
-  clearMessage(): void { void exit(this.msgText) }
+  /** the question's words light up as it is read */
+  syncQuestion(): OnWord {
+    const dim = wordSpans(this.q, this.q.textContent ?? '', 0)
+    return (i, n) => lightWords(dim, i, n)
+  }
+  /** back to the question */
+  clearMessage(): void {
+    if (!this.panel.dataset.state) return
+    this.swapBox(() => { this.msgText.hidden = true; this.q.hidden = false; delete this.panel.dataset.state })
+  }
+  private swapBox(change: () => void): void {
+    const box = this.msg
+    gsap.killTweensOf(box)
+    const tl = gsap.timeline()
+    tl.to(box, { opacity: 0, scale: Motion.reduced ? 1 : 0.94, duration: d(0.09), ease: EASE.IN })
+    tl.add(change)
+    tl.fromTo(box, { opacity: 0, scale: Motion.reduced ? 1 : 0.9 }, { opacity: 1, scale: 1, duration: d(0.24), ease: Motion.reduced ? EASE.OUT : 'back.out(2)' })
+    this.timelines.push(tl)
+  }
 
   /** wrong: only the chosen switch compresses 80 ms and returns over 160 ms; its amber ring pulses and stays lit
    *  (with the amber dome) until the next attempt starts. No icons. */
@@ -301,37 +359,42 @@ export class GateOverlay {
   private clearMarks(): void { for (const f of this.figs) f.clearMarks() }
 
   /** the second hint's marking animation (repeated on later errors) */
-  hintMarks(): void {
+  hintMarks(at: (word: string, nth?: number) => number | null = () => null): void {
     const g = this.gateIndex
+    // each step starts on the word that names it (the spoken hint), else at its own fixed time
+    const on = (word: string, fallback: number, nth = 1) => { const t = at(word, nth); return t === null ? fallback : t }
     this.clearMarks()
     const tl = gsap.timeline()
     this.timelines.push(tl)
     let all: HTMLElement[] = []
     switch (g) {
       case 0: // trace each side across all three triangles in the same order
-        ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ fig: 'all', part }], HINT, k * 0.45, 0.4)) })
-        this.fadeOut(tl, all, 2.2); break
+        { const t0 = on('three', 0); ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ fig: 'all', part }], HINT, t0 + k * 0.45, 0.4)) })
+        this.fadeOut(tl, all, t0 + 2.2) } break
       case 1: // pulse the angle arcs in every choice equally
-        this.pulseMarks(tl, [{ fig: 'all', part: 'arc' }], HINT, 0); break
+        this.pulseMarks(tl, [{ fig: 'all', part: 'arc' }], HINT, on('angles', 0)); break
       case 2: // pulse the square
-        this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0); break
+        this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, on('right', 0)); break
       case 3: // the matching ticks, then both base arcs
         this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0)
-        this.pulseMarks(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], HINT, 1.0); break
+        this.pulseMarks(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], HINT, on('divide', 1.0)); break
       case 4: // all three matching ticks together
-        this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0); break
+        this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, on('side', 0)); break
       case 5: // AB, BD, AD together, then the square at A (the x wedge stays distinct)
+        { const t1 = on('whole', 0.7)
         all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, prim: { t: 'line', part: 'ab', a: [110, 43], b: [302.258, 154] } }, { fig: 0, part: 'ad' }], HINT, 0, 0.5)
-        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0.7))
-        this.fadeOut(tl, all, 2.4); break
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, t1))
+        this.fadeOut(tl, all, t1 + 1.7) } break
       case 6: // the two legs, then the square
-        all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, part: 'ca' }], HINT, 0, 0.45)
-        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, 0.6))
-        this.fadeOut(tl, all, 2.3); break
+        { const t0 = on('6', 0), t1 = Math.max(t0 + 0.6, on('8', 0.6) + 0.5)
+        all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, part: 'ca' }], HINT, t0, 0.45)
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, t1))
+        this.fadeOut(tl, all, t1 + 1.7) } break
       default: // the sloping 13 cm side, then the 5 cm leg
-        all = this.draw(tl, [{ fig: 0, part: 'bc' }], HINT, 0, 0.45)
-        all = all.concat(this.draw(tl, [{ fig: 0, part: 'ab' }], HINT, 0.55, 0.35))
-        this.fadeOut(tl, all, 2.3)
+        { const t0 = on('13', 0), t1 = Math.max(t0 + 0.55, on('subtract', 0.55))
+        all = this.draw(tl, [{ fig: 0, part: 'bc' }], HINT, t0, 0.45)
+        all = all.concat(this.draw(tl, [{ fig: 0, part: 'ab' }], HINT, t1, 0.35))
+        this.fadeOut(tl, all, t1 + 1.75) }
     }
   }
 
@@ -402,7 +465,7 @@ export class GateOverlay {
   unmount(): void {
     for (const t of this.timelines) t.kill()
     this.timelines = []
-    if (this.panel) gsap.killTweensOf([this.panel, this.fig, this.labelsRow, this.msgText])
+    if (this.panel) gsap.killTweensOf([this.panel, this.fig, this.labelsRow, this.msgText, this.msg])
     this.root.textContent = ''
     this.root.hidden = true
     this.cells = []; this.labels = []; this.seps = []; this.switches = []; this.figs = []

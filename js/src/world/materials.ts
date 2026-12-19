@@ -113,14 +113,19 @@ void main() {
   vec3 R = reflect(-V, N);
   vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(-0.05, 0.6, R.y));
   float key = 1.0 - smoothstep(0.010, 0.028, e);
-  float rim = smoothstep(0.028, 0.04, e) * (1.0 - smoothstep(0.04, 0.10, e));
-  float bevel = smoothstep(0.03, 0.09, e) * (1.0 - smoothstep(0.09, 0.2, e));
+  // plain glass (no cut) shows its thickness: a wider lit rim and bevel round the outline
+  float plain = 1.0 - step(0.5, uPattern);
+  float rim = smoothstep(0.028, 0.04, e) * (1.0 - smoothstep(0.04 + 0.05 * plain, 0.10 + 0.06 * plain, e));
+  float bevel = smoothstep(0.03, 0.09, e) * (1.0 - smoothstep(0.09 + 0.08 * plain, 0.2 + 0.14 * plain, e));
   float g = vLocal.x * 0.42 + vLocal.y;
   float band = abs(fract(g * 0.23 + 0.31) - 0.5);
   float glint = (1.0 - smoothstep(0.012, 0.05, band)) * 0.35 + (1.0 - smoothstep(0.004, 0.016, abs(band - 0.09))) * 0.25;
   float sweep = exp(-pow((g - uSweep) * 2.4, 2.0));
   vec3 deep = pow(uTint, vec3(1.8));
   vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.12 + 0.5 * fres);
+  // plain glass: lighter towards the top like a lit slab, with the sky's reflection sliding across its face
+  float up = clamp(vLocal.y / max(0.2, 2.0 * uHalf.y) + 0.5, 0.0, 1.0);
+  col = mix(col, col * mix(0.86, 1.14, up) + sky * 0.16 * smoothstep(0.2, 0.9, up), plain);
   float a = 1.0;
   col = mix(col, uRim, rim * 0.85);
   col += vec3(0.16) * bevel;
@@ -167,8 +172,11 @@ export class Materials {
   readonly metal: THREE.MeshStandardMaterial
   readonly rail: THREE.MeshStandardMaterial
   readonly shadow: THREE.MeshBasicMaterial
-  /** the gate leaves' inner faces: dark glass the maths is drawn on */
+  /** the gate leaves' faces: pale glass the maths is drawn on */
   readonly gateFace: THREE.MeshStandardMaterial
+  /** every other door piece, a step deeper, so the puzzle reads at a glance */
+  readonly gateFaceAlt: THREE.MeshStandardMaterial
+  readonly gateFaceMid: THREE.MeshStandardMaterial
 
   constructor() {
     this.shared = {
@@ -176,20 +184,22 @@ export class Materials {
       uSkyHor: { value: new THREE.Color('#F1F7FF') },
       uSun: { value: new THREE.Color('#FFF4E0') },
     }
-    this.ball = new THREE.MeshStandardMaterial({ color: '#F2F6FA', metalness: 0.55, roughness: 0.16, emissive: new THREE.Color('#5E6E7A'), emissiveIntensity: 0.45 })
+    this.ball = new THREE.MeshStandardMaterial({ color: '#EEF2F6', metalness: 0.9, roughness: 0.1, emissive: new THREE.Color('#5A6773'), emissiveIntensity: 0.5, envMapIntensity: 1.3 })
     this.ballPulse = new THREE.MeshStandardMaterial({ color: '#FFE7B0', metalness: 0.9, roughness: 0.18, emissive: new THREE.Color('#FFB547'), emissiveIntensity: 0.55 })
     this.shard = new THREE.MeshStandardMaterial({ color: '#B4F0F6', metalness: 0.1, roughness: 0.08, transparent: true, opacity: 1, vertexColors: true, depthWrite: false, side: THREE.DoubleSide })
     this.disk = new THREE.MeshStandardMaterial({ color: '#0F2C52', metalness: 0.35, roughness: 0.32 })
     this.diskRing = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.55 })
     this.metal = new THREE.MeshStandardMaterial({ color: '#C9D8E6', metalness: 0.85, roughness: 0.22 })
     this.rail = new THREE.MeshStandardMaterial({ color: '#16385F', metalness: 0.55, roughness: 0.3 })
-    this.gateFace = new THREE.MeshStandardMaterial({ color: '#0B1F3A', metalness: 0.55, roughness: 0.18, emissive: new THREE.Color('#0A2A4A'), emissiveIntensity: 0.35 })
+    this.gateFace = new THREE.MeshStandardMaterial({ color: '#F2F8FC', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#E8F2F8'), emissiveIntensity: 0.5 })
+    this.gateFaceAlt = new THREE.MeshStandardMaterial({ color: '#C4DBEE', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#B6D0E6'), emissiveIntensity: 0.42 })
+    this.gateFaceMid = new THREE.MeshStandardMaterial({ color: '#E2EEF7', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#D7E7F2'), emissiveIntensity: 0.46 })
     this.shadow = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, opacity: 0.55, color: '#0B2240' })
   }
 
   setEnv(env: THREE.Texture | null): void {
     this.env = env
-    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace]
+    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace, this.gateFaceAlt, this.gateFaceMid]
     for (const m of all) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { (m as THREE.MeshStandardMaterial).envMap = env; m.needsUpdate = true }
   }
 
@@ -215,18 +225,18 @@ export class Materials {
       case 'Cobalt': m = std({ color: '#1A2A3A', metalness: 0.35, roughness: 0.4 }); break
       case 'Pearl': m = std({ color: '#E2F6FF', metalness: 0.45, roughness: 0.22, emissive: new THREE.Color('#9FE8FF'), emissiveIntensity: 0.18 }); break
       case 'Accent': m = std({ color: '#7FF3FF', metalness: 0.1, roughness: 0.3, emissive: new THREE.Color('#7FF3FF'), emissiveIntensity: 0.9 }); break
-      case 'Glacier': m = std({ color: '#6E7E8C', metalness: 0.55, roughness: 0.2 }); break
+      case 'Glacier': m = std({ color: '#93A2B0', metalness: 0.45, roughness: 0.16 }); break
       case 'Edge': m = std({ color: '#7DF3FF', metalness: 0.25, roughness: 0.16, emissive: new THREE.Color('#38C6D6'), emissiveIntensity: 0.35 }); break
       case 'Facet': m = std({ color: '#1BB2DC', metalness: 0.5, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0E86B0'), emissiveIntensity: 0.45 }); break
       case 'Spark': m = std({ color: '#FFC35C', metalness: 0.55, roughness: 0.2, flatShading: true, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.45 }); break
       case 'Refill': m = std({ color: '#16D2BC', metalness: 0.38, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0BA592'), emissiveIntensity: 0.5 }); break
       // door leaves: one finish per door design
-      case 'Door0': m = std({ color: '#5E6E7E', metalness: 0.35, roughness: 0.55 }); break
-      case 'Door1': m = std({ color: '#6A5E86', metalness: 0.3, roughness: 0.55 }); break
-      case 'Door2': m = std({ color: '#4E7A72', metalness: 0.3, roughness: 0.58 }); break
-      case 'Door3': m = std({ color: '#86705A', metalness: 0.35, roughness: 0.5 }); break
-      case 'Door4': m = std({ color: '#6A6E78', metalness: 0.4, roughness: 0.5 }); break
-      case 'Door5': m = std({ color: '#7A6650', metalness: 0.3, roughness: 0.55 }); break
+      case 'Door0': m = std({ color: '#DCE6EE', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#DCE6EE'), emissiveIntensity: 0.28 }); break
+      case 'Door1': m = std({ color: '#E2DEEE', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#E2DEEE'), emissiveIntensity: 0.28 }); break
+      case 'Door2': m = std({ color: '#D8ECE6', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#D8ECE6'), emissiveIntensity: 0.28 }); break
+      case 'Door3': m = std({ color: '#ECE4DA', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#ECE4DA'), emissiveIntensity: 0.28 }); break
+      case 'Door4': m = std({ color: '#E0E4EA', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#E0E4EA'), emissiveIntensity: 0.28 }); break
+      case 'Door5': m = std({ color: '#EAE2D6', metalness: 0.08, roughness: 0.5, emissive: new THREE.Color('#EAE2D6'), emissiveIntensity: 0.28 }); break
       case 'Breakable': m = this.glass(2.11, 1.28); break
       default: m = std({ color: '#AFC6DA', metalness: 0.3, roughness: 0.4 })
     }

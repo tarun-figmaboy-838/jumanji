@@ -1,30 +1,46 @@
 // Glass destruction, driven by the real contact point. Timeline per hit (ms after contact):
-//    0 -  45  uneven radial fissures grow out from the hit (sheet-local crack lines)
-//   45        the sheet is swapped for its fracture cells, still in place (thin extruded rims)
-//   ~60 - 100 the innermost cells leave: a small hole is open by 100 ms
+//    0 -  45  uneven radial fissures grow out from the hit; a white flash and a spray of glitter leave the contact
+//   45        the sheet is swapped for its fracture cells, still in place (thick glass with bright edges)
+//   ~60 - 100 the innermost cells and a handful of small chips leave: a hole is open by 100 ms
 //  100 - 250  every other cell detaches, nearest first: the whole sheet or arm is clear by 250 ms
-//        750  every fragment has faded and is retired
-// 12-24 cells per hit, launched forward and sideways (away from the route) with a little spin and gravity.
-// Slots are pooled: each is one draw call whose vertices are rewritten on the CPU each frame.
+//  250 - 750  the pieces tumble with spin and gravity; those over the deck land, bounce once, skid and lie flat
+//  after      debris stays on the deck until the camera has passed it (at most 5 s), then fades in 0.3 s
+// 12-24 cells per hit plus 10-14 chips. Slots are pooled: each is one draw call whose vertices are rewritten on the
+// CPU only while a piece in it moves. Glitter is one shared point cloud; the flash is a pooled sprite.
 import * as THREE from 'three'
-import { fracture, mulberry32, type Cell } from '../game/fracture.ts'
+import { fracture, mulberry32 } from '../game/fracture.ts'
 import type { Materials } from './materials.ts'
+import { BEND_GLSL, bendUniforms } from './bend.ts'
 
 const MAX_CELLS = 24
+const MAX_CHIPS = 14
 const MAX_POLY = 12
-const VERTS_PER_CELL = (MAX_POLY - 2) * 3 * 2 + MAX_POLY * 6
-const SLOT_VERTS = MAX_CELLS * VERTS_PER_CELL
+const CELL_VERTS = (MAX_POLY - 2) * 3 * 2 + MAX_POLY * 6
+const CHIP_VERTS = 3 * 2 + 3 * 6
+const SLOT_VERTS = MAX_CELLS * CELL_VERTS + MAX_CHIPS * CHIP_VERTS
+/** half the deck's width (the simulation's deck test uses the same) */
+const DECK_HALF = 3.5
+/** debris lies on the deck at most this long (s) */
+const LINGER = 5
+const FADE = 0.3
+const GRAV = 9.8
+
+const enum St { Wait, Fly, Skid, Rest, Gone }
 
 interface Frag {
-  n: number            // vertex count used
-  local: Float32Array  // vertex positions relative to the cell centre (sheet axes)
+  off: number          // first vertex in the slot
+  n: number            // vertex count
+  local: Float32Array  // vertex positions relative to the piece's centre (sheet axes)
   nrm: Float32Array    // normals (sheet axes)
+  shade: number        // face brightness: every facet catches the light a little differently
+  rest: number         // height of its centre when it lies flat on the deck
   pos: THREE.Vector3
   q: THREE.Quaternion
+  flat: THREE.Quaternion
   vel: THREE.Vector3
   spin: THREE.Vector3
   release: number      // seconds after contact
-  moving: boolean
+  st: St
 }
 
 interface Slot {
@@ -35,9 +51,12 @@ interface Slot {
   lineMat: THREE.LineBasicMaterial
   lineCount: number
   frags: Frag[]
+  used: number
   t: number
   active: boolean
   swapAt: number
+  fadeAt: number
+  hitZ: number
   onSwap: (() => void) | null
 }
 
@@ -50,11 +69,14 @@ export interface ShatterSource {
 
 export class Shatter {
   private slots: Slot[] = []
-  private next = 0
   reduced = false
+  /** is there deck under (x, z)? (the simulation's test) */
+  deck: (x: number, z: number) => boolean = () => true
   private rnd = mulberry32(99)
+  private sparks: Sparks
+  private flashes: { s: THREE.Sprite; t: number; size: number }[] = []
 
-  constructor(scene: THREE.Scene, mats: Materials, count = 8) {
+  constructor(scene: THREE.Scene, mats: Materials, count = 14) {
     for (let i = 0; i < count; i++) {
       const geo = new THREE.BufferGeometry()
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SLOT_VERTS * 3), 3).setUsage(THREE.DynamicDrawUsage))
@@ -63,31 +85,55 @@ export class Shatter {
       geo.setDrawRange(0, 0)
       const mat = mats.shard.clone()
       mat.envMap = mats.env
+      mat.depthWrite = true
       const mesh = new THREE.Mesh(geo, mat)
       mesh.frustumCulled = false
       mesh.visible = false
       mesh.renderOrder = 3
       const lg = new THREE.BufferGeometry()
       lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(160 * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage))
-      const lineMat = new THREE.LineBasicMaterial({ color: '#F4FFFF', transparent: true, opacity: 0.95, depthWrite: false })
+      const lineMat = new THREE.LineBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.95, depthWrite: false })
       const lines = new THREE.LineSegments(lg, lineMat)
       lines.frustumCulled = false
       lines.visible = false
       lines.renderOrder = 4
       scene.add(mesh, lines)
-      this.slots.push({ mesh, geo, mat, lines, lineMat, lineCount: 0, frags: [], t: 0, active: false, swapAt: 0.045, onSwap: null })
+      this.slots.push({ mesh, geo, mat, lines, lineMat, lineCount: 0, frags: [], used: 0, t: 0, active: false, swapAt: 0.045, fadeAt: -1, hitZ: 0, onSwap: null })
+    }
+    this.sparks = new Sparks(scene)
+    const tex = flashTexture()
+    for (let i = 0; i < 4; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: '#FFFFFF', transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }))
+      s.visible = false
+      s.renderOrder = 6
+      scene.add(s)
+      this.flashes.push({ s, t: 1, size: 1 })
     }
   }
 
   setEnv(env: THREE.Texture | null): void { for (const s of this.slots) { s.mat.envMap = env; s.mat.needsUpdate = true } }
 
+  /** glitter and a flash at a point (a crystal pickup uses it without breaking any glass) */
+  sparkle(at: THREE.Vector3, push: THREE.Vector3, count: number, color?: THREE.Color): void {
+    this.sparks.emit(at, push, this.reduced ? Math.ceil(count * 0.4) : count, this.rnd, color)
+    this.flash(at, 0.9)
+  }
+
+  private flash(at: THREE.Vector3, size: number): void {
+    const f = this.flashes.reduce((a, b) => (b.t > a.t ? b : a))
+    f.s.position.copy(at)
+    f.t = 0
+    f.size = this.reduced ? size * 0.6 : size
+    f.s.visible = true
+  }
+
   /**
    * Break a sheet at a world point. `push` is the travel direction of whatever hit it (ball or player);
-   * `away` pushes fragments off the route. onSwap fires when the intact sheet must disappear (45 ms).
+   * pieces also drift off the route sideways. onSwap fires when the intact sheet must disappear (45 ms).
    */
   spawn(src: ShatterSource, hitWorld: THREE.Vector3, push: THREE.Vector3, seed: number, onSwap: () => void, crash = false): void {
-    const slot = this.slots[this.next]
-    this.next = (this.next + 1) % this.slots.length
+    // a free slot, else the oldest (its sheet is hidden at once)
+    const slot = this.slots.find(s => !s.active) ?? this.slots.reduce((a, b) => (b.t > a.t ? b : a))
     if (slot.active) slot.onSwap?.()
     src.sheet.updateWorldMatrix(true, false)
     const M = src.sheet.matrixWorld
@@ -99,7 +145,46 @@ export class Shatter {
     M.decompose(sheetP, sheetQ, _s)
     const half = src.t / 2
     const maxD = fr.cells.reduce((a, c) => Math.max(a, c.dist), 0.001)
-    slot.frags = fr.cells.slice(0, MAX_CELLS).map(c => this.makeFrag(c, half, M, sheetQ, fr.hx, fr.hy, maxD, push, crash))
+    const r = this.rnd
+    slot.frags = []
+    let off = 0
+    for (const c of fr.cells.slice(0, MAX_CELLS)) {
+      const n = Math.min(MAX_POLY, c.pts.length / 2)
+      const pts: number[] = []
+      for (let i = 0; i < n; i++) pts.push(c.pts[i * 2] - c.cx, c.pts[i * 2 + 1] - c.cy)
+      const near = 1 - c.dist / maxD
+      const release = c.ring === 0 ? 0.06 + r() * 0.035 : 0.1 + 0.15 * Math.min(1, c.dist / maxD)
+      const f = this.piece(pts, half, c.cx, c.cy, M, sheetQ, off, release)
+      // outward in the sheet plane, forward along the hit, and off the route sideways
+      const out = _a.set(c.cx - fr.hx, c.cy - fr.hy, 0)
+      if (out.lengthSq() < 1e-6) out.set(r() - 0.5, r() - 0.5, 0)
+      out.normalize().applyQuaternion(sheetQ)
+      f.vel.copy(out).multiplyScalar(1.1 + near * 2.4 + r() * 0.9)
+      f.vel.addScaledVector(push, (crash ? 2.6 : 1.5) + r() * 1.8)
+      f.vel.x += Math.sign(f.pos.x || r() - 0.5) * (0.5 + r() * 1.0)
+      f.vel.y += 0.4 + r() * 0.9
+      f.spin.set(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(4 + r() * 9)
+      slot.frags.push(f)
+      off += f.n
+    }
+    // small chips thrown straight out of the contact
+    const chips = this.reduced ? 6 : 10 + Math.floor(r() * 5)
+    for (let i = 0; i < chips; i++) {
+      const a = r() * Math.PI * 2, d = r() * 0.1
+      const cx = fr.hx + Math.cos(a) * d, cy = fr.hy + Math.sin(a) * d
+      const size = 0.025 + r() * 0.055, a0 = r() * Math.PI * 2
+      const pts = [0, 1, 2].map(k => a0 + k * 2.1 + r() * 0.5).flatMap(t => {
+        const rr = size * (0.6 + r() * 0.6)
+        return [Math.cos(t) * rr, Math.sin(t) * rr]
+      })
+      const f = this.piece(pts, Math.min(half, 0.02), cx, cy, M, sheetQ, off, 0.05 + r() * 0.03)
+      f.vel.set(r() - 0.5, r() - 0.3, r() - 0.5).normalize().multiplyScalar(1.5 + r() * 2.5).addScaledVector(push, 2.5 + r() * 3.5)
+      f.vel.y += 0.8 + r() * 1.2
+      f.spin.set(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(10 + r() * 16)
+      slot.frags.push(f)
+      off += f.n
+    }
+    slot.used = off
     // crack lines in world space (drawn progressively)
     const lp = slot.lines.geometry.getAttribute('position') as THREE.BufferAttribute
     let k = 0
@@ -117,24 +202,29 @@ export class Shatter {
     slot.lines.visible = true
     slot.lineMat.opacity = 0.95
     slot.t = 0
+    slot.fadeAt = -1
+    slot.hitZ = hitWorld.z
     slot.active = true
     slot.swapAt = this.reduced ? 0.02 : 0.045
     slot.onSwap = onSwap
     slot.mesh.visible = false
-    slot.mat.opacity = 1
-    // solid shards in the deep shade of the obstacle they broke from
+    slot.mat.opacity = 0.94
+    // the pieces keep the glass's own tint, a little deeper so they read against a bright sky
     const tint = ((src.sheet as THREE.Mesh).material as THREE.ShaderMaterial).uniforms?.uTint?.value as THREE.Color | undefined
-    if (tint) slot.mat.color.setRGB(Math.pow(tint.r, 1.8), Math.pow(tint.g, 1.8), Math.pow(tint.b, 1.8), THREE.LinearSRGBColorSpace)
-    this.writeSlot(slot)
+    if (tint) slot.mat.color.setRGB(Math.pow(tint.r, 1.3), Math.pow(tint.g, 1.3), Math.pow(tint.b, 1.3), THREE.LinearSRGBColorSpace)
+    // a little of its own light, so a piece turned away from the sun never goes dark
+    slot.mat.emissive.copy(slot.mat.color).multiplyScalar(0.28)
+    this.write(slot, true)
+    // glitter and a white flash at the contact
+    this.sparks.emit(hitWorld, push, this.reduced ? 14 : crash ? 52 : 38, r)
+    this.flash(hitWorld, crash ? 1.5 : 1.15)
   }
 
-  private makeFrag(c: Cell, half: number, M: THREE.Matrix4, sheetQ: THREE.Quaternion, hx: number, hy: number, maxD: number, push: THREE.Vector3, crash: boolean): Frag {
-    const n = Math.min(MAX_POLY, c.pts.length / 2)
-    const pts: number[] = []
-    for (let i = 0; i < n; i++) pts.push(c.pts[i * 2] - c.cx, c.pts[i * 2 + 1] - c.cy)
+  /** one extruded piece: front and back faces (fan) and its rim */
+  private piece(pts: number[], half: number, cx: number, cy: number, M: THREE.Matrix4, sheetQ: THREE.Quaternion, off: number, release: number): Frag {
+    const n = pts.length / 2
     const verts: number[] = [], nrms: number[] = []
     const th = half * 0.9
-    // front and back faces (fan) and the thin rim (sides)
     for (const side of [1, -1]) {
       for (let i = 1; i < n - 1; i++) {
         const idx = side > 0 ? [0, i, i + 1] : [0, i + 1, i]
@@ -149,48 +239,48 @@ export class Shatter {
       const quad = [[x0, y0, th], [x1, y1, th], [x1, y1, -th], [x0, y0, th], [x1, y1, -th], [x0, y0, -th]]
       for (const q of quad) { verts.push(q[0], q[1], q[2]); nrms.push(nx, ny, 0) }
     }
-    const pos = new THREE.Vector3(c.cx, c.cy, 0).applyMatrix4(M)
     const r = this.rnd
-    // outward in the sheet plane, forward along the hit, and off the route sideways
-    const out = new THREE.Vector3(c.cx - hx, c.cy - hy, 0)
-    if (out.lengthSq() < 1e-6) out.set(r() - 0.5, r() - 0.5, 0)
-    out.normalize().applyQuaternion(sheetQ)
-    const near = 1 - c.dist / maxD
-    const vel = out.multiplyScalar(1.2 + near * 2.2 + r() * 0.8)
-    vel.addScaledVector(push, (crash ? 2.6 : 1.4) + r() * 1.6)
-    vel.x += Math.sign(pos.x || r() - 0.5) * (0.6 + r() * 1.0)
-    vel.y += 0.5 + r() * 0.8
-    const spin = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(4 + r() * 8)
-    const release = c.ring === 0 ? 0.06 + r() * 0.035 : 0.1 + 0.15 * Math.min(1, c.dist / maxD)
-    return { n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), pos, q: sheetQ.clone(), vel, spin, release: this.reduced ? release * 0.6 : release, moving: false }
+    return {
+      off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.72 + r() * 0.4, rest: th + 0.004,
+      pos: new THREE.Vector3(cx, cy, 0).applyMatrix4(M), q: sheetQ.clone(), flat: new THREE.Quaternion(), vel: new THREE.Vector3(), spin: new THREE.Vector3(),
+      release: this.reduced ? release * 0.6 : release, st: St.Wait,
+    }
   }
 
-  private writeSlot(s: Slot): void {
+  /** rewrite the vertices of the pieces that moved (all of them when `all`) */
+  private write(s: Slot, all: boolean): void {
     const P = s.geo.getAttribute('position') as THREE.BufferAttribute
     const N = s.geo.getAttribute('normal') as THREE.BufferAttribute
     const C = s.geo.getAttribute('color') as THREE.BufferAttribute
     const pa = P.array as Float32Array, na = N.array as Float32Array, ca = C.array as Float32Array
-    let o = 0
     for (const f of s.frags) {
-      const faces = f.n - (f.n - 0) // all
-      for (let i = 0; i < faces; i++) {
-        _v.set(f.local[i * 3], f.local[i * 3 + 1], f.local[i * 3 + 2]).applyQuaternion(f.q).add(f.pos)
-        _n.set(f.nrm[i * 3], f.nrm[i * 3 + 1], f.nrm[i * 3 + 2]).applyQuaternion(f.q)
-        pa[o * 3] = _v.x; pa[o * 3 + 1] = _v.y; pa[o * 3 + 2] = _v.z
-        na[o * 3] = _n.x; na[o * 3 + 1] = _n.y; na[o * 3 + 2] = _n.z
-        const rim = Math.abs(f.nrm[i * 3 + 2]) < 0.5
-        ca[o * 3] = rim ? 1.25 : 0.62; ca[o * 3 + 1] = rim ? 1.3 : 0.95; ca[o * 3 + 2] = rim ? 1.3 : 1.0
-        o++
+      if (!all && (f.st === St.Wait || f.st === St.Rest)) continue
+      _mf.compose(f.pos, f.q, _one)
+      _mr.makeRotationFromQuaternion(f.q)
+      const gone = f.st === St.Gone
+      for (let i = 0; i < f.n; i++) {
+        const o = (f.off + i) * 3
+        if (gone) { pa[o] = pa[o + 1] = pa[o + 2] = 0; continue }
+        _v.set(f.local[i * 3], f.local[i * 3 + 1], f.local[i * 3 + 2]).applyMatrix4(_mf)
+        _n.set(f.nrm[i * 3], f.nrm[i * 3 + 1], f.nrm[i * 3 + 2]).applyMatrix4(_mr)
+        pa[o] = _v.x; pa[o + 1] = _v.y; pa[o + 2] = _v.z
+        na[o] = _n.x; na[o + 1] = _n.y; na[o + 2] = _n.z
+        if (all) {
+          // bright, slightly cool edges; faces in the piece's own shade
+          const rim = Math.abs(f.nrm[i * 3 + 2]) < 0.5
+          ca[o] = rim ? 1.4 : f.shade * 0.94; ca[o + 1] = rim ? 1.48 : f.shade; ca[o + 2] = rim ? 1.52 : f.shade
+        }
       }
     }
-    s.geo.setDrawRange(0, o)
-    P.needsUpdate = true; N.needsUpdate = true; C.needsUpdate = true
-    P.clearUpdateRanges(); P.addUpdateRange(0, o * 3)
-    N.clearUpdateRanges(); N.addUpdateRange(0, o * 3)
-    C.clearUpdateRanges(); C.addUpdateRange(0, o * 3)
+    s.geo.setDrawRange(0, s.used)
+    P.needsUpdate = true; N.needsUpdate = true
+    P.clearUpdateRanges(); P.addUpdateRange(0, s.used * 3)
+    N.clearUpdateRanges(); N.addUpdateRange(0, s.used * 3)
+    if (all) { C.needsUpdate = true; C.clearUpdateRanges(); C.addUpdateRange(0, s.used * 3) }
   }
 
-  update(dt: number): void {
+  /** advance every effect; camZ is the camera's z (debris behind it is retired), pxPerM the point scale */
+  update(dt: number, camZ: number, pxPerM: number): void {
     for (const s of this.slots) {
       if (!s.active) continue
       s.t += dt
@@ -201,21 +291,203 @@ export class Shatter {
       s.lineMat.opacity = s.t < 0.1 ? 0.95 : Math.max(0, 0.95 - (s.t - 0.1) / 0.15)
       if (s.lineMat.opacity <= 0) s.lines.visible = false
       if (s.t >= s.swapAt) {
+        let moved = false, settled = true
         for (const f of s.frags) {
-          if (s.t < f.release) continue
-          f.moving = true
-          f.vel.y -= 9.8 * dt
-          f.pos.addScaledVector(f.vel, dt)
-          const a = f.spin.length() * dt
-          if (a > 0) { _q.setFromAxisAngle(_n.copy(f.spin).normalize(), a); f.q.premultiply(_q) }
+          if (f.st === St.Gone || f.st === St.Rest) continue
+          settled = false
+          if (f.st === St.Wait) { if (s.t < f.release) continue; f.st = St.Fly }
+          moved = true
+          if (f.st === St.Fly) this.fly(f, dt)
+          else this.skid(f, dt)
         }
-        this.writeSlot(s)
+        if (moved) this.write(s, false)
+        if (settled && s.fadeAt < 0 && s.t > 0.75) {
+          // everything has landed or gone: keep the debris until the camera is past it
+          if (s.hitZ > camZ + 2) { this.retire(s); continue }
+        }
       }
-      if (s.t > 0.55) s.mat.opacity = Math.max(0, 1 - (s.t - 0.55) / 0.2)
-      if (s.t >= 0.75) { s.active = false; s.mesh.visible = false; s.lines.visible = false }
+      if (s.fadeAt < 0 && (s.t > LINGER || s.hitZ > camZ + 6)) s.fadeAt = s.t
+      if (s.fadeAt >= 0) {
+        const k = (s.t - s.fadeAt) / FADE
+        s.mat.opacity = 0.94 * Math.max(0, 1 - k)
+        if (k >= 1) this.retire(s)
+      }
+    }
+    this.sparks.update(dt, pxPerM)
+    for (const f of this.flashes) {
+      if (!f.s.visible) continue
+      f.t += dt / 0.14
+      if (f.t >= 1) { f.s.visible = false; continue }
+      const e = 1 - (1 - f.t) * (1 - f.t)
+      f.s.scale.setScalar(f.size * (0.3 + 0.7 * e))
+      f.s.material.opacity = 0.95 * (1 - f.t) * (1 - f.t)
     }
   }
+
+  private fly(f: Frag, dt: number): void {
+    f.vel.y -= GRAV * dt
+    f.pos.addScaledVector(f.vel, dt)
+    const a = f.spin.length() * dt
+    if (a > 0) { _q.setFromAxisAngle(_n.copy(f.spin).normalize(), a); f.q.premultiply(_q) }
+    if (f.pos.y >= f.rest) return
+    if (f.pos.y > -0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
+      f.pos.y = f.rest
+      if (f.vel.y < -1.4) {
+        // one lively bounce, losing most of its energy and spin
+        f.vel.y *= -0.24; f.vel.x *= 0.55; f.vel.z *= 0.55
+        f.spin.multiplyScalar(0.4)
+      } else {
+        f.vel.y = 0
+        f.st = St.Skid
+        // lie flat on whichever face is nearer the deck
+        _n.set(0, 0, 1).applyQuaternion(f.q)
+        _q.setFromUnitVectors(_n, _a.set(0, _n.y >= 0 ? 1 : -1, 0))
+        f.flat.copy(_q).multiply(f.q)
+      }
+    } else if (f.pos.y < -8) f.st = St.Gone
+  }
+
+  private skid(f: Frag, dt: number): void {
+    const k = Math.exp(-7 * dt)
+    f.vel.x *= k; f.vel.z *= k
+    f.pos.x += f.vel.x * dt; f.pos.z += f.vel.z * dt
+    if (Math.abs(f.pos.x) > DECK_HALF || !this.deck(f.pos.x, f.pos.z)) { f.st = St.Fly; return } // over the edge
+    f.q.slerp(f.flat, 1 - Math.exp(-16 * dt))
+    if (f.vel.x * f.vel.x + f.vel.z * f.vel.z < 0.0025 && f.q.angleTo(f.flat) < 0.02) { f.q.copy(f.flat); f.st = St.Rest }
+  }
+
+  private retire(s: Slot): void {
+    s.active = false; s.mesh.visible = false; s.lines.visible = false
+    if (s.onSwap) { s.onSwap(); s.onSwap = null }
+  }
+
   activeCount(): number { return this.slots.filter(s => s.active).length }
-  clear(): void { for (const s of this.slots) { if (s.active) s.onSwap?.(); s.active = false; s.mesh.visible = false; s.lines.visible = false; s.onSwap = null } }
+  clear(): void {
+    for (const s of this.slots) { if (s.active) s.onSwap?.(); s.active = false; s.mesh.visible = false; s.lines.visible = false; s.onSwap = null }
+    this.sparks.clear()
+    for (const f of this.flashes) { f.s.visible = false; f.t = 1 }
+  }
 }
-const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion()
+
+// ---------------------------------------------------------------------------------------------------------- glitter
+const SPARK_MAX = 512
+
+/** tiny four-point glints that leave a contact, twinkle and fall: one shared point cloud, one draw call */
+class Sparks {
+  private pts: THREE.Points
+  private pos: Float32Array
+  private size: Float32Array
+  private alpha: Float32Array
+  private vel = new Float32Array(SPARK_MAX * 3)
+  private age = new Float32Array(SPARK_MAX)
+  private life = new Float32Array(SPARK_MAX)
+  private seed = new Float32Array(SPARK_MAX)
+  private head = 0
+  private mat: THREE.ShaderMaterial
+
+  constructor(scene: THREE.Scene) {
+    const g = new THREE.BufferGeometry()
+    this.pos = new Float32Array(SPARK_MAX * 3)
+    this.size = new Float32Array(SPARK_MAX)
+    this.alpha = new Float32Array(SPARK_MAX)
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage))
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { ...bendUniforms(), uScale: { value: 600 }, uColor: { value: new THREE.Color('#FFFFFF') } },
+      vertexShader: /* glsl */ `
+        attribute float aSize; attribute float aAlpha;
+        uniform float uScale;
+        varying float vAlpha;
+        ${BEND_GLSL}
+        void main() {
+          vAlpha = aAlpha;
+          vec4 mv = viewMatrix * bendWorld(modelMatrix * vec4(position, 1.0));
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = aAlpha > 0.003 ? clamp(aSize * uScale / max(0.2, -mv.z), 2.0, 64.0) : 0.0;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5;
+          float r = length(c) * 2.0;
+          float core = 1.0 - smoothstep(0.0, 0.55, r);
+          float star = max(1.0 - smoothstep(0.0, 0.09, abs(c.x)), 1.0 - smoothstep(0.0, 0.09, abs(c.y))) * (1.0 - smoothstep(0.2, 1.0, r));
+          float a = clamp(core + star * 0.8, 0.0, 1.0) * vAlpha;
+          gl_FragColor = vec4(uColor * a, a);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    })
+    this.pts = new THREE.Points(g, this.mat)
+    this.pts.frustumCulled = false
+    this.pts.renderOrder = 7
+    this.pts.visible = false
+    scene.add(this.pts)
+  }
+
+  emit(at: THREE.Vector3, push: THREE.Vector3, count: number, r: () => number, color?: THREE.Color): void {
+    if (color) this.mat.uniforms.uColor.value.copy(color).lerp(_white, 0.55)
+    else this.mat.uniforms.uColor.value.set('#FFFFFF')
+    for (let i = 0; i < count; i++) {
+      const k = this.head
+      this.head = (this.head + 1) % SPARK_MAX
+      this.pos[k * 3] = at.x; this.pos[k * 3 + 1] = at.y; this.pos[k * 3 + 2] = at.z
+      _d.set(r() - 0.5, r() - 0.35, r() - 0.5).normalize().multiplyScalar(1.5 + r() * 4.5).addScaledVector(push, 0.8 + r() * 2.2)
+      this.vel[k * 3] = _d.x; this.vel[k * 3 + 1] = _d.y; this.vel[k * 3 + 2] = _d.z
+      this.age[k] = 0
+      this.life[k] = 0.35 + r() * 0.55
+      this.seed[k] = r() * 6.28
+      this.size[k] = 0.03 + r() * 0.05
+      this.alpha[k] = 1
+    }
+    this.pts.visible = true
+  }
+
+  update(dt: number, pxPerM: number): void {
+    if (!this.pts.visible) return
+    this.mat.uniforms.uScale.value = pxPerM
+    const drag = Math.exp(-2.2 * dt)
+    let any = false
+    for (let k = 0; k < SPARK_MAX; k++) {
+      if (this.alpha[k] <= 0) continue
+      this.age[k] += dt
+      const u = this.age[k] / this.life[k]
+      if (u >= 1) { this.alpha[k] = 0; continue }
+      any = true
+      const i = k * 3
+      this.vel[i] *= drag; this.vel[i + 1] = this.vel[i + 1] * drag - 6 * dt; this.vel[i + 2] *= drag
+      this.pos[i] += this.vel[i] * dt; this.pos[i + 1] += this.vel[i + 1] * dt; this.pos[i + 2] += this.vel[i + 2] * dt
+      const tw = 0.55 + 0.45 * Math.sin(this.age[k] * 46 + this.seed[k])
+      this.alpha[k] = Math.max(0.004, (1 - u) * (1 - u) * tw)
+    }
+    const g = this.pts.geometry
+    g.getAttribute('position').needsUpdate = true
+    g.getAttribute('aAlpha').needsUpdate = true
+    g.getAttribute('aSize').needsUpdate = true
+    if (!any) this.pts.visible = false
+  }
+
+  clear(): void { this.alpha.fill(0); this.pts.visible = false }
+}
+
+/** a soft white disc with a hot centre (drawn once on a canvas: no image file) */
+function flashTexture(): THREE.Texture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(255,255,255,1)')
+  gr.addColorStop(0.18, 'rgba(255,255,255,0.85)')
+  gr.addColorStop(0.45, 'rgba(220,245,255,0.25)')
+  gr.addColorStop(1, 'rgba(200,240,255,0)')
+  g.fillStyle = gr
+  g.fillRect(0, 0, 64, 64)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+const _m = new THREE.Matrix4(), _mf = new THREE.Matrix4(), _mr = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1)
+const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3()
+const _q = new THREE.Quaternion(), _white = new THREE.Color('#FFFFFF')

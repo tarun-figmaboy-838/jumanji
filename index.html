@@ -96,14 +96,13 @@
       <div class="runbar" id="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
     </div>
     <div class="ammo" id="ammo" role="status" aria-live="off">
-      <span class="ammo__ball" aria-hidden="true"></span>
+      <span class="ammo__disc" id="ammo-dots" data-n="1" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <b class="ammo__n" id="ammo-n">25</b>
-      <span class="ammo__dots" id="ammo-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="sr-only" id="ammo-sr"></span>
     </div>
     <div class="hud__right">
       <button class="tool" id="btn-voice" type="button" hidden data-i18n-aria-label="btnReplayVoice" data-i18n-title="btnReplayVoice">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6" /><path d="M18 6.5a7.6 7.6 0 0 1 0 11" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15 8.2a5.3 5.3 0 0 1 0 7.6l-1.3-1.3a3.5 3.5 0 0 0 0-5z" /><path d="M17.6 5.6a9 9 0 0 1 0 12.8l-1.3-1.3a7.2 7.2 0 0 0 0-10.2z" /></svg>
       </button>
       <button class="tool" id="btn-pause" type="button" data-i18n-aria-label="btnPause" data-i18n-title="btnPause">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1" /><rect x="13.9" y="5" width="3.6" height="14" rx="1" /></svg>
@@ -116,7 +115,7 @@
 
   <!-- banked boost: one thumb-sized control, bottom left -->
   <button class="boost" id="boost" type="button" hidden>
-    <svg class="boost__ring" viewBox="0 0 72 72" aria-hidden="true"><circle class="boost__track" cx="36" cy="36" r="32" /><circle class="boost__arc" id="boost-arc" cx="36" cy="36" r="32" /></svg>
+    <span class="boost__fill" id="boost-fill" aria-hidden="true"></span>
     <span class="boost__icon" id="boost-icon" aria-hidden="true"></span>
     <span class="boost__name" id="boost-name"></span>
   </button>
@@ -153,18 +152,27 @@
     </div>
   </div>
 
-  <div class="panel-wrap panel-wrap--clear" id="fail-panel" hidden>
+  <div class="fail-glow" id="fail-glow" aria-hidden="true"></div>
+  <div class="panel-wrap panel-wrap--band" id="fail-panel" hidden>
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fail-title">
       <h2 class="panel__title" id="fail-title" data-i18n="outOfBalls"></h2>
-      <p class="panel__stat" id="fail-distance"></p>
-      <p class="panel__stat panel__stat--muted" id="fail-best"></p>
-      <button class="btn btn--primary" id="btn-retry" type="button" data-i18n="btnRetryRun"></button>
-      <p class="panel__note" id="fail-note"></p>
-      <button class="btn btn--ghost btn--quiet" id="btn-fail-startover" type="button" data-i18n="btnStartOver"></button>
+      <div class="band__stats">
+        <p class="panel__stat" id="fail-distance"></p>
+        <p class="panel__stat panel__stat--muted" id="fail-best"></p>
+      </div>
+      <div class="band__actions">
+        <button class="btn btn--primary" id="btn-retry" type="button" data-i18n="btnRetryRun"></button>
+        <p class="panel__note" id="fail-note"></p>
+        <button class="btn btn--ghost btn--quiet" id="btn-fail-startover" type="button" data-i18n="btnStartOver"></button>
+      </div>
     </div>
   </div>
 
   <section class="final" id="final" hidden>
+    <div class="final__row" id="final-row" aria-hidden="true">
+      <span class="final__facets" id="final-facets"></span>
+      <span class="final__score"><span class="final__ball"></span><b id="final-balls">0</b></span>
+    </div>
     <button class="btn btn--icon" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"><img class="btn__icon" src="assets/images/play.svg" alt="" draggable="false" /></button>
   </section>
 

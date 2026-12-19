@@ -1,6 +1,7 @@
 // S20's prize from reward.glb: a parent Reward (the faceted prism) with Orbit and Shard01..Shard08. Each shard's local
 // rest transform is cached on load; facets fly home relative to that parent along curved paths, one every 115 ms.
-// Then the orbit locks, the centre turns 45 degrees with one highlight sweep, and the whole prize hovers.
+// Then the eight facets fold into the centre (no ring is ever shown), the centre turns 45 degrees with one highlight
+// sweep, and the whole prize hovers.
 // Small light patches on the deck follow the facets (the "moving reflections").
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -72,7 +73,7 @@ export class Reward {
     this.root.rotation.set(0, 0, 0)
     this.ring.rotation.set(0, 0, 0)
     this.orbit.visible = false
-    for (const s of this.shards) { s.t = -1; s.node.visible = false; s.node.position.copy(s.restP); s.node.quaternion.copy(s.restQ); (s.glow.material as THREE.SpriteMaterial).opacity = 0 }
+    for (const s of this.shards) { s.t = -1; s.node.visible = false; s.node.position.copy(s.restP); s.node.quaternion.copy(s.restQ); s.node.scale.setScalar(1); (s.glow.material as THREE.SpriteMaterial).opacity = 0 }
     for (const d of this.deckGlow) (d.material as THREE.SpriteMaterial).opacity = 0
     for (const m of this.centreMats) m.emissiveIntensity = 0.45
   }
@@ -92,10 +93,10 @@ export class Reward {
     s.node.visible = false
     this.flying = true
   }
-  /** 2.6-3.4 s: the orbit locks, the centre turns 45 degrees and one highlight sweeps across it */
+  /** 2.6-3.4 s: the facets fold into the centre, which turns 45 degrees as one highlight sweeps across it */
   lock(): void {
     this.lockT = 0
-    this.orbit.visible = true
+    this.orbit.visible = false
     this.lockFrom = this.spin
     this.lockTo = Math.ceil(this.spin / (Math.PI / 4) + 0.35) * (Math.PI / 4)
     this.spinRate = 0
@@ -144,8 +145,10 @@ export class Reward {
       const k = Math.min(1, this.lockT / D)
       const e = k * k * (3 - 2 * k)
       this.root.rotation.y = (Math.PI / 4) * e
-      // the orbit eases into place at the next eighth of a turn
+      // the facets ease into place at the next eighth of a turn as they fold into the centre and are gone
       this.spin = this.lockFrom + (this.lockTo - this.lockFrom) * e
+      const fold = Math.min(1, k * 1.4), fe = fold * fold
+      for (const sh of this.shards) { sh.node.position.copy(sh.restP).multiplyScalar(1 - fe); sh.node.scale.setScalar(Math.max(0.001, 1 - fe)); if (fold >= 1) sh.node.visible = false }
       // one highlight sweep across the centre
       const sweep = Math.exp(-Math.pow((k - 0.5) * 5, 2))
       for (const m of this.centreMats) m.emissiveIntensity = 0.45 + 1.4 * sweep

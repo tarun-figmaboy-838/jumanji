@@ -234,6 +234,7 @@ export class Scenery {
   /** follow the sky's colour script */
   update(sky: { solidColor: THREE.Color; glowColor: THREE.Color }, fog: THREE.Color): void {
     this.blockMat.color.copy(sky.solidColor)
+    this.blockMat.emissive.copy(sky.solidColor).multiplyScalar(0.3)
     this.stripMat.emissive.copy(sky.glowColor)
     this.stripMat.color.copy(sky.glowColor)
     this.shaftMat.uniforms.uGlow.value.copy(sky.glowColor)

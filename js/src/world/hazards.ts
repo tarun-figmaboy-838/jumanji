@@ -85,9 +85,9 @@ const STYLES: { leaves: LeafDef[]; locks: LockDef[]; tint: string; rule: DoorRul
  *  only move with their leaf */
 interface Piece { x: number; y: number; z: number; sx: number; sy: number; sz: number; tone: number; hex: boolean; fixed: boolean; row: number }
 
-/** the wall of each door, its own design per door: 0 running-bond brick, 1 rough stone blocks, 2 a honeycomb of
- *  hexagonal prism tiles, 3 two-size brick (long and short, the short ones darker), 4 square tiles in a straight grid,
- *  5 timber planks with cross-beams. Pieces have gaps, a little relief and a tone each, over a dark backing plate. */
+/** the wall of each door, its own layout per door, in the course's pale block architecture: 0 large offset blocks,
+ *  1 blocks of random size, 2 a honeycomb of hexagonal prism tiles, 3 long and short blocks, 4 square tiles in a grid,
+ *  5 upright slats with cross-beams. Pieces have gaps, a little relief and a gentle tone each, over a backing plate. */
 function wallPieces(w: number, h: number, seed: number, bond: DoorStyle): Piece[] {
   let r = seed * 9301 + 49297
   const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280 }
@@ -97,12 +97,13 @@ function wallPieces(w: number, h: number, seed: number, bond: DoorStyle): Piece[
   const block = (x0: number, x1: number, y0: number, y1: number, depth: number, tone: number, z = 0, fixed = false) => {
     x0 = Math.max(x0, -w / 2); x1 = Math.min(x1, w / 2)
     if (x1 - x0 < 0.08) return
-    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: depth / 2 - 0.07 + z, sx: x1 - x0 - gap, sy: y1 - y0 - gap, sz: depth, tone, hex: false, fixed, row })
+    // clean architecture: only a gentle tone change from block to block
+    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: depth / 2 - 0.07 + z, sx: x1 - x0 - gap, sy: y1 - y0 - gap, sz: depth, tone: 0.86 + (tone - 0.75) * 0.35, hex: false, fixed, row })
   }
-  out.push({ x: 0, y: 0, z: -0.045, sx: w, sy: h, sz: 0.05, tone: 0.32, hex: false, fixed: true, row: -1 })
+  out.push({ x: 0, y: 0, z: -0.045, sx: w, sy: h, sz: 0.05, tone: 0.5, hex: false, fixed: true, row: -1 })
   if (bond === 0) {
-    const rows = Math.max(1, Math.round(h / 0.344)), bh = h / rows
-    const cols = Math.max(1, Math.round(w / 0.7)), bw = w / cols
+    const rows = Math.max(1, Math.round(h / 0.62)), bh = h / rows
+    const cols = Math.max(1, Math.round(w / 1.1)), bw = w / cols
     for (let j = 0; j < rows; j++) { row = j; for (let i = -1; i < cols; i++) {
       const x0 = -w / 2 + i * bw + (j % 2 ? bw / 2 : 0)
       block(x0, x0 + bw, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.14 + rnd() * 0.04, 0.78 + rnd() * 0.3)
@@ -111,47 +112,47 @@ function wallPieces(w: number, h: number, seed: number, bond: DoorStyle): Piece[
     // rough stone: courses of random height, blocks of random length, more relief
     const hs: number[] = []
     let sum = 0
-    while (sum < h - 0.2) { const v = 0.32 + rnd() * 0.26; hs.push(v); sum += v }
+    while (sum < h - 0.3) { const v = 0.5 + rnd() * 0.3; hs.push(v); sum += v }
     let y = -h / 2
     hs.forEach((v, j) => {
       row = j
       const bh = v * h / sum
       let x = -w / 2 - rnd() * 0.5
-      while (x < w / 2) { const bw = 0.5 + rnd() * 0.75; block(x, x + bw, y, y + bh, 0.12 + rnd() * 0.1, 0.7 + rnd() * 0.42); x += bw }
+      while (x < w / 2) { const bw = 0.8 + rnd() * 0.7; block(x, x + bw, y, y + bh, 0.12 + rnd() * 0.1, 0.7 + rnd() * 0.42); x += bw }
       y += bh
     })
   } else if (bond === 2) {
     // honeycomb: pointy-top hexagonal prisms, only whole ones, centred on the leaf
-    const R = 0.3, dx = Math.sqrt(3) * R, dy = 1.5 * R
+    const R = 0.42, dx = Math.sqrt(3) * R, dy = 1.5 * R
     const cols = Math.max(1, Math.floor(w / dx)), rows = Math.max(1, Math.floor((h - 2 * R) / dy) + 1)
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const cx = -cols * dx / 2 + dx / 2 + i * dx + (j % 2 ? dx / 2 : 0), cy = -(rows - 1) * dy / 2 + j * dy
       if (Math.abs(cx) + dx / 2 > w / 2 + 0.001 || Math.abs(cy) + R > h / 2 + 0.001) continue
       const depth = 0.13 + rnd() * 0.06
-      out.push({ x: cx, y: cy, z: depth / 2 - 0.07, sx: R - 0.025, sy: R - 0.025, sz: depth, tone: 0.74 + rnd() * 0.36, hex: true, fixed: false, row: j })
+      out.push({ x: cx, y: cy, z: depth / 2 - 0.07, sx: R - 0.025, sy: R - 0.025, sz: depth, tone: 0.86 + rnd() * 0.12, hex: true, fixed: false, row: j })
     }
   } else if (bond === 3) {
     // two-size brick: long and short bricks alternate along each row, the short ones darker; rows offset
-    const rows = Math.max(1, Math.round(h / 0.3)), bh = h / rows
+    const rows = Math.max(1, Math.round(h / 0.52)), bh = h / rows
     for (let j = 0; j < rows; j++) {
       row = j
-      let x = -w / 2 - (j % 2 ? 0.465 : 0), k = 0
+      let x = -w / 2 - (j % 2 ? 0.75 : 0), k = 0
       while (x < w / 2) {
-        const len = k % 2 ? 0.31 : 0.62
+        const len = k % 2 ? 0.5 : 1.0
         block(x, x + len, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.14 + rnd() * 0.03, k % 2 ? 0.6 + rnd() * 0.12 : 0.86 + rnd() * 0.2)
         x += len; k++
       }
     }
   } else if (bond === 4) {
     // square tiles in a straight grid
-    const rows = Math.max(1, Math.round(h / 0.43)), bh = h / rows
-    const cols = Math.max(1, Math.round(w / 0.43)), bw = w / cols
+    const rows = Math.max(1, Math.round(h / 0.62)), bh = h / rows
+    const cols = Math.max(1, Math.round(w / 0.62)), bw = w / cols
     for (let j = 0; j < rows; j++) { row = j; for (let i = 0; i < cols; i++) {
       block(-w / 2 + i * bw, -w / 2 + (i + 1) * bw, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.12 + rnd() * 0.04, (i + j) % 2 ? 0.72 + rnd() * 0.1 : 0.92 + rnd() * 0.12)
     } }
   } else {
     // timber: upright planks, two cross-beams low on the leaf (clear of the locks)
-    const cols = Math.max(1, Math.round(w / 0.29)), bw = w / cols
+    const cols = Math.max(1, Math.round(w / 0.55)), bw = w / cols
     for (let i = 0; i < cols; i++) block(-w / 2 + i * bw, -w / 2 + (i + 1) * bw, -h / 2 + 0.02, h / 2 - 0.02 - rnd() * 0.05, 0.1, 0.72 + rnd() * 0.32)
     for (const fy of [-0.3, 0.07]) block(-w / 2 + 0.12, w / 2 - 0.12, fy * h - 0.1, fy * h + 0.1, 0.07, 0.55, 0.1, true)
   }
@@ -207,7 +208,7 @@ export class DoorObstacle implements Obstacle {
     this.group.position.z = -this.s
     const st = STYLES[this.style]
     this.rule = st.rule
-    const frame = mats.rail, brick = mats.byName('Door' + this.style)
+    const frame = mats.byName('Pearl'), brick = mats.byName('Door' + this.style)
     // the frame: two posts and a lintel, a glowing line along their inner edges
     for (const sx of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.9, 0.44), frame)

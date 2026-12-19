@@ -4,18 +4,47 @@
 // silent timer sized to the words. Every line is bounded: nothing ever waits for a callback that may not come.
 // Timers count unpaused time only (update(dt) is called by the game loop), so a pause freezes the line too.
 // Starting a line cancels the previous one and its listeners.
+// Word sync: the clips carry each word's start time (tools/vo_words.json via locales/voice.js). As the line plays,
+// onWord(i, n) fires when spoken word i of n begins, so the words on screen light up with the voice and animations
+// can start on the word that names them (timeOf). Without a clip the words are spread evenly over the line.
 import type { AudioSys } from './audio.ts'
 import { enter, exit } from '../ui/motion.ts'
 
 const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean).length
+
+/** fill el with one span per word; words from index `from` on start dim (from < 0: none dim). Returns the dim ones. */
+export function wordSpans(el: HTMLElement, text: string, from: number): HTMLElement[] {
+  el.textContent = ''
+  const out: HTMLElement[] = []
+  text.split(/(\s+)/).forEach(part => {
+    if (!part) return
+    if (/^\s+$/.test(part)) { el.appendChild(document.createTextNode(part)); return }
+    const s = document.createElement('span')
+    s.className = 'vw'
+    s.textContent = part
+    el.appendChild(s)
+    out.push(s)
+  })
+  const dim = from < 0 ? [] : out.slice(from)
+  for (const s of dim) s.classList.add('is-dim')
+  return dim
+}
+/** spoken word i of n has begun: light the share of the shown words up to the same point */
+export function lightWords(words: HTMLElement[], i: number, n: number): void {
+  const upto = Math.min(words.length, Math.ceil(((i + 1) / Math.max(1, n)) * words.length))
+  for (let k = 0; k < upto; k++) words[k].classList.remove('is-dim')
+}
 /** a calm reading pace for the silent fallback */
 export const readSeconds = (text: string): number => Math.max(1.6, 0.6 + wordsOf(text) * 0.36)
 
+export type OnWord = (i: number, n: number) => void
 interface Current {
   gen: number; key: string; elapsed: number; bound: number
   res: (ok: boolean) => void
   src: AudioBufferSourceNode | null
   utter: SpeechSynthesisUtterance | null
+  /** word start times (s from the line's start), the next word to report, when the sound began, the listener */
+  starts: number[]; wi: number; t0: number; onWord: OnWord | null
 }
 export type VoiceSource = 'clip' | 'speech' | 'timer'
 
@@ -27,6 +56,7 @@ export class Voice {
   private caption = document.getElementById('caption')!
   private captionText = document.getElementById('caption-text')!
   private captionLeft = -1
+  private capWords: HTMLElement[] = []
   private localVoice: SpeechSynthesisVoice | null | undefined
   last = ''
   /** what the last line used (for QA) */
@@ -62,16 +92,21 @@ export class Voice {
 
   /** say a line; resolves true when it finished, false if it was cancelled. caption: false when the same words are
    *  already on screen (the gate panel), so they are never shown twice */
-  say(key: string, captionHold = 0.4, caption = true): Promise<boolean> {
+  say(key: string, captionHold = 0.4, caption = true, onWord: OnWord | null = null): Promise<boolean> {
     this.cancel()
     const gen = ++this.gen
     this.last = key
     const text = T(key)
     const spoken = I18n.has(key + 'Say') ? T(key + 'Say') : text
-    if (caption) this.showCaption(text)
+    if (caption) this.showCaption(text, true)
     else this.clearCaption()
+    // the caption lights up with the voice too
+    const cap = caption ? this.lightCaption.bind(this) : null
+    const listen: OnWord | null = onWord || cap ? (i, n) => { onWord?.(i, n); cap?.(i, n) } : null
     return new Promise<boolean>(res => {
-      const cur: Current = { gen, key, elapsed: 0, bound: readSeconds(spoken), res, src: null, utter: null }
+      const n = Math.max(1, wordsOf(spoken))
+      const even = (sec: number) => Array.from({ length: n }, (_, i) => (i / n) * sec * 0.92)
+      const cur: Current = { gen, key, elapsed: 0, bound: readSeconds(spoken), res, src: null, utter: null, starts: even(readSeconds(spoken)), wi: 0, t0: 0, onWord: listen }
       this.current = cur
       const onEnd = () => this.end(gen, true, captionHold)
       const live = this.enabled && !this.audio.muted
@@ -88,6 +123,10 @@ export class Voice {
         src.onended = onEnd
         cur.src = src
         cur.bound = cur.elapsed + buf.duration + 1.5
+        const w = I18n.voiceClip(key)?.words
+        cur.starts = w && w.length ? w.map(x => x[1]) : even(buf.duration)
+        cur.wi = 0
+        cur.t0 = cur.elapsed
         this.lastSource = 'clip'
         this.audio.duck(true)
         src.start()
@@ -107,6 +146,7 @@ export class Voice {
         u.onerror = onEnd
         cur.utter = u
         cur.bound = cur.elapsed + readSeconds(spoken) * 1.6 + 2
+        cur.t0 = cur.elapsed
         this.lastSource = 'speech'
         this.audio.duck(true)
         speechSynthesis.cancel()
@@ -116,12 +156,14 @@ export class Voice {
     }
     this.lastSource = 'timer'
     cur.bound = cur.elapsed + readSeconds(spoken)
+    cur.t0 = cur.elapsed
   }
 
   private end(gen: number, ok: boolean, hold: number): void {
     const cur = this.current
     if (!cur || cur.gen !== gen) return
     this.current = null
+    if (cur.onWord && cur.wi < cur.starts.length) cur.onWord(cur.starts.length - 1, cur.starts.length) // every word lit
     if (cur.src) { cur.src.onended = null; try { cur.src.stop() } catch { /* ended */ } cur.src.disconnect() }
     if (cur.utter) { cur.utter.onend = null; cur.utter.onerror = null; if (!ok) try { speechSynthesis.cancel() } catch { /* none */ } }
     this.audio.duck(false)
@@ -133,21 +175,42 @@ export class Voice {
   cancel(): void { if (this.current) this.end(this.current.gen, false, 0) }
   get speaking(): boolean { return !!this.current }
 
-  /** count unpaused time; finish lines that ran past their bound */
+  /** count unpaused time; report words as they are reached; finish lines that ran past their bound */
   update(dt: number): void {
     const c = this.current
-    if (c) { c.elapsed += dt; if (c.elapsed >= c.bound) this.end(c.gen, true, 0.4) }
+    if (c) {
+      c.elapsed += dt
+      if (c.onWord) {
+        const t = c.elapsed - c.t0
+        while (c.wi < c.starts.length && t >= c.starts[c.wi]) c.onWord(c.wi++, c.starts.length)
+      }
+      if (c.elapsed >= c.bound) this.end(c.gen, true, 0.4)
+    }
     else this.tickCaption(dt)
+  }
+
+  /** when (s from the start of its clip) the nth occurrence of a word is spoken in line `key`, or null. Words match
+   *  without case or punctuation; a number matches its digits. */
+  timeOf(key: string, word: string, nth = 1): number | null {
+    const w = I18n.voiceClip(key)?.words
+    if (!w) return null
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const want = norm(word)
+    let seen = 0
+    for (const x of w) if (norm(x[0]) === want && ++seen === nth) return x[1]
+    return null
   }
   pause(): void { try { if (this.current?.utter) speechSynthesis.pause() } catch { /* none */ } }
   resume(): void { try { if (this.current?.utter) speechSynthesis.resume() } catch { /* none */ } }
 
   // ---------- captions (always on) ----------
-  showCaption(text: string): void {
+  /** show a caption; `sync`: its words start dim and light up as they are spoken */
+  showCaption(text: string, sync = false): void {
     this.captionLeft = -1
-    this.captionText.textContent = text
+    this.capWords = wordSpans(this.captionText, text, sync ? 0 : -1)
     enter(this.caption, { y: 6 })
   }
+  private lightCaption(i: number, n: number): void { lightWords(this.capWords, i, n) }
   private tickCaption(dt: number): void {
     if (this.captionLeft < 0) return
     this.captionLeft -= dt

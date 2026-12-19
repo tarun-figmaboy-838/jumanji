@@ -2,6 +2,7 @@
 // one master; physical sound also feeds a short open-air echo. Music ducks about 7 dB under speech. The kit's WAVs
 // are fetched from the game folder and decoded once. Glass alternates glass-1..3 without immediate repeats, and
 // overlapping tails are limited per sound.
+import { synth, type SynthName } from './synth.ts'
 export type SfxName = 'throw' | 'bump' | 'refill' | 'retry' | 'prism' | 'slide' | 'confirm' | 'glass-1' | 'glass-2' | 'glass-3'
 const NAMES: SfxName[] = ['throw', 'bump', 'refill', 'retry', 'prism', 'slide', 'confirm', 'glass-1', 'glass-2', 'glass-3']
 const MAX_VOICES: Partial<Record<SfxName, number>> = { throw: 4, 'glass-1': 2, 'glass-2': 2, 'glass-3': 2, refill: 3, bump: 2 }
@@ -105,6 +106,16 @@ export class AudioSys {
     this.live.set(name, list)
     src.onended = () => { const l = this.live.get(name); if (l) { const i = l.indexOf(src); if (i >= 0) l.splice(i, 1) } src.disconnect(); g.disconnect() }
     return src
+  }
+  /** a synthesized UI sound (tap, wrong, right, gem, badge) on the UI bus; k climbs the gem chime */
+  synth(name: SynthName, o: { gain?: number; when?: number; k?: number } = {}): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted || ctx.state !== 'running') return
+    const g = ctx.createGain()
+    g.gain.value = o.gain ?? 1
+    g.connect(this.buses.ui)
+    synth(ctx, g, name, Math.max(ctx.currentTime, o.when ?? 0), o.k ?? 0)
+    setTimeout(() => g.disconnect(), 2500)
   }
   /** one of the three glass breaks, never the same twice in a row */
   glass(pan: number, gain = 0.85): void {

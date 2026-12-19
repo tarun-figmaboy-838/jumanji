@@ -2,7 +2,10 @@
 // (its original 600 x 300 or 360 x 260 box): lines, polylines (right-angle squares), angle arcs, a shaded region and
 // labels. Every part becomes one absolutely placed element: a line is a rounded bar rotated into place, an arc is a
 // ring masked to its angle with a conic gradient, a region or face is a clip-path polygon, a label is text by key.
-// The drawing is cropped to what it shows and scaled to its cell with one transform; lines draw in by scaleX.
+// Labels are placed by rule at the size they are actually shown, so they never touch a line at any screen size:
+// a side label stands off its edge (outward, clear of any tick), an angle label sits inside its arc on the angle's
+// bisector, a point label stands off its vertex. The drawing is cropped to what it shows and scaled to its cell
+// with one transform; lines draw in by scaleX.
 import DATA from '../content/diagrams.json'
 import { gsap } from './motion.ts'
 
@@ -13,12 +16,22 @@ export type Prim =
   | { t: 'arc'; part: string; c: Pt; r: number; a0: number; sw: number }
   | { t: 'region'; pts: Pt[] }
   | { t: 'sector'; c: Pt; r: number; a0: number; sw: number }
-  | { t: 'text'; x: number; y: number; size: number; key: string; n?: number }
+  | TextPrim
+/** a label: by key; placed beside an edge (side), inside an arc (angle = arc index), off a vertex (at), or at x, y */
+export type TextPrim = { t: 'text'; x: number; y: number; size: number; key: string; n?: number; side?: string; angle?: number; at?: Pt }
 type Def = { box: [number, number, number, number]; label: string; parts: Prim[] }
 export type Box = { x: number; y: number; w: number; h: number }
 
 const DEFS = DATA as unknown as Record<string, Def>
 export const hasDiagram = (id: string): boolean => id in DEFS
+/** a diagram's triangle corners (its ab, bc, ca edges), design units, y down */
+function outlineOf(def: Def): Pt[] | null {
+  const edge = (k: string) => def.parts.find(p => p.t === 'line' && p.part === k) as { a: Pt } | undefined
+  const A = edge('ab'), B = edge('bc'), C = edge('ca')
+  return A && B && C ? [A.a, B.a, C.a] : null
+}
+/** the triangle of a diagram by id (for the door's pattern) */
+export const diagramOutline = (id: string): Pt[] | null => (DEFS[id] ? outlineOf(DEFS[id]) : null)
 
 /** stroke widths in design units, by part (the marks draw a little wider) */
 const WIDTH: Record<string, number> = { ab: 6, bc: 6, ca: 6, ad: 6, tick: 5, square: 5, arc: 4.5, leader: 3 }
@@ -80,6 +93,10 @@ export function partEls(p: Prim, box: Def['box'], mark = ''): HTMLElement[] {
   }
 }
 
+const words = (p: TextPrim) => T(p.key, p.n !== undefined ? { n: p.n } : undefined)
+/** half extents of a label at a size (design units; the display font's bold digits run about 0.62 em wide) */
+const extent = (p: TextPrim, size: number) => ({ hw: words(p).length * size * 0.31 + 2, hh: size * 0.5 })
+
 /** a figure: the stage (scaled to its cell), the world inside it in design units, and a layer for the marks */
 export class Diagram {
   readonly el = div('dgm')
@@ -90,6 +107,9 @@ export class Diagram {
   edges: HTMLElement[] = []
   face: HTMLElement | null = null
   private crop: Box = { x: 0, y: 0, w: 1, h: 1 }
+  private k = 1
+  private texts: { prim: TextPrim; el: HTMLElement; size: number }[] = []
+  private centroid: Pt = [0, 0]
 
   constructor(readonly id: string) {
     const def = DEFS[id]
@@ -101,15 +121,62 @@ export class Diagram {
     // one soft glass face behind the triangle's three edges: a single shape, so it never reads as several triangles
     const edge = (k: string) => def.parts.find(p => p.t === 'line' && p.part === k) as { a: Pt } | undefined
     const A = edge('ab'), B = edge('bc'), C = edge('ca')
-    if (A && B && C) { this.face = areaEl([A.a, B.a, C.a], 'dg-face', def.box); this.world.appendChild(this.face) }
+    if (A && B && C) {
+      this.face = areaEl([A.a, B.a, C.a], 'dg-face', def.box); this.world.appendChild(this.face)
+      this.centroid = [(A.a[0] + B.a[0] + C.a[0]) / 3, (A.a[1] + B.a[1] + C.a[1]) / 3]
+    }
     for (const p of def.parts) {
       const els = partEls(p, def.box)
       els.forEach(e => this.world.appendChild(e))
       this.els.push({ prim: p, els })
       if (p.t === 'line' && (p.part === 'ab' || p.part === 'bc' || p.part === 'ca')) this.edges.push(els[0])
+      if (p.t === 'text') this.texts.push({ prim: p, el: els[0], size: p.size })
     }
     this.world.appendChild(this.marks)
     this.el.appendChild(this.world)
+    this.placeTexts()
+  }
+
+  /** where a label's centre goes at a size */
+  private place(p: TextPrim, size: number): Pt {
+    const { hw, hh } = extent(p, size)
+    const parts = this.def.parts
+    if (p.side) {
+      const l = parts.find(q => q.t === 'line' && q.part === p.side) as { a: Pt; b: Pt } | undefined
+      if (l) {
+        const mx = (l.a[0] + l.b[0]) / 2, my = (l.a[1] + l.b[1]) / 2
+        const dx = l.b[0] - l.a[0], dy = l.b[1] - l.a[1], len = Math.hypot(dx, dy) || 1
+        let nx = -dy / len, ny = dx / len
+        if ((mx - this.centroid[0]) * nx + (my - this.centroid[1]) * ny < 0) { nx = -nx; ny = -ny }
+        // a tick on this edge (its middle on the line) needs extra room
+        const ticked = parts.some(q => q.t === 'line' && q.part === 'tick' && segDist((q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2, l.a, l.b) < 4)
+        const d = Math.abs(nx) * hw + Math.abs(ny) * hh + 9 + (ticked ? 13 : 0)
+        return [mx + nx * d, my + ny * d]
+      }
+    }
+    if (p.angle !== undefined) {
+      const a = parts.filter(q => q.t === 'arc')[p.angle] as { c: Pt; r: number; a0: number; sw: number } | undefined
+      if (a) {
+        const bis = ((a.a0 + a.sw / 2) * Math.PI) / 180, ux = Math.cos(bis), uy = Math.sin(bis)
+        const along = Math.abs(ux) * hw + Math.abs(uy) * hh, across = Math.abs(uy) * hw + Math.abs(ux) * hh
+        // past the arc, and deep enough into the angle that the label clears both arms
+        const d = Math.max(a.r + along + 6, (across + 4) / Math.sin(((a.sw / 2) * Math.PI) / 180))
+        return [a.c[0] + ux * d, a.c[1] + uy * d]
+      }
+    }
+    if (p.at) {
+      const dx = p.at[0] - this.centroid[0], dy = p.at[1] - this.centroid[1], len = Math.hypot(dx, dy) || 1
+      const ux = dx / len, uy = dy / len
+      const d = Math.abs(ux) * hw + Math.abs(uy) * hh + 8
+      return [p.at[0] + ux * d, p.at[1] + uy * d]
+    }
+    return [p.x, p.y]
+  }
+  private placeTexts(): void {
+    for (const t of this.texts) {
+      const [x, y] = this.place(t.prim, t.size)
+      t.el.style.left = px(x); t.el.style.top = px(y); t.el.style.fontSize = px(t.size)
+    }
   }
 
   /** the drawn extent in design units: lines, arcs, areas and (estimated) label boxes */
@@ -119,8 +186,15 @@ export class Diagram {
     for (const p of this.def.parts) {
       if (p.t === 'line') { add(p.a[0], p.a[1], 3); add(p.b[0], p.b[1], 3) }
       else if (p.t === 'poly' || p.t === 'region') p.pts.forEach(q => add(q[0], q[1], 3))
-      else if (p.t === 'arc' || p.t === 'sector') add(p.c[0], p.c[1], p.r)
-      else if (p.t === 'text') add(p.x, p.y, (T(p.key, p.n !== undefined ? { n: p.n } : undefined).length * p.size * 0.62) / 2, p.size * 0.62)
+      else if (p.t === 'arc' || p.t === 'sector') {
+        // only the swept part of the arc counts (a whole circle round a corner would leave empty margins)
+        add(p.c[0], p.c[1], 3)
+        for (let j = 0; j <= 8; j++) { const an = ((p.a0 + (p.sw * j) / 8) * Math.PI) / 180; add(p.c[0] + Math.cos(an) * p.r, p.c[1] + Math.sin(an) * p.r, 3) }
+      }
+    }
+    for (const t of this.texts) {
+      const [x, y] = this.place(t.prim, t.size), { hw, hh } = extent(t.prim, t.size)
+      add(x, y, hw, hh)
     }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
   }
@@ -140,12 +214,16 @@ export class Diagram {
     const w = this.crop.w * k, h = this.crop.h * k
     this.el.style.left = px((cellW - w) / 2); this.el.style.top = px((cellH - h) / 2)
     this.el.style.transform = `scale(${k.toFixed(4)})`
-    this.el.querySelectorAll<HTMLElement>('.dg-text').forEach(t => {
-      const base = parseFloat(t.dataset.fs || '28')
-      t.style.fontSize = px(Math.min(base * 1.5, Math.max(base, 16 / k)))
-    })
+    this.k = k
+    for (const t of this.texts) t.size = Math.min(t.prim.size * 1.5, Math.max(t.prim.size, 16 / k))
+    this.placeTexts()
     return { w, h }
   }
+
+  /** the triangle's three corners (design units, y down), or null for a figure without one */
+  outline(): Pt[] | null { return outlineOf(this.def) }
+  /** a design point in px from the stage's own top-left corner (as laid out: no transforms) */
+  toStage(x: number, y: number): Pt { return [(x - this.crop.x) * this.k, (y - this.crop.y) * this.k] }
 
   /** the parts with this name (index picks one, in data order) */
   prims(part: string, index?: number): Prim[] {
@@ -158,7 +236,19 @@ export class Diagram {
     els.forEach(e => this.marks.appendChild(e))
     return els
   }
-  /** a label element by its text key (e.g. the x of the answer) */
-  label(key: string): Prim | undefined { return this.def.parts.find(p => p.t === 'text' && p.key === key) }
+  /** a label by its text key, where and how large it is now shown (e.g. the x of the answer, for its green copy) */
+  label(key: string): Prim | undefined {
+    const t = this.texts.find(q => q.prim.key === key)
+    if (!t) return undefined
+    const [x, y] = this.place(t.prim, t.size)
+    return { t: 'text', key: t.prim.key, n: t.prim.n, x, y, size: t.size }
+  }
   clearMarks(): void { this.marks.textContent = '' }
+}
+
+/** distance from (x, y) to the segment a-b */
+function segDist(x: number, y: number, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2))
+  return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
 }

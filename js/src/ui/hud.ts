@@ -1,14 +1,15 @@
-// The heads-up display: one small ammo pill top centre (ball glyph, stock, 1-5 volley dots), gate progress (eight
+// The heads-up display: the ammo counter top centre (a round disc holding 1-5 balls for the volley size, then the stock), gate progress (eight
 // facets) and the run bar on the left, pause and replay-voice on the right, the banked boost bottom left, the run
 // note, short toasts, floating +N labels and the 130 ms edge darkening on a collision. All text by key.
 import { gsap, enter, exit, pulse, floatLabel, d, Motion, EASE } from './motion.ts'
 import type { BoostKind } from '../game/reserve.mjs'
 
 const $ = (id: string) => document.getElementById(id)!
+// solid glyphs (no outlines): an hourglass (time slows), a burst star, a fast-forward pair (free fire)
 const ICONS: Record<BoostKind, string> = {
-  focus: '<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="13"/><path d="M18 10v8l5 4"/></svg>',
-  burst: '<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="4"/><path d="M18 3v6M18 27v6M3 18h6M27 18h6M7.4 7.4l4.2 4.2M24.4 24.4l4.2 4.2M7.4 28.6l4.2-4.2M24.4 11.6l4.2-4.2"/></svg>',
-  flow: '<svg viewBox="0 0 36 36"><path d="M18 18c-3-4.5-6-6.5-9-6.5a6.5 6.5 0 0 0 0 13c3 0 6-2 9-6.5s6-6.5 9-6.5a6.5 6.5 0 0 1 0 13c-3 0-6-2-9-6.5z"/></svg>',
+  focus: '<svg viewBox="0 0 36 36"><path d="M10 5h16v3.5c0 4.2-3.6 6.8-5.6 9.5 2 2.7 5.6 5.3 5.6 9.5V31H10v-3.5c0-4.2 3.6-6.8 5.6-9.5C13.6 15.3 10 12.7 10 8.5z"/></svg>',
+  burst: '<svg viewBox="0 0 36 36"><path d="M18 2l3.6 9.3 9.7-2.6-6.1 8 6.1 8-9.7-2.6L18 34l-3.6-11.9-9.7 2.6 6.1-8-6.1-8 9.7 2.6z"/></svg>',
+  flow: '<svg viewBox="0 0 36 36"><path d="M5 8l13 10L5 28zM18 8l13 10-13 10z"/></svg>',
 }
 const NAME_KEY: Record<BoostKind, string> = { focus: 'boostFocus', burst: 'boostBurst', flow: 'boostFlow' }
 export const boostName = (k: BoostKind): string => T(NAME_KEY[k])
@@ -18,7 +19,8 @@ export class Hud {
   private ammo = $('ammo')
   private ammoN = $('ammo-n')
   private ammoSr = $('ammo-sr')
-  private dots = Array.from($('ammo-dots').children) as HTMLElement[]
+  private disc = $('ammo-dots')
+  private dots = Array.from(this.disc.children) as HTMLElement[]
   private progress = $('progress')
   private runbar = $('runbar')
   private runFill = $('runbar-fill')
@@ -27,7 +29,7 @@ export class Hud {
   private noteText = $('run-note-text')
   private toastEl = $('toast')
   readonly boostBtn = $('boost') as HTMLButtonElement
-  private boostArc = $('boost-arc')
+  private boostFill = $('boost-fill')
   private boostIcon = $('boost-icon')
   private boostName = $('boost-name')
   readonly voiceBtn = $('btn-voice') as HTMLButtonElement
@@ -80,6 +82,7 @@ export class Hud {
       this.volley = volley
       this.ammo.setAttribute('aria-label', T('volleyLabel', { n: volley }))
     }
+    this.disc.dataset.n = String(Math.max(1, Math.min(5, volley)))
     this.dots.forEach((dEl, i) => dEl.classList.toggle('is-on', i < volley))
   }
   resetLow(): void { this.lowArmed = true }
@@ -152,7 +155,7 @@ export class Hud {
     }
     if (kind) {
       const frac = active ? remaining / total : 1
-      this.boostArc.style.strokeDashoffset = String(201.06 * (1 - frac))
+      gsap.set(this.boostFill, { scaleY: frac }) // a running boost drains like a glass emptying
       this.boostBtn.disabled = !active && !usable
     }
   }
