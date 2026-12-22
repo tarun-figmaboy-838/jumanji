@@ -13,7 +13,7 @@ import { rotorAngle, shutterX, type PlacedObstacle, type PlacedExtra } from '../
 import { dress, type Materials } from './materials.ts'
 import { edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
 
-export type UnitKind = 'pane' | 'shutter' | 'arm' | 'lock' | 'bar' | 'blade'
+export type UnitKind = 'pane' | 'shutter' | 'arm' | 'bar' | 'blade'
 export interface GlassUnit {
   id: string
   kind: UnitKind
@@ -45,10 +45,21 @@ export interface Obstacle {
   x(): number
   /** one of its units broke (doors open) */
   onBreak?(u: GlassUnit, crash: boolean): void
-  /** a ball hit this unit: true when it holds (a shielded or tough lock) and the ball bounces off */
+  /** a ball hit this unit: true when it holds (a shielded or tough part) and the ball bounces off */
   absorb?(u: GlassUnit): boolean
   /** cut its glass to this prism outline */
   setShape?(kind: ShapeKind): void
+  /** it stands in the open sky with no deck under it: feet and ground shadows go, posts reach down into the drop */
+  openAir?(): void
+}
+
+/** a post that stood on the deck (bottom at y 0, top at `top`) now reaches down into the drop below; its box too */
+function postToDrop(post: THREE.Mesh, top: number, box: Box): void {
+  const DROP = 22
+  post.scale.y = (top + DROP) / top
+  post.position.y = (top - DROP) / 2
+  box.cy = (top - DROP) / 2
+  box.hv = (top + DROP) / 2
 }
 
 const SHEET_HALF = { x: 2.11, y: 1.28, z: 0.041 }
@@ -97,6 +108,13 @@ export class PaneObstacle implements Obstacle {
   private feetNode: THREE.Object3D
   private feet: THREE.Object3D[] = []
   private footShadows: THREE.Mesh[] = []
+  /** floating in the open sky (no deck): hover pods, and the boxes' rest heights for the bob */
+  private air = false
+  private pods: THREE.Mesh[] = []
+  private boxY = 0
+  private bodyY = 0
+  /** the hanging shutter's two posts: post, foot, ground shadow, solid box */
+  private stands: { post: THREE.Mesh; foot: THREE.Mesh; sh: THREE.Mesh; box: Box }[] = []
   private hangers: THREE.Mesh[][] = [[], []]
   /** the trolley's gear rollers (they turn as it slides) */
   private rollers: THREE.Mesh[] = []
@@ -169,7 +187,9 @@ export class PaneObstacle implements Obstacle {
         const sh = shadowQuad(mats, 0.6, 0.6)
         sh.position.x = sx * 3.62
         this.group.add(post, foot, sh)
-        this.solids.push(axisBox(sx * 3.62, 1.62, -this.s, 0.05, 1.62, 0.05))
+        const box = axisBox(sx * 3.62, 1.62, -this.s, 0.05, 1.62, 0.05)
+        this.solids.push(box)
+        this.stands.push({ post, foot, sh, box })
       }
       this.solids.push(axisBox(0, 3.2, -this.s, 3.65, 0.04, 0.05))
     }
@@ -187,6 +207,25 @@ export class PaneObstacle implements Obstacle {
     this.update(0)
   }
   x(): number { return this.curX }
+  openAir(): void {
+    // a standing pane floats on two glowing crystal hover pods where its feet were, bobbing gently; a hanging
+    // shutter's posts rise out of the drop
+    for (const f of [...this.feet, this.feetNode, ...this.footShadows]) f.visible = false
+    for (const b of this.feetBoxes) b.cy = -100
+    if (this.kind === 'pane') {
+      this.air = true
+      const u = this.units[0]
+      this.boxY = u.box.cy; this.bodyY = u.body.cy
+      for (const f of this.feet) {
+        const pod = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 3).rotateX(Math.PI), this.mats.byName('Accent'))
+        pod.position.set(f.position.x, 0.1, 0)
+        this.mover.add(pod)
+        this.pods.push(pod)
+      }
+    }
+    for (const st of this.stands) { st.foot.visible = false; st.sh.visible = false; postToDrop(st.post, 3.24, st.box) }
+  }
+
   /** cut the sheet to a prism: a thick bevelled crystal in that outline; feet go under its base, hangers on its top */
   setShape(kind: ShapeKind): void {
     const pts = shapePts(kind, SHEET_HALF.x, SHEET_HALF.y)
@@ -220,6 +259,13 @@ export class PaneObstacle implements Obstacle {
     for (const r of this.rollers) r.rotation.z = -x / 0.11
     const u = this.units[0]
     u.box.cx = x; u.body.cx = x
+    // floating in the open sky: a gentle bob on its hover pods (the hit box rides with it)
+    if (this.air) {
+      const dy = 0.2 * Math.sin((2 * Math.PI * t) / 2.4 + this.s * 0.37)
+      this.mover.position.y = dy
+      u.box.cy = this.boxY + dy; u.body.cy = this.bodyY + dy
+      for (const p of this.pods) p.scale.setScalar(1 + 0.12 * Math.sin((2 * Math.PI * t) / 0.8 + p.position.x))
+    }
   }
   reset(): void {
     for (const u of this.units) { u.intact = true; u.visual.visible = true }
@@ -242,6 +288,8 @@ export class RotorObstacle implements Obstacle {
   /** last time each arm crossed the lane line (for the swish) */
   crossed: [number, number] = [-1, -1]
   onSwish: ((arm: number) => void) | null = null
+  private stand!: { post: THREE.Mesh; foot: THREE.Mesh; sh: THREE.Mesh }
+  private postBox!: Box
   private lastA: number[] = [NaN, NaN]
   private arms: THREE.Object3D[] = []
   private blades: THREE.Mesh[] = []
@@ -271,6 +319,7 @@ export class RotorObstacle implements Obstacle {
     const sh = shadowQuad(mats, 0.7, 0.7)
     sh.position.set(this.hubX, 0, -0.8)
     this.group.add(hub, cap, axle, post, foot, sh)
+    this.stand = { post, foot, sh }
     // the machine behind the arms: a big gear on the axle (one of three builds), a drive gear or bolt ring, a bolted
     // motor housing on the post and a warning band at its foot
     const look = lookOf(this.id, data.look), mm = mechMats(mats)
@@ -292,7 +341,8 @@ export class RotorObstacle implements Obstacle {
     const warn = band(mats, 0.14, 0.6, 0.14)
     warn.position.set(this.hubX, 0.35, -0.8)
     this.group.add(housing, hb, warn)
-    this.solids.push(axisBox(this.hubX, this.hubY, -this.s, 0.17, 0.17, 0.14), axisBox(this.hubX, this.hubY / 2, -this.s - 0.8, 0.05, this.hubY / 2 + 0.05, 0.05))
+    this.postBox = axisBox(this.hubX, this.hubY / 2, -this.s - 0.8, 0.05, this.hubY / 2 + 0.05, 0.05)
+    this.solids.push(axisBox(this.hubX, this.hubY, -this.s, 0.17, 0.17, 0.14), this.postBox)
     const ids = data.armIds ?? [this.id + 'a', this.id + 'b']
     for (let k = 0; k < 2; k++) {
       const pivot = new THREE.Group()
@@ -315,6 +365,12 @@ export class RotorObstacle implements Obstacle {
     this.update(0)
   }
   x(): number { return this.hubX }
+  openAir(): void {
+    // the wheel's post rises out of the drop behind it; no foot, no shadow
+    this.stand.foot.visible = false
+    this.stand.sh.visible = false
+    postToDrop(this.stand.post, this.hubY + 0.1, this.postBox)
+  }
   /** each arm becomes a long prism crystal in this outline (the kit's rectangular trims go) */
   setShape(kind: ShapeKind): void {
     const pts = shapePts(kind, 1.535, 0.185)

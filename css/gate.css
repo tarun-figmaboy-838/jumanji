@@ -7,7 +7,7 @@
 .gate-panel.is-portrait::before { content: ''; position: absolute; left: -12px; right: -12px; top: -200px; bottom: var(--disk-h, 80px); background: linear-gradient(180deg, rgba(222, 240, 250, .96) 0%, rgba(236, 246, 252, .94) 70%, rgba(236, 246, 252, 0) 100%); }
 .gate-panel > * { position: relative; }
 
-.gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--display); font-weight: 700; font-size: max(18px, .9em); color: #1D4E7E; }
+.gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--ui); font-weight: 700; font-size: max(18px, .9em); color: #1D4E7E; }
 .gate-panel--demo .gate-q { font-size: clamp(18px, 1.05em, 34px); }
 /* the narration box (question, hint, unlock): a simple dark box with a thin light stroke, just under the gate's
    beam. The opposite of the pale door, so it never merges with it, and a brighter, more saturated blue than the navy
@@ -23,7 +23,7 @@
 .gate-fig__cell { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; transform: translateX(-50%); }
 .gate-fig__cell--wide { left: 50%; }
 .gate-labels { position: relative; }
-.gate-label { position: absolute; top: 0; transform: translateX(-50%); font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.12em, 36px); line-height: 1.2; white-space: nowrap; }
+.gate-label { position: absolute; top: 0; transform: translateX(-50%); font-family: var(--ui); font-weight: 700; font-size: clamp(18px, 1.12em, 36px); line-height: 1.2; white-space: nowrap; }
 .gate-disks { position: relative; }
 .gate-sep { position: absolute; top: 8%; bottom: 8%; width: 1px; background: rgba(29, 78, 126, .16); transform: translateX(-50%); }
 
@@ -62,10 +62,12 @@
 .dg-part.dg-fill { color: #174A78; }
 .dg-part[data-part="leader"] { color: #3E78A8; }
 .dg-region { background: #9FD6EE; }
+/* letters and values on the domes and in the diagrams use Inter Bold: plain, even shapes (the display face's
+   capitals carry spurs that read as serifs on single letters) */
 /* labels: solid cobalt words in a thin white stroke, 5:1 on the triangle and 6:1 on the door, so every value stands
    out clearly from the door's pattern and the triangle's lines. The stroke is drawn on all eight sides with no blur
    or offset: a stroke, not a shadow. */
-.dg-text { --stroke: #FFFFFF; font-family: var(--display); font-weight: 700; line-height: 1; white-space: nowrap; color: #0B3FA8;
+.dg-text { --stroke: #FFFFFF; font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: #0B3FA8;
   text-shadow: .06em 0 0 var(--stroke), -.06em 0 0 var(--stroke), 0 .06em 0 var(--stroke), 0 -.06em 0 var(--stroke), .043em .043em 0 var(--stroke), -.043em .043em 0 var(--stroke), .043em -.043em 0 var(--stroke), -.043em -.043em 0 var(--stroke); }
 .dg-mark.is-hint { color: #F59A23; }
 .dg-mark.is-ok { color: #22B26B; }

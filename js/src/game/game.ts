@@ -239,6 +239,13 @@ export class Game implements InputTarget {
       for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[(look * 3) % 8]) }
       look++
     }
+    // in the open sky there is no deck: whatever stands there (off a door or machine's island) loses its feet and
+    // shadows, and its posts reach down into the drop
+    const onDeck = (s: number) => this.route.segments.some(([a, b]) => s >= a && s <= b)
+    for (const rw of this.runs) for (const o of rw.all) {
+      const foot = o.s + (o.kind === 'rotor' ? 0.8 : 0)
+      if (this.route.open.some(([a, b]) => o.s > a && o.s < b) && !onDeck(foot)) o.openAir?.()
+    }
     this.reward = new Reward(kit.reward, this.mats, this.route.prismS, this.route.prismY, glowTexture())
     this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
@@ -972,21 +979,14 @@ export class Game implements InputTarget {
     u.intact = false
     const seed = (Math.floor(at.x * 1000) * 73856093) ^ (Math.floor(at.y * 1000) * 19349663) ^ (u.id.length * 83492791)
     this.shatter.spawn({ sheet: u.sheet, w: u.w, h: u.h, t: u.t, shape: u.shape }, at, dir, seed, () => { u.visual.visible = false }, crash)
-    if (u.owner.onBreak) { u.owner.onBreak(u, crash); if (u.kind === 'lock') this.audio.play('slide', { gain: 0.55, rate: crash ? 1.3 : 1.1 }) }
+    u.owner.onBreak?.(u, crash)
     this.audio.glass(Math.max(-0.8, Math.min(0.8, at.x / 3)), crash ? 0.7 : 0.85)
   }
-  /** door puzzles: solving one quickly (8 m or more before it) is worth a crystal's +3 balls */
-  private onDoor(door: DoorObstacle, _e: DoorEvent, run: number): void {
+  /** a mirror door solving and opening itself: a soft whirr as its shards flip, then a chime and a rush of air */
+  private onDoor(_door: DoorObstacle, e: DoorEvent, run: number): void {
     if (this.runIdx !== run || this.phase !== 'run') return
-    this.music.solved()
-    if (!this.rules || door.s - this.camS < 8) return
-    const n = this.rules.crystal({ id: door.id + '#quick', kind: 'kite' }, true)
-    if (n > 0) {
-      this.audio.play('refill', { gain: 0.7, rate: 1.08 })
-      const p = this.view.project(new THREE.Vector3(0, 1.8, -door.s))
-      if (p.front) this.hud.plus(n, p.x, p.y, 'kite')
-      this.syncHud(true)
-    }
+    if (e === 'solve') this.audio.play('slide', { gain: 0.4, rate: 1.3 })
+    else { this.music.solved(); this.audio.synth('whoosh', { gain: 0.55 }) }
   }
   private onCrystal(c: Crystal, _ball: Ball): void {
     if (!c.alive || !this.rules) return
@@ -1131,6 +1131,7 @@ export class Game implements InputTarget {
       const rw = this.runs[k]
       if (rw.from > this.camS + 220) continue
       for (const o of rw.all) o.update(t)
+      this.realms.tick(k, t)
     }
     // ---- projectiles against the live window
     const k = this.runIdx
@@ -1140,6 +1141,7 @@ export class Game implements InputTarget {
     this.sim.crystals = active >= 0 ? this.runs[active].crystals : []
     this.sim.rings = near.flatMap(r => (r.ring ? [r.ring] : []))
     this.sim.solids = near.flatMap(r => r.all.flatMap(o => o.solids))
+    for (const i of [active, active + 1]) if (i >= 0 && i < this.runs.length) this.sim.solids.push(...this.realms.solids(i))
     for (const g of this.gates) if (g.state === 'closed' && Math.abs(g.s - this.camS) < 120) this.sim.solids.push(...g.solids)
     if (this.demoGate.state === 'closed') this.sim.solids.push(...this.demoGate.solids)
     this.sim.step(h)
@@ -1236,10 +1238,10 @@ export class Game implements InputTarget {
     this.voice.update(dt)
     this.hud.update(dt)
     this.sky.update(dt, time, this.view.camera)
-    this.realms.update(this.camS, this.sky.solidColor)
+    this.realms.update(this.camS, this.sky.solidColor, this.sky.glowColor)
     // a rush of air through every doorway between rooms
     if (this.phase === 'run' && this.camS > this.lastCamS) {
-      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) this.audio.synth('whoosh')
+      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) { this.audio.synth('whoosh'); this.screens.portalFlash() }
     }
     this.lastCamS = this.camS
     this.scenery.update(this.sky, (this.view.scene.fog as THREE.Fog).color)

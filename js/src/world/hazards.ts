@@ -1,20 +1,19 @@
 // The run hazards added to the kit's three obstacle kinds (all original designs, built here from primitives):
-//  - door: a heavy coloured machine door in a pale frame. Its leaves are walls of blocks; each glowing crystal lock
-//    (one hit) opens its own leaves (0.45 s), and the way through is clear only when every lock is broken. Reach it with a lock still whole and you
-//    crash through: that lock shatters, the whole door bursts open and the crash costs balls like any other glass.
-//    Six puzzles, one per door: 1 lock (halves slide apart), 2 locks (top rises, bottom sinks), 4 locks (each corner
-//    parts on its own), 2 locks (hinged leaves swing away), 2 locks (low slats drop, high slats lift), 2 locks (each
-//    half falls away flat like a drawbridge).
+//  - door: a mirror door in a pale frame that opens by itself as the camera comes. Its face is a kaleidoscope of
+//    triangle shards round a glowing core; under 3 s before the crossing the puzzle solves itself (the shards flip
+//    from a scrambled mosaic into a mirrored star) and the door comes apart with a full 360° turn, its own way per
+//    door (iris, flip wave, counter rings, vortex, tile spin, shatter). Nothing to shoot and nothing to crash into.
 //  Sweepers and pendulums wear one of three machine builds (mech.ts: racks, pistons, gears turned by the motion,
 //  warning bands); the dressing is visual only, never solid.
 //  - sweeper: a long glass bar riding up and down two side posts, y = 1.62 + 1.05 sin(2 pi (t - tc) / P): it passes
 //    eye height exactly as the camera crosses its plane.
 //  - pendulum: a glass blade hung on two rods from a beam high over the deck, swinging across the lane,
 //    angle = 0.55 sin(2 pi (t - tc) / P): it hangs straight down the middle at the crossing.
-// Each breakable part is one GlassUnit; frames, posts and closed leaves are solids that balls bounce off.
+// Each breakable part is one GlassUnit; frames, posts and a closed door face are solids that balls bounce off.
 import { gear, bolts, band, rack, piston, pistonTo, mechMats, lookOf } from './mech.ts'
 import * as THREE from 'three'
 import { axisBox, zBox, type Box } from '../game/collide.ts'
+import { Motion } from '../ui/motion.ts'
 import type { PlacedExtra } from '../core/route.ts'
 import { smooth } from '../core/route.ts'
 import type { Materials } from './materials.ts'
@@ -27,165 +26,118 @@ function strip(mats: Materials, w: number, h: number, d: number, x: number, y: n
   return m
 }
 
-/** six machine doors, one per door on the course (in course order: R1 0, R3 1, R4 3, R5 4, R6 5, R7 2). Each has
- *  its own wall, its own lock layout and its own way of coming apart. Every lock is a big glowing crystal on a pale
- *  base that breaks with one hit (never a hidden rule: a door you shoot right always opens).
- *   0 running-bond brick, halves slide apart. 'ride': the one gem rides up and down a lit slot in the seam.
- *   1 rough stone, top rises, bottom sinks (two gems).
- *   2 hexagonal prism tiles, four corners part (four gems).
- *   3 two-size brick, hinged leaves swing (two gems).
- *   4 square tiles, slats drop and lift. 'covers': an amber cover slides to and fro across each gem.
- *   5 timber planks, drawbridge halves (two gems).
- *  A cover is solid: a ball knocks off it. Each lock opens its own leaves; the wall comes apart
- *  piece by piece (bricks zip out, stones lift and sink in a wave, tiles flip away, bricks turn like blinds, tiles
- *  shuffle out in steps, planks topple like dominoes) before the leaves themselves clear the doorway. */
+/** six mirror doors, one look per door on the course (in course order: R1 0, R3 1, R4 3, R5 4, R6 5, R7 2). There is
+ *  nothing to shoot: like the self-opening doors of the genre, each one opens by itself as the camera comes. Its face
+ *  is a kaleidoscope of triangle shards round a glowing hexagon core, mirrored about both axes. From afar the shards
+ *  sit in a scrambled mosaic; under 3 s before the crossing the puzzle solves itself (the core turns a full circle
+ *  while the shards tip over on their spokes, round the clock, into the mirrored star, and a glint runs out from the core),
+ *  then the door comes apart with a full 360° turn, its own way per door:
+ *   0 iris: the whole star turns once while its shards retract outward, core first
+ *   1 flip wave: every shard flips a full turn on its own spoke, round the clock, and is gone
+ *   2 counter rings: the rings turn a full circle in opposite directions and spread out
+ *   3 vortex: the star turns once with a twist and is drawn back and out
+ *   4 tile spin: row by row from the top, each shard spins a full turn on its centre and flies out to its side
+ *   5 shatter: from the core outward, shards tumble a full turn, falling back and out
+ *  The face is solid (a ball bounces off it) until the door is a quarter open, and it is clear 0.7 s before the
+ *  camera arrives. With reduced motion the puzzle shows solved and the shards simply shrink away. */
 type DoorStyle = 0 | 1 | 2 | 3 | 4 | 5
-type DoorRule = 'ride' | 'covers' | 'open'
-export type DoorEvent = 'solved'
-interface LeafDef { w: number; h: number; x: number; y: number; pivotX?: number; pivotY?: number; open: (g: THREE.Group, k: number) => void }
-interface LockDef { x: number; y: number; w: number; h: number; rot: number; leaves: number[] }
-const D = 1.72 // half the door height: the seam at eye level
-const STYLES: { leaves: LeafDef[]; locks: LockDef[]; tint: string; rule: DoorRule }[] = [
-  { // 0: one lock on the seam; the halves slide apart
-    rule: 'ride',
-    tint: '#A8F7FF',
-    leaves: [-1, 1].map(sx => ({ w: 3.5, h: 3.44, x: sx * 1.75, y: D, open: (g: THREE.Group, k: number) => { g.position.x = sx * k * 3.75 } })),
-    locks: [{ x: 0, y: D, w: 0.66, h: 0.66, rot: Math.PI / 4, leaves: [0, 1] }],
-  },
-  { // 1: two locks; the top half rises over the lintel, the bottom half sinks below the deck
-    rule: 'open',
-    tint: '#C9B8FF',
-    leaves: [1, -1].map(sy => ({ w: 7.0, h: D, x: 0, y: D + sy * D / 2, open: (g: THREE.Group, k: number) => { g.position.y = sy * k * (sy > 0 ? 3.4 : 2.2) } })),
-    locks: [{ x: -1.9, y: 2.6, w: 1.0, h: 0.34, rot: 0, leaves: [0] }, { x: 1.9, y: 0.86, w: 1.0, h: 0.34, rot: 0, leaves: [1] }],
-  },
-  { // 2: four locks, one per corner; each corner parts diagonally on its own
-    rule: 'open',
-    tint: '#9DFFD6',
-    leaves: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy]) => ({ w: 3.5, h: D, x: sx * 1.75, y: D + sy * D / 2, open: (g: THREE.Group, k: number) => { g.position.set(sx * k * 3.2, sy * k * 2.4, 0) } })),
-    locks: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy], i) => ({ x: sx * 1.75, y: D + sy * D / 2, w: 0.5, h: 0.5, rot: 0, leaves: [i] })),
-  },
-  { // 3: two locks, one per leaf; each leaf swings away on its hinge at the post
-    rule: 'open',
-    tint: '#FFD9A0',
-    leaves: [-1, 1].map(sx => ({ w: 3.5, h: 3.44, x: -sx * 1.75, y: D, pivotX: sx * 3.5, open: (g: THREE.Group, k: number) => { g.rotation.y = -sx * k * 1.75 } })),
-    locks: [-1, 1].map((sx, i) => ({ x: sx * 1.75, y: 2.3, w: 0.34, h: 0.9, rot: 0, leaves: [i] })),
-  },
-  { // 4: two locks; the low slats drop away, the high slats lift away
-    rule: 'covers',
-    tint: '#FFB4C8',
-    leaves: [0, 1, 2, 3].map(i => ({ w: 7.0, h: 0.86, x: 0, y: 0.43 + i * 0.86, open: (g: THREE.Group, k: number) => { const kk = Math.max(0, Math.min(1, k * 1.5 - (i % 2) * 0.3)); g.position.y = (i < 2 ? -1 : 1) * smooth(kk) * (i < 2 ? 2.4 : 3.6) } })),
-    locks: [{ x: -2.3, y: 1.29, w: 0.62, h: 0.62, rot: Math.PI / 4, leaves: [0, 1] }, { x: 2.3, y: 2.15, w: 0.62, h: 0.62, rot: Math.PI / 4, leaves: [2, 3] }],
-  },
-  { // 5: two locks; each half is a drawbridge hinged at the deck that falls away flat
-    rule: 'open',
-    tint: '#B8E6FF',
-    leaves: [-1, 1].map(sx => ({ w: 3.5, h: 3.44, x: sx * 1.75, y: D, pivotY: 0, open: (g: THREE.Group, k: number) => { g.rotation.x = -k * 1.52 } })),
-    locks: [-1, 1].map((sx, i) => ({ x: sx * 1.75, y: 2.75, w: 0.56, h: 0.56, rot: 0, leaves: [i] })),
-  },
-]
+export type DoorEvent = 'solve' | 'open'
+const D = 1.72 // half the door height: the centre at eye level
+const HW = 3.5 // half the door width
+/** the sequence, in run seconds before the crossing: the puzzle solves, then the door opens (clear 0.7 s before) */
+const SOLVE_AT = 2.7, SOLVE_SEC = 0.6, OPEN_SEC = 1.4
+/** reduced motion: the shards shrink away over REDUCED_SEC, starting this long before the crossing */
+const REDUCED_AT = 1.0, REDUCED_SEC = 0.3
+const TAU = Math.PI * 2
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 
-/** one piece of a door wall, in the wall's own metres (centre, size, tone); fixed pieces (the backing plate, beams)
- *  only move with their leaf */
-interface Piece { x: number; y: number; z: number; sx: number; sy: number; sz: number; tone: number; hex: boolean; fixed: boolean; row: number }
+/** one shard of a door face: its centre (the triangle's incentre, from the door centre), its spoke (sector), ring,
+ *  spoke angle and distance out (0 core to 1 edge); its shape about that centre (an affine map of the unit triangle
+ *  prism); its relief; its colour when solved and when scrambled (a palette slot) and its shade */
+interface Shard { cx: number; cy: number; sec: number; ring: number; ang: number; rn: number; clock: number; shape: THREE.Matrix4; back: THREE.Matrix4; z: number; tone: number; mixTone: number; shade: number }
+/** each door's four tones in its own hue: dark, mid, light and the glint of the core star */
+const PALETTE = [
+  ['#1E3A57', '#3F6E99', '#86B9E0', '#D8F2FF'],
+  ['#2A2558', '#5A50A0', '#A198E2', '#ECE6FF'],
+  ['#173F3B', '#2F7E75', '#72C7B8', '#D6FFF6'],
+  ['#47301E', '#8A5E3E', '#D49E6E', '#FFE9CC'],
+  ['#3E2139', '#7A4772', '#C68ABC', '#FFE3F6'],
+  ['#45341D', '#85683E', '#D2B172', '#FFF2CC'],
+].map(p => p.map(c => new THREE.Color(c)))
 
-/** the wall of each door, its own layout per door, in the course's pale block architecture: 0 large offset blocks,
- *  1 blocks of random size, 2 a honeycomb of hexagonal prism tiles, 3 long and short blocks, 4 square tiles in a grid,
- *  5 upright slats with cross-beams. Pieces have gaps, a little relief and a gentle tone each, over a backing plate. */
-function wallPieces(w: number, h: number, seed: number, bond: DoorStyle): Piece[] {
+/** the kaleidoscope: twelve spokes from the centre to the edge (the edge cut at its corners and mid-points, so every
+ *  spoke is a true triangle), four rings across each spoke, each band split on a diagonal that mirrors about both
+ *  axes; tones keyed on (edge part, ring, half), so mirror images match. Each shard sits on its own dark backing
+ *  (the full triangle, set back), so the seams read as dark grout and travel with the shard. */
+function kaleidoscope(seed: number): Shard[] {
+  const a = HW, b = D
+  const ends: [number, number][] = [[a, 0], [a, b], [a / 2, b], [0, b], [-a / 2, b], [-a, b], [-a, 0], [-a, -b], [-a / 2, -b], [0, -b], [a / 2, -b], [a, -b]]
+  const F = [0, 0.34, 0.56, 0.78, 1]
+  // palette slot per ring and half: the glint star at the core, then dark and light alternating outward
+  const TONE = [[3, 3], [0, 2], [2, 1], [1, 0]]
+  const out: Shard[] = []
+  for (let i = 0; i < 12; i++) {
+    const A = ends[i], B = ends[(i + 1) % 12]
+    const side = A[0] === B[0] // a spoke on the left or right edge
+    const nearA = side ? Math.abs(A[1]) < Math.abs(B[1]) : Math.abs(A[0]) < Math.abs(B[0])
+    const N = nearA ? A : B, R = nearA ? B : A
+    const part = side ? 0 : Math.abs(N[0]) > 0.01 ? 2 : 1 // side spoke, middle spoke, corner spoke
+    const shade = [1.08, 1, 0.88][part]
+    const tri = (p: [number, number][], ring: number, half: number) => {
+      // inset every edge by the same gap: shrink about the incentre
+      const [p0, p1, p2] = p
+      const la = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), lb = Math.hypot(p0[0] - p2[0], p0[1] - p2[1]), lc = Math.hypot(p0[0] - p1[0], p0[1] - p1[1])
+      const per = la + lb + lc
+      const ix = (la * p0[0] + lb * p1[0] + lc * p2[0]) / per, iy = (la * p0[1] + lb * p1[1] + lc * p2[1]) / per
+      let e1x = p1[0] - p0[0], e1y = p1[1] - p0[1], e2x = p2[0] - p0[0], e2y = p2[1] - p0[1]
+      const cross = e1x * e2y - e1y * e2x
+      const rin = Math.abs(cross) / per
+      const s = Math.max(0.4, 1 - 0.034 / rin)
+      if (cross < 0) { [e1x, e2x] = [e2x, e1x]; [e1y, e2y] = [e2y, e1y] } // counter-clockwise, so faces stay outward
+      const depth = 0.1
+      const shape = new THREE.Matrix4().set(e1x * s, e2x * s, 0, (p0[0] - ix) * s, e1y * s, e2y * s, 0, (p0[1] - iy) * s, 0, 0, depth, 0, 0, 0, 0, 1)
+      const back = new THREE.Matrix4().set(e1x, e2x, 0, p0[0] - ix, e1y, e2y, 0, p0[1] - iy, 0, 0, 0.05, -0.075, 0, 0, 0, 1)
+      const rr = Math.hypot(ix, iy), ang = Math.atan2(iy, ix)
+      out.push({
+        cx: ix, cy: iy, sec: i, ring, ang, rn: Math.min(1, rr / Math.hypot(a, b)),
+        clock: (((Math.PI / 2 - ang) % TAU) + TAU) % TAU / TAU, // clockwise from 12 o'clock, 0..1
+        shape, back, z: 0.05 + 0.045 * (3 - ring), tone: TONE[ring][half], shade, mixTone: 0,
+      })
+    }
+    const at = (f: number, p: [number, number]): [number, number] => [p[0] * f, p[1] * f]
+    tri([[0, 0], at(F[1], N), at(F[1], R)], 0, 0)
+    for (let j = 1; j < 4; j++) {
+      const iN = at(F[j], N), iR = at(F[j], R), oN = at(F[j + 1], N), oR = at(F[j + 1], R)
+      if ((j + part) % 2 === 0) { tri([iN, oN, oR], j, 0); tri([iN, oR, iR], j, 1) }
+      else { tri([iN, oN, iR], j, 0); tri([iR, oN, oR], j, 1) }
+    }
+  }
+  // the scrambled mosaic: the same tones, shuffled (repeatable per door)
   let r = seed * 9301 + 49297
   const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280 }
-  const gap = 0.03, out: Piece[] = []
-  let row = 0
-  /** a block from x0..x1, y0..y1 (wall coordinates, centred), standing proud of the backing by depth */
-  const block = (x0: number, x1: number, y0: number, y1: number, depth: number, tone: number, z = 0, fixed = false) => {
-    x0 = Math.max(x0, -w / 2); x1 = Math.min(x1, w / 2)
-    if (x1 - x0 < 0.08) return
-    // clean architecture: only a gentle tone change from block to block
-    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: depth / 2 - 0.07 + z, sx: x1 - x0 - gap, sy: y1 - y0 - gap, sz: depth, tone: 0.86 + (tone - 0.75) * 0.35, hex: false, fixed, row })
-  }
-  out.push({ x: 0, y: 0, z: -0.045, sx: w, sy: h, sz: 0.05, tone: 0.5, hex: false, fixed: true, row: -1 })
-  if (bond === 0) {
-    const rows = Math.max(1, Math.round(h / 0.62)), bh = h / rows
-    const cols = Math.max(1, Math.round(w / 1.1)), bw = w / cols
-    for (let j = 0; j < rows; j++) { row = j; for (let i = -1; i < cols; i++) {
-      const x0 = -w / 2 + i * bw + (j % 2 ? bw / 2 : 0)
-      block(x0, x0 + bw, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.14 + rnd() * 0.04, 0.78 + rnd() * 0.3)
-    } }
-  } else if (bond === 1) {
-    // rough stone: courses of random height, blocks of random length, more relief
-    const hs: number[] = []
-    let sum = 0
-    while (sum < h - 0.3) { const v = 0.5 + rnd() * 0.3; hs.push(v); sum += v }
-    let y = -h / 2
-    hs.forEach((v, j) => {
-      row = j
-      const bh = v * h / sum
-      let x = -w / 2 - rnd() * 0.5
-      while (x < w / 2) { const bw = 0.8 + rnd() * 0.7; block(x, x + bw, y, y + bh, 0.12 + rnd() * 0.1, 0.7 + rnd() * 0.42); x += bw }
-      y += bh
-    })
-  } else if (bond === 2) {
-    // honeycomb: pointy-top hexagonal prisms, only whole ones, centred on the leaf
-    const R = 0.42, dx = Math.sqrt(3) * R, dy = 1.5 * R
-    const cols = Math.max(1, Math.floor(w / dx)), rows = Math.max(1, Math.floor((h - 2 * R) / dy) + 1)
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const cx = -cols * dx / 2 + dx / 2 + i * dx + (j % 2 ? dx / 2 : 0), cy = -(rows - 1) * dy / 2 + j * dy
-      if (Math.abs(cx) + dx / 2 > w / 2 + 0.001 || Math.abs(cy) + R > h / 2 + 0.001) continue
-      const depth = 0.13 + rnd() * 0.06
-      out.push({ x: cx, y: cy, z: depth / 2 - 0.07, sx: R - 0.025, sy: R - 0.025, sz: depth, tone: 0.86 + rnd() * 0.12, hex: true, fixed: false, row: j })
-    }
-  } else if (bond === 3) {
-    // two-size brick: long and short bricks alternate along each row, the short ones darker; rows offset
-    const rows = Math.max(1, Math.round(h / 0.52)), bh = h / rows
-    for (let j = 0; j < rows; j++) {
-      row = j
-      let x = -w / 2 - (j % 2 ? 0.75 : 0), k = 0
-      while (x < w / 2) {
-        const len = k % 2 ? 0.5 : 1.0
-        block(x, x + len, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.14 + rnd() * 0.03, k % 2 ? 0.6 + rnd() * 0.12 : 0.86 + rnd() * 0.2)
-        x += len; k++
-      }
-    }
-  } else if (bond === 4) {
-    // square tiles in a straight grid
-    const rows = Math.max(1, Math.round(h / 0.62)), bh = h / rows
-    const cols = Math.max(1, Math.round(w / 0.62)), bw = w / cols
-    for (let j = 0; j < rows; j++) { row = j; for (let i = 0; i < cols; i++) {
-      block(-w / 2 + i * bw, -w / 2 + (i + 1) * bw, -h / 2 + j * bh, -h / 2 + (j + 1) * bh, 0.12 + rnd() * 0.04, (i + j) % 2 ? 0.72 + rnd() * 0.1 : 0.92 + rnd() * 0.12)
-    } }
-  } else {
-    // timber: upright planks, two cross-beams low on the leaf (clear of the locks)
-    const cols = Math.max(1, Math.round(w / 0.55)), bw = w / cols
-    for (let i = 0; i < cols; i++) block(-w / 2 + i * bw, -w / 2 + (i + 1) * bw, -h / 2 + 0.02, h / 2 - 0.02 - rnd() * 0.05, 0.1, 0.72 + rnd() * 0.32)
-    for (const fy of [-0.3, 0.07]) block(-w / 2 + 0.12, w / 2 - 0.12, fy * h - 0.1, fy * h + 0.1, 0.07, 0.55, 0.1, true)
-  }
+  const mix = out.map(s => s.tone)
+  for (let i = mix.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [mix[i], mix[j]] = [mix[j], mix[i]] }
+  out.forEach((s, i) => { s.mixTone = mix[i] })
   return out
 }
 
-let UNIT_GEO: THREE.BufferGeometry[] | null = null
-/** a unit box and a unit hexagonal prism (radius 1, depth 1, facing the player), shared by every door */
-function unitGeos(): THREE.BufferGeometry[] {
-  UNIT_GEO ??= [new THREE.BoxGeometry(1, 1, 1), new THREE.CylinderGeometry(1, 1, 1, 6).rotateX(Math.PI / 2)]
-  return UNIT_GEO
+let PRISM: THREE.BufferGeometry | null = null
+/** the unit triangle prism, (0,0) (1,0) (0,1) and z -0.5..0.5, flat-shaded; every shard is an affine copy of it */
+export function unitPrism(): THREE.BufferGeometry {
+  if (PRISM) return PRISM
+  const f = [[0, 0], [1, 0], [0, 1]], v: number[] = []
+  const P = (k: number, z: number) => v.push(f[k][0], f[k][1], z)
+  P(0, 0.5); P(1, 0.5); P(2, 0.5)
+  P(0, -0.5); P(2, -0.5); P(1, -0.5)
+  for (let k = 0; k < 3; k++) { const n = (k + 1) % 3; P(k, -0.5); P(n, -0.5); P(n, 0.5); P(k, -0.5); P(n, 0.5); P(k, 0.5) }
+  PRISM = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3))
+  PRISM.computeVertexNormals()
+  return PRISM
 }
-const stepEase = (t: number) => { const n = 3, v = t * n, f = Math.floor(v); return Math.min(1, (f + smooth(v - f)) / n) }
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
-const _pos = new THREE.Vector3(), _scl = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _mx = new THREE.Matrix4(), _col = new THREE.Color()
-
-interface WallPart { mesh: THREE.InstancedMesh; pieces: Piece[]; delay: number[]; spin: number[] }
-interface LeafState { node: THREE.Group; def: LeafDef; open: number; opening: boolean; rate: number; box: Box; cy: number; walls: WallPart[]; drawnK: number; wx: number; lock: { x: number; y: number } }
-interface LockState {
-  def: LockDef; unit: GlassUnit; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; sock: THREE.Mesh
-  /** a sliding cover in front of the gem (solid), and whether it is over the gem now (1) */
-  cover: THREE.Mesh | null; coverBox: Box | null; coverK: number; coverY: number
-  /** the gem's circumradius */
-  g: number
-}
-/** an upright triangle of circumradius g round the origin (counter-clockwise) */
-const triPts = (g: number) => [-0.866 * g, -0.5 * g, 0.866 * g, -0.5 * g, 0, g]
-const OPEN_SEC = 0.9, CRASH_SEC = 0.32
-/** locks are drawn this much bigger than their slot in the layout (the eye finds them at once) */
-const GEM = 1.35
+const _pos = new THREE.Vector3(), _scl = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new THREE.Vector3(), _mx = new THREE.Matrix4(), _pose = new THREE.Matrix4(), _col = new THREE.Color()
+const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0)
+/** the doorway's inside edges (the course runs straight along z, so the same planes serve every door) */
+const DOOR_CLIP = [new THREE.Plane(new THREE.Vector3(-1, 0, 0), 3.65), new THREE.Plane(new THREE.Vector3(1, 0, 0), 3.65), new THREE.Plane(new THREE.Vector3(0, -1, 0), 3.56), new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)]
 
 export class DoorObstacle implements Obstacle {
   readonly id: string
@@ -194,27 +146,24 @@ export class DoorObstacle implements Obstacle {
   readonly group = new THREE.Group()
   readonly units: GlassUnit[] = []
   readonly solids: Box[] = []
-  private leaves: LeafState[] = []
-  private locks: LockState[] = []
-  private slot: THREE.Object3D[] = []
-  private lastT = NaN
-  private solved = false
   readonly style: DoorStyle
-  readonly rule: DoorRule
-  readonly material: THREE.ShaderMaterial
-  private mats: Materials
-  /** the game listens: the door was solved (every gem broken, not crashed) */
+  private shards: Shard[]
+  private mesh: THREE.InstancedMesh
+  private core: THREE.Group
+  private face: Box
+  private pal: THREE.Color[]
+  private lastT = NaN
+  private solving = false
+  private opening = false
+  /** the game listens: the puzzle started solving itself, and the door started to open */
   onEvent: ((e: DoorEvent) => void) | null = null
 
   constructor(readonly data: PlacedExtra, mats: Materials) {
     this.id = data.id
     this.s = data.s
-    this.mats = mats
     this.style = ((data.style ?? 0) % 6) as DoorStyle
     this.group.position.z = -this.s
-    const st = STYLES[this.style]
-    this.rule = st.rule
-    const frame = mats.byName('Pearl'), brick = mats.byName('Door' + this.style)
+    const frame = mats.byName('Pearl')
     // the frame: two posts and a lintel, a glowing line along their inner edges
     for (const sx of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.9, 0.44), frame)
@@ -226,212 +175,147 @@ export class DoorObstacle implements Obstacle {
     lintel.position.set(0, 3.74, 0)
     this.group.add(lintel, strip(mats, 7.3, 0.03, 0.03, 0, 3.55, 0.22))
     this.solids.push(axisBox(0, 3.74, -this.s, 3.95, 0.18, 0.22))
-    // the leaves: walls of pieces, one instanced mesh per piece shape
-    const [boxGeo, hexGeo] = unitGeos()
-    st.leaves.forEach((def, i) => {
-      const node = new THREE.Group()
-      if (def.pivotX !== undefined) node.position.x = def.pivotX
-      if (def.pivotY !== undefined) node.position.y = def.pivotY
-      const wx = (def.pivotX ?? 0) + def.x
-      const L = st.locks.find(l => l.leaves.includes(i)) ?? st.locks[0]
-      const lock = { x: L.x - wx, y: L.y - def.y }
-      const all = wallPieces(def.w, def.h, this.style * 17 + i * 5 + 3, this.style)
-      const walls: WallPart[] = []
-      for (const hex of [false, true]) {
-        const pieces = all.filter(p => p.hex === hex)
-        if (!pieces.length) continue
-        const mesh = new THREE.InstancedMesh(hex ? hexGeo : boxGeo, brick, pieces.length)
-        mesh.position.set(def.x, def.y - (def.pivotY ?? 0), 0)
-        mesh.frustumCulled = false
-        pieces.forEach((p, k) => mesh.setColorAt(k, _col.setRGB(p.tone, p.tone, p.tone)))
-        const maxD = Math.max(0.01, ...pieces.map(p => Math.hypot(p.x - lock.x, p.y - lock.y)))
-        const maxX = Math.max(0.01, ...pieces.map(p => Math.abs(p.x - lock.x)))
-        const delay = pieces.map(p => {
-          const dist = Math.hypot(p.x - lock.x, p.y - lock.y) / maxD
-          switch (this.style) {
-            case 0: return Math.min(0.45, 0.3 * Math.abs(p.y - lock.y) / (def.h / 2 + 0.01) + (p.row % 2) * 0.12)
-            case 3: return 0.45 * Math.abs(p.x - lock.x) / maxX
-            case 4: case 5: return 0.42 * Math.min(1, Math.abs(wx + p.x) / 3.5)
-            default: return 0.45 * dist
-          }
-        })
-        const spin = pieces.map((_, k) => Math.sin(k * 12.9898 + i * 78.233) * 0.5)
-        node.add(mesh)
-        walls.push({ mesh, pieces, delay, spin })
-      }
-      this.group.add(node)
-      const box = axisBox(wx, def.y, -this.s, def.w / 2, def.h / 2, 0.08)
-      this.solids.push(box)
-      this.leaves.push({ node, def, open: 0, opening: false, rate: 1 / OPEN_SEC, box, cy: def.y, walls, drawnK: -1, wx, lock })
-    })
-    // the locks: big prism gems on a filled pale base on their leaf; the base lights when its gem breaks
-    st.locks.forEach((L, i) => {
-      const m = mats.glass(L.w / 2, L.h / 2, true)
-      m.uniforms.uTint.value.set(st.tint)
-      m.uniforms.uRim.value.set('#FFFFFF')
-      m.uniforms.uPattern.value = 3 * (i + 2) // a triangle cut
-      // a triangle gem (circumradius g), point up, in a triangle socket
-      const g = Math.max(L.w, L.h) * 0.62 * GEM
-      const gemPts = triPts(g)
-      m.uniforms.uEdge.value = edgeVectors(gemPts)
-      const mesh = new THREE.Mesh(prismGeometry(gemPts, 0.1, 0.025), m)
-      mesh.position.set(L.x, L.y, 0.16)
-      mesh.renderOrder = 2
-      this.group.add(mesh)
-      const leaf = this.leaves[L.leaves[0]]
-      const r = g + 0.14
-      const sock = new THREE.Mesh(prismGeometry(triPts(r), 0.05, 0.015), frame)
-      sock.position.set(L.x - (leaf.def.pivotX ?? 0), L.y - (leaf.def.pivotY ?? 0), 0.1)
-      leaf.node.add(sock)
-      // the player's volume: the leaves this lock holds shut
-      const ls = L.leaves.map(k => this.leaves[k])
-      const x0 = Math.min(...ls.map(l => l.box.cx - l.box.hu)), x1 = Math.max(...ls.map(l => l.box.cx + l.box.hu))
-      const y0 = Math.min(...ls.map(l => l.cy - l.box.hv)), y1 = Math.max(...ls.map(l => l.cy + l.box.hv))
-      // the hit area covers the whole drawn gem
-      const half = g * 0.82 + 0.04
-      const unit: GlassUnit = {
-        id: st.locks.length > 1 ? this.id + 'L' + (i + 1) : this.id, kind: 'lock', intact: true, visual: mesh, sheet: mesh, w: L.w, h: L.h, t: 0.1,
-        box: zBox(L.x, L.y - g * 0.12, -this.s + 0.16, 0, half, half, 0.06),
-        body: axisBox((x0 + x1) / 2, (y0 + y1) / 2, -this.s, (x1 - x0) / 2, (y1 - y0) / 2, 0.09), owner: this, material: m,
-      }
-      this.units.push(unit)
-      // covers: a solid amber plate sliding to and fro in front of the gem
-      let cover: THREE.Mesh | null = null, coverBox: Box | null = null
-      if (this.rule === 'covers') {
-        const cr = r + 0.06
-        cover = new THREE.Mesh(prismGeometry(triPts(cr), 0.07, 0.02), mechMats(mats).amber)
-        cover.position.set(L.x, L.y, 0.27)
-        this.group.add(cover)
-        coverBox = axisBox(L.x, L.y - cr * 0.25, -this.s + 0.27, cr * 0.87, cr * 0.75, 0.045)
-        this.solids.push(coverBox)
-      }
-      this.locks.push({ def: L, unit, mesh, mat: m, sock, cover, coverBox, coverK: 0, coverY: coverBox ? coverBox.cy : 0, g })
-    })
-    // ride: a lit slot down the seam that the gem rides in
-    if (this.rule === 'ride') {
-      const groove = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.1, 0.03), mats.rail)
-      groove.position.set(0, D, 0.115)
-      const line = strip(mats, 0.025, 2.0, 0.01, 0, D, 0.135)
-      this.group.add(groove, line)
-      this.slot.push(groove, line)
-    }
-    this.material = this.units[0].material
+    // the face: one instanced mesh of shards in the door's own colour
+    this.shards = kaleidoscope(this.style * 17 + (data.crossingSec * 10 | 0) + 3)
+    const mat = mats.byName('Door' + this.style)
+    mat.clippingPlanes = DOOR_CLIP // shards slide in behind the frame, never through the walls
+    const n = this.shards.length
+    this.mesh = new THREE.InstancedMesh(unitPrism(), mat, n * 2)
+    this.mesh.position.set(0, D, 0)
+    this.mesh.frustumCulled = false
+    const pal = PALETTE[this.style]
+    this.pal = pal
+    for (let i = 0; i < n; i++) this.mesh.setColorAt(n + i, _col.copy(pal[0]).multiplyScalar(0.4))
+    this.group.add(this.mesh)
+    this.face = axisBox(0, D, -this.s + 0.1, HW, D, 0.16)
+    this.solids.push(this.face)
+    // the core: a glowing hexagon on a pale hexagon mount, over the point where the spokes meet
+    this.core = new THREE.Group()
+    const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 6).rotateX(Math.PI / 2), frame)
+    const gem = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.14, 6).rotateX(Math.PI / 2), mats.byName('Accent'))
+    mount.position.z = 0.22; gem.position.z = 0.28
+    this.core.add(mount, gem)
+    this.core.position.set(0, D, 0)
+    this.group.add(this.core)
     this.update(0)
+    this.solving = this.opening = false
   }
   x(): number { return 0 }
 
-  /** a ball met this gem: it always breaks (a cover in front stops the ball before it gets here) */
-  absorb(_u: GlassUnit): boolean { return false }
-
-  /** a gem broke: its leaves open (fast when the player crashed through, and then the whole door bursts open) */
-  onBreak(u: GlassUnit, crash: boolean): void {
-    const i = this.locks.findIndex(l => l.unit === u)
-    if (i < 0) return
-    const L = this.locks[i]
-    L.sock.material = this.mats.byName('Accent')
-    const open = (k: number) => { const l = this.leaves[k]; l.opening = true; l.rate = crash ? 1 / CRASH_SEC : Math.max(l.rate, 1 / OPEN_SEC) }
-    if (crash) {
-      this.leaves.forEach((_, k) => open(k))
-      for (const o of this.locks) {
-        if (o.unit.intact) { o.unit.intact = false; o.unit.visual.visible = false }
-        o.sock.material = this.mats.byName('Accent')
-      }
-      this.solved = true
-      return
-    }
-    const allBroken = this.locks.every(o => !o.unit.intact)
-    L.def.leaves.forEach(open)
-    if (allBroken && !this.solved) { this.solved = true; this.onEvent?.('solved') }
-  }
-
   update(t: number): void {
-    const dt = Number.isNaN(this.lastT) ? 0 : Math.max(0, Math.min(0.1, t - this.lastT))
+    if (t === this.lastT) return
+    const back = t < this.lastT
     this.lastT = t
-    for (let i = 0; i < this.locks.length; i++) {
-      const L = this.locks[i], u = L.unit
-      // ride: the gem rides its slot
-      if (this.rule === 'ride' && u.intact) {
-        const y = D + 0.78 * Math.sin((2 * Math.PI * t) / 2.6)
-        L.mesh.position.y = y
-        u.box.cy = y - L.g * 0.12
-        L.sock.position.y = y - (this.leaves[L.def.leaves[0]].def.pivotY ?? 0)
-      }
-      // sliding covers: to and fro across the gem
-      if (L.cover && L.coverBox) {
-        const x = L.def.x + 0.85 * Math.sin((2 * Math.PI * t) / 2.4 + i * Math.PI * 0.8)
-        L.cover.position.x = x
-        L.coverBox.cx = x
-        L.coverK = Math.abs(x - L.def.x) < 0.7 ? 1 : 0
-        const gone = !u.intact || this.solved
-        L.cover.visible = !gone
-        L.coverBox.cy = gone ? -100 : L.coverY
-      }
-      // every whole gem glows, and a light sweeps it now and then (the eye finds it)
-      const live = u.intact
-      L.mat.uniforms.uGlow.value = live ? 0.55 + 0.45 * Math.sin(t * 5.5) : 0
-      const ph = (t + i * 0.45) % 1.8
-      L.mat.uniforms.uSweep.value = live && ph < 0.6 ? -1 + (ph / 0.6) * 2 : -99
+    const tc = this.data.crossingSec, reduced = Motion.reduced
+    const t0 = tc - SOLVE_AT
+    const ks = reduced ? 1 : clamp01((t - t0) / SOLVE_SEC)
+    const k = reduced ? clamp01((t - (tc - REDUCED_AT)) / REDUCED_SEC) : clamp01((t - t0 - SOLVE_SEC) / OPEN_SEC)
+    // the game hears each step once, on the run clock going forward
+    if (!back) {
+      if (!this.solving && t >= t0 && !reduced) { this.solving = true; this.onEvent?.('solve') }
+      if (!this.opening && k > 0) { this.opening = true; this.onEvent?.('open') }
     }
-    for (const m of this.slot) m.visible = this.locks[0].unit.intact && !this.solved
-    // the leaves, and the pieces of their walls
-    for (const l of this.leaves) {
-      if (l.opening && l.open < 1) l.open = Math.min(1, l.open + dt * l.rate)
-      if (l.open !== l.drawnK) this.drawLeaf(l)
-      // a leaf stops balls until it is half open
-      l.box.cy = l.open < 0.5 ? l.cy : -100
-    }
-  }
-
-  private drawLeaf(l: LeafState): void {
-    const k = l.open
-    l.drawnK = k
-    l.def.open(l.node, smooth(clamp01((k - 0.35) / 0.65)))
-    const fade = 1 - smooth(clamp01((k - 0.85) / 0.15))
-    const sideX = Math.sign(l.wx) || 1, sideY = Math.sign(l.def.y - D) || 1
-    for (const w of l.walls) {
-      w.pieces.forEach((p, i) => {
-        _pos.set(p.x, p.y, p.z); _e.set(0, 0, 0); _scl.set(p.sx, p.sy, p.sz)
-        if (!p.fixed && k > 0) {
-          const pk = smooth(clamp01((k - w.delay[i]) / 0.55))
-          switch (this.style) {
-            case 0: _pos.z -= 0.7 * smooth(clamp01(pk / 0.35)); _pos.x += sideX * smooth(clamp01((pk - 0.25) / 0.75)) * 4.2; break // rows drop back, then zip out sideways behind the posts
-            case 1: _pos.y += sideY * pk * 3.8; _e.z = w.spin[i] * 1.6 * pk; break // a wave lifts and sinks the stones
-            case 2: _e.y = pk * 1.57 * (p.row % 2 ? 1 : -1); _scl.x *= 1 - pk; _scl.y *= 1 - pk; break // tiles flip away
-            case 3: _e.y = pk * 1.4 * (Math.sign(p.x - l.lock.x) || 1); _pos.z -= 0.2 * pk; break // bricks turn like blinds
-            case 4: _pos.z -= 0.6 * smooth(clamp01(pk / 0.3)); _pos.x += (Math.sign(l.wx + p.x) || 1) * stepEase(clamp01((pk - 0.2) / 0.8)) * 4.0; break // tiles drop back, then shuffle out in steps
-            case 5: { // planks topple away like dominoes, about their foot
-              const a = -pk * 1.5
-              _e.x = a
-              _pos.y = p.y - p.sy / 2 + Math.cos(a) * p.sy / 2
-              _pos.z = p.z + Math.sin(a) * p.sy / 2
-              break
-            }
+    // balls knock off the face until it is a quarter open
+    this.face.cy = k < 0.25 ? D : -100
+    const gone = k >= 1
+    this.mesh.visible = !gone
+    this.core.visible = !gone
+    if (gone) return
+    // the core: a full turn while the puzzle solves, a pop, then away with the door
+    const ck = clamp01(k / 0.3)
+    this.core.rotation.z = -TAU * smooth(ks) + (this.style === 0 || this.style === 3 ? TAU * smooth(k) : 0)
+    this.core.scale.setScalar(reduced ? 1 - k : Math.max(0.001, (1 + 0.3 * Math.sin(Math.PI * Math.min(1, ck * 1.6))) * (1 - smooth(ck))))
+    // a light sweeps round the closed star now and then (the eye finds the door); a glint runs out as it solves
+    const sweep = ((t * 0.9) % 3) / 3 * TAU
+    const wave = !reduced && ks > 0.6 ? (ks - 0.6) / 0.4 * 0.9 + k * 1.6 : -9
+    const shards = this.shards
+    for (let i = 0; i < shards.length; i++) {
+      const s = shards[i]
+      let px = s.cx, py = s.cy, pz = s.z, sc = 1, phi = 0
+      _q.identity()
+      // ---- the puzzle solves: each shard tips over on its spoke and back, round the clock, showing its true colour
+      let tone = s.tone
+      if (!reduced && ks < 1) {
+        const u = clamp01((ks - 0.66 * s.clock) / 0.34)
+        if (u < 0.5) tone = s.mixTone
+        if (u > 0) { const b = Math.sin(Math.PI * u); _ax.set(Math.cos(s.ang), Math.sin(s.ang), 0); _q.setFromAxisAngle(_ax, 0.8 * b); pz += 0.22 * b; sc = 1 - 0.12 * b }
+      }
+      let glow = 1
+      if (ks === 0) { const d = Math.cos(s.ang - sweep); glow += d > 0 ? 0.35 * d ** 14 : 0 }
+      if (wave > -1) glow += 0.85 * Math.exp(-(((s.rn - wave) / 0.16) ** 2))
+      this.mesh.setColorAt(i, _col.copy(this.pal[tone]).multiplyScalar(s.shade * glow))
+      // ---- the door opens, its own way
+      if (k > 0) {
+        const r = Math.hypot(s.cx, s.cy) || 1, dx = s.cx / r, dy = s.cy / r
+        if (reduced) sc = 1 - k
+        else switch (this.style) {
+          case 0: { // iris: one full turn of the star, shards retract outward, core first
+            const u = clamp01((k - 0.22 * s.rn) / 0.78), m = smooth(u)
+            phi = TAU * smooth(k)
+            px += dx * 2.4 * m; py += dy * 2.4 * m
+            sc = 1 - smooth(clamp01((u - 0.3) / 0.7))
+            break
           }
-          _scl.multiplyScalar(Math.max(0.001, fade))
+          case 1: { // flip wave: a full flip on the spoke, round the clock, then out and gone
+            const u = clamp01((k - 0.3 * s.clock) / 0.7), m = smooth(clamp01((u - 0.45) / 0.55))
+            _ax.set(Math.cos(s.ang), Math.sin(s.ang), 0)
+            _q.setFromAxisAngle(_ax, TAU * smooth(u))
+            px += dx * 1.2 * m; py += dy * 1.2 * m; pz += 0.3 * Math.sin(Math.PI * u)
+            sc = 1 - smooth(clamp01((u - 0.25) / 0.6))
+            break
+          }
+          case 2: { // counter rings: alternate rings turn a full circle each way and spread
+            phi = (s.ring % 2 ? -1 : 1) * TAU * smooth(clamp01((k - 0.05 * s.ring) / 0.85))
+            const m = smooth(clamp01((k - 0.22) / 0.78))
+            px += dx * 2.0 * m; py += dy * 2.0 * m
+            sc = 1 - smooth(clamp01((k - 0.4) / 0.6))
+            break
+          }
+          case 3: { // vortex: a full turn with a twist (the core runs ahead), drawn back and out
+            const kk = smooth(k), m = smooth(clamp01((k - 0.18) / 0.82))
+            phi = TAU * kk + 1.7 * (1 - s.rn) * Math.sin(Math.PI * kk)
+            px += dx * 1.5 * m; py += dy * 1.5 * m; pz -= 2.6 * m
+            _q.setFromAxisAngle(X, 1.1 * m)
+            sc = 1 - smooth(clamp01((k - 0.35) / 0.65))
+            break
+          }
+          case 4: { // tile spin: row by row from the top, a full spin on the centre, then out to the side
+            const u = clamp01((k - 0.3 * (D - s.cy) / (2 * D)) / 0.7), side = Math.sign(s.cx) || 1
+            _q.setFromAxisAngle(Y, side * TAU * smooth(clamp01(u / 0.65)))
+            px += side * 4.4 * smooth(clamp01((u - 0.4) / 0.6))
+            sc = 1 - smooth(clamp01((u - 0.55) / 0.45))
+            break
+          }
+          case 5: { // shatter: from the core outward, a full tumble, falling back and out
+            const u = clamp01((k - 0.25 * s.rn) / 0.75), m = smooth(u)
+            _ax.set(-dy, dx, 0.45).normalize()
+            _q.setFromAxisAngle(_ax, TAU * m)
+            px += dx * 2.0 * m; py += dy * 2.0 * m - 0.8 * m * m; pz -= 2.2 * m
+            sc = 1 - smooth(clamp01((u - 0.4) / 0.6))
+            break
+          }
         }
-        _mx.compose(_pos, _q.setFromEuler(_e), _scl)
-        w.mesh.setMatrixAt(i, _mx)
-      })
-      w.mesh.instanceMatrix.needsUpdate = true
+      }
+      // turn the whole pattern by phi about the door centre
+      if (phi) {
+        const c = Math.cos(phi), sn = Math.sin(phi)
+        const x = px * c - py * sn; py = px * sn + py * c; px = x
+        _q.premultiply(_q2.setFromAxisAngle(Z, phi))
+      }
+      _pose.compose(_pos.set(px, py, pz), _q, _scl.setScalar(Math.max(0.001, sc)))
+      this.mesh.setMatrixAt(i, _mx.multiplyMatrices(_pose, s.shape))
+      this.mesh.setMatrixAt(shards.length + i, _mx.multiplyMatrices(_pose, s.back))
     }
+    this.mesh.instanceMatrix.needsUpdate = true
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }
 
   reset(): void {
     this.lastT = NaN
-    this.solved = false
-    for (const l of this.leaves) { l.open = 0; l.opening = false; l.rate = 1 / OPEN_SEC; l.drawnK = -1 }
-    for (const L of this.locks) {
-      const u = L.unit
-      u.intact = true; u.visual.visible = true; u.material.uniforms.uFade.value = 1
-      L.mat.uniforms.uCrack.value = 0
-      L.coverK = 0
-      L.mesh.scale.setScalar(1)
-      L.mesh.position.y = L.def.y
-      u.box.cy = L.def.y - L.g * 0.12
-      L.sock.material = this.mats.byName('Pearl')
-      if (L.cover) L.cover.visible = true
-    }
+    this.solving = false
+    this.opening = false
     this.update(0)
+    this.solving = this.opening = false
   }
 }
 

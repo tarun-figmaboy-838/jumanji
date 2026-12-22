@@ -262,6 +262,9 @@ export class GateModel {
       d.r = r
       d.group.position.set(d.world.x, d.world.y, DISK_Z)
       d.group.scale.setScalar(r)
+      // each button turns to face the camera, so its cap sits centred in its socket from where the player looks
+      // (on the door's plane the side buttons' tall caps would slide off their sockets)
+      d.group.lookAt(view.camera.getWorldPosition(_cam))
     })
   }
   showDisks(on: boolean): void {
@@ -447,5 +450,5 @@ export class GateModel {
     if (k >= 1) { this.state = 'open'; this.resolveOpen?.(); this.resolveOpen = null }
   }
 }
-const _p = new THREE.Vector3()
+const _p = new THREE.Vector3(), _cam = new THREE.Vector3()
 const _b2 = new THREE.Box3(), _inv = new THREE.Matrix4(), _m4 = new THREE.Matrix4()

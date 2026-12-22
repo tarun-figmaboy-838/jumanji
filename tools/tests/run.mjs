@@ -40,6 +40,22 @@ test('added hazards: doors, sweepers and pendulums in every later run, never ove
   for (const k of ['door', 'sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
   for (const x of ex) assert(R.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), x.id + ' over a gap')
 })
+test('open sky (60 seeds): one stretch in every run from Run 2, clear of the gates, no glass at its portal walls, every machine on deck', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const RR = buildRoute(composeRuns(levels, seed))
+    const onDeck = s => RR.segments.some(([a, b]) => s >= a + 0.3 && s <= b - 0.3)
+    RR.runs.forEach(r => {
+      const sky = RR.open.filter(([a]) => a > r.gateS && a < r.nextGateS)
+      assert.equal(sky.length, r.index ? 1 : 0, seed + ' ' + r.index)
+      for (const [a, b] of sky) {
+        assert(b - a >= 16 && a >= r.gateS + 11 && b <= r.nextGateS - 11, seed + ' sky span')
+        for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) for (const e of [a, b]) assert(Math.abs(x.s - e) > 3, seed + ' glass at a portal wall')
+        assert(!onDeck((a + b) / 2) || r.extras.some(x => Math.abs(x.s - (a + b) / 2) < 3.7), seed + ' deck in the open')
+      }
+      for (const x of r.extras) assert(onDeck(x.s), seed + ' ' + x.id + ' off the deck')
+    })
+  }
+})
 test('random layouts (60 seeds): same families per run, fair order, generous spacing, nothing over a deck gap', () => {
   for (let seed = 1; seed <= 60; seed++) {
     const L = composeRuns(levels, seed), RR = buildRoute(L)
@@ -118,4 +134,4 @@ test('the free entrance opens in 650-850 ms with a 50-80 ms stagger, and is clea
   assert(R.entranceS > R.titleS + 1.2 && R.entranceS < R.practiceStopS - 1)
   e.dispose()
 })
-console.log(`PASS • ${n} engine tests (route, timing, random layouts, fracture, collisions, hazards)`)
+console.log(`PASS • ${n} engine tests (route, timing, random layouts, open sky, fracture, collisions, hazards)`)

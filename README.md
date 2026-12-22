@@ -1,8 +1,9 @@
 # Prism Break
 
-A first-person glass-smashing game with eight triangle challenges. You ride through a chain of closed, tinted rooms.
-Smash glass with a limited stock of balls, collect crystals to refill, open machine doors by hitting their crystal
-locks, and answer a maths question at each of the eight gates. Three.js, 100% offline, no external requests.
+A first-person glass-smashing game with eight triangle challenges. You ride through a chain of closed, tinted rooms
+and open-sky stretches. Smash glass with a limited stock of balls, collect crystals to refill, watch mirror doors solve
+and unfold themselves, and answer a maths question at each of the eight gates. Three.js, 100% offline, no external
+requests.
 
 ## Play
 
@@ -23,7 +24,7 @@ Controls:
 ## What is in the game
 
 - **20 screens.**
-  - S01 title: a chunky gold-and-navy PRISM BREAK wordmark and an orange hexagon gem play button (shapes generated with Figma AI, `assets/images/title.svg` and `play.svg`; the wordmark is inlined in `index.html` so its light sweep can be clipped to the letters).
+  - S01 title: a glossy 3D gold-and-navy PRISM BREAK wordmark with a crystal, and an orange hexagon gem play button (rendered with Figma AI, `assets/images/title.webp` and `play.webp`, cut out of their backgrounds; the wordmark's light sweep is masked to its outline by a small silhouette inlined in `css/game.css`).
   - S02 mission. On the way, a free entrance: a stepped wall of interlocking bevelled blocks whose pairs slide outward on floor tracks as the camera comes (0.78 s, 65 ms apart). No target, no tap, no cost. The camera crosses only once every pair is clear.
   - S03 practice pane.
   - S04 demo gate.
@@ -42,9 +43,10 @@ Controls:
   - Added: sweepers (a slanted crystal bar riding up and down) and pendulums (a point-down triangle swinging across the lane), each with its own size and rhythm.
   - Moving obstacles wear one of three machine builds (`js/src/world/mech.ts`: gears that turn with the motion, racks, pistons, warning bands). The dressing is visual only.
   - The layout is random every play (`js/src/core/runs.ts`): each run's obstacle mix is shuffled under fairness rules (no wheel first, no two doors or wheels in a row, never three of a kind in a row), with sides, directions, variants and machine builds drawn at random. `?seed=N` gives a repeatable layout.
-- **Machine doors.** Six doors, each with its own dark coloured wall (brick, stone, two-size brick, square tiles, planks, hexagon tiles) and its own way of coming apart. Every lock is a big glowing triangle crystal on a pale base, and one hit breaks it; each lock opens the leaves it holds. Two doors add something you can see: in Run 1 the gem rides up and down a lit slot, and in Run 5 solid amber covers slide to and fro over the gems (a ball knocks off a cover).
-  - Reach a door with a lock still whole and you crash through it (it costs balls like any glass).
-  - *Quick solve*: open a door while still 8 m or more away and it pays a crystal's +3 balls, with a rising chime.
+- **Mirror doors.** Six doors that open by themselves (nothing to shoot, nothing to crash into). Each face is a kaleidoscope of triangle shards in its own four-tone palette, mirrored about both axes round a glowing hexagon core.
+  - From afar the shards sit in a scrambled mosaic. About 2.7 s before the crossing the puzzle solves itself: the core turns a full circle while the shards tip over on their spokes, round the clock, into the mirrored star, and a glint runs out from the core (soft whirr).
+  - Then the door comes apart with a full 360° turn, its own way per door (chime and a rush of air): iris (the star turns once as its shards retract outward), flip wave (each shard flips a full turn on its spoke), counter rings (rings turn a full circle in opposite directions and spread), vortex (a twisting turn, drawn back and out), tile spin (row by row, each shard spins on its centre and flies to its side), shatter (shards tumble a full turn, falling back and out).
+  - Shards are clipped to the doorway, so they slide in behind the frame instead of through the walls. The face stops balls until it is a quarter open and is clear 0.7 s before the camera arrives. With reduced motion the puzzle shows solved and the shards simply shrink away.
 - **Difficulty.** Runs get longer, not harder: 8, 10, 11, 13, 14, 16 and 17 obstacles (23.5 s to 42.5 s), always at least about 2 s apart. The speed rises from 4.8 to 5.9 m/s. The gates go easy ×3, medium ×2, hard ×3.
 - **Balls.**
   - Start with 25, one per volley, with a 160 ms cooldown.
@@ -55,7 +57,9 @@ Controls:
   - Progress is not saved: a reload starts the game from the beginning (sound, voice and motion settings and the best distance are kept).
 - **Boosts.** Focus (slows to 55%), Burst (1.35 m pulse), Flow (free autofire). 5 s each, frozen at gates and while paused.
 - **Glass.** A hit splits the crystal into up to 44 thin see-through shards (smaller near the impact) plus chips and glitter; pieces that land hard break again, and the debris clears in about 2.5 s.
-- **World.** Each run is a closed room with its own tint: teal, ocean, violet, jade, plum, amber, ember, and gold for the finale. A floor to the walls, solid ceilings with light panels, recessed wall bays, doorways between the rooms inside a run (with a whoosh) and a bulkhead round each gate. The camera rolls a little in every room, more run by run, and banks into bends.
+- **World.** Each run is a closed room with its own tint: teal, ocean, violet, jade, plum, amber, ember, and gold for the finale. A floor to the walls, solid ceilings with light panels, recessed wall bays, doorways between the rooms inside a run and a bulkhead round each gate. The camera rolls a little in every room, more run by run, and banks into bends.
+  - *Open sky*: from Run 2 on, one stretch of every run (up to 46 m) has no room and no path. The camera flies through open air over the clouds, past towers rising from below, cubes turning in the air and slabs hanging high; standing glass floats on two glowing crystal hover pods and bobs gently (its hit box rides with it), wheel and shutter posts rise out of the drop, and a door or machine there stands on its own small island of deck. Balls that miss fall away into the drop.
+  - *Portals*: every doorway (between rooms, and into and out of the open sky) glows with the realm's light, rimmed by lit strips. The light is brightest from afar and clears as you come, so nothing beyond is hidden. Passing one gives a soft white flash (none with reduced motion) and a rush of air. As you come, a puzzle shutter of triangle pieces closes over the opening and parts again, over and over (light leaks through its seams), in one of three patterns: zigzag jaws top and bottom, zigzag jaws left and right, or four blades meeting in the centre. It runs on the run clock and is always wide open from 0.7 s before you reach it, so it can never block the way. Closed, it stops balls.
 - **Sound.** Kit SFX, synth sounds (taps, a right-answer chime that climbs with a streak, whoosh, ticks, stars) and procedural music layers. Narration is 36 lines recorded locally with the open Kokoro-82M model (`assets/VO/en/`), with captions that light word by word.
 - **Settings.** Pause has sound, voice and reduced-motion toggles, replay voice, and start over. Reduced motion removes the camera bank, halves the bend and turns off confetti and the title float.
 - **UI.** The studio's capsule buttons (`css/pills.css`, from drone-defence), a jelly ball counter, card panels, confetti on right answers, and a finale that counts the balls and awards up to three stars.
