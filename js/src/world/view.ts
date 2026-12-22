@@ -111,6 +111,24 @@ export class View {
     return this.height / (2 * d * Math.tan((this.camera.fov * DEG) / 2))
   }
 
-  render(): void { this.renderer.render(this.scene, this.camera) }
+  /** roots waiting to be warmed: uploaded to the GPU ahead of time, one per frame */
+  private warm: THREE.Object3D[] = []
+  /** upload these (and everything under them) before they are needed: a whole room is ~130 buffers, and the frame it
+   *  first appears in would stall while they upload (most on slow phones). Each is drawn once, all of it, into a single
+   *  pixel just before a real frame covers it (same programs as the screen: nothing new compiles). */
+  prewarm(roots: (THREE.Object3D | null | undefined)[]): void { for (const r of roots) if (r && !this.warm.includes(r)) this.warm.push(r) }
+  render(): void {
+    const root = this.warm.shift()
+    if (root) {
+      const saved: [THREE.Object3D, boolean, boolean][] = []
+      root.traverse(o => { saved.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false })
+      const r = this.renderer
+      r.setScissorTest(true); r.setScissor(0, 0, 1, 1)
+      r.render(this.scene, this.camera)
+      r.setScissorTest(false)
+      for (const [o, v, f] of saved) { o.visible = v; o.frustumCulled = f }
+    }
+    this.renderer.render(this.scene, this.camera)
+  }
 }
 const _v = new THREE.Vector3(), _q = new THREE.Vector3()

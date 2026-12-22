@@ -280,6 +280,9 @@ export class Game implements InputTarget {
     this.wireUi()
     this.resetWorld()
     view.renderer.compile(view.scene, view.camera) // all 24 programs now (3 used to compile in the intro and practice)
+    // the hidden pools (shards, glitter, flashes, balls) upload behind the title, so the first break does not stall
+    view.prewarm(view.scene.children.filter(o => !o.visible && !(o instanceof THREE.Group)))
+    this.warmRuns(0)
   }
 
   // ======================================================================== preferences and UI wiring
@@ -607,6 +610,7 @@ export class Game implements InputTarget {
     this.overlay.layout(this.view, model)
     this.music.arrive()
     await this.overlay.introduce(); if (g !== this.gen) return
+    this.warmRuns(k) // calm: the player reads the question (gate k opens into run k)
     this.voice.preload(gate.hints[0], gate.hints[1], gate.success)
     this.hud.voiceBtn.hidden = false
     // the switches answer as soon as the panel is up (no dead taps); picking one cuts the narration short
@@ -706,6 +710,12 @@ export class Game implements InputTarget {
     await this.openGate(model); if (!live()) return
     if (k < 7) void this.passInto(k, g, false)
     else void this.finale(g)
+  }
+
+  /** upload runs k and k + 1 (room and machines) ahead of time: a room appears all at once 130 m before its run,
+   *  in the middle of the run before, so it is warmed at the gate before that */
+  private warmRuns(k: number): void {
+    for (const r of [k, k + 1]) if (r < this.runs.length) this.view.prewarm([this.realms.worldGroup(r), this.runs[r].group])
   }
 
   private pressDisk(model: GateModel, i: number): void {

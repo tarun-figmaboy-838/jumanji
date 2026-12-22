@@ -677,6 +677,8 @@ export class Realms {
     this.doorways.sort((p, q) => p - q)
   }
 
+  /** run k's room (null past the last run), to warm ahead of time */
+  worldGroup(k: number): THREE.Group | null { return this.worlds[k]?.group ?? null }
   /** run k's portal shutters at its run time t (a run not yet reached is frozen at its pass start) */
   tick(k: number, t: number): void {
     const w = this.shutters[k]

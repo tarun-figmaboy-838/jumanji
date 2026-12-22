@@ -27,7 +27,8 @@ with sync_playwright() as p:
     # fail panel: two balls, no shooting
     jump(pg, 1, 2)
     pg.wait_for_function('window.__prism.state().phase === "fail"', timeout=60000)
-    time.sleep(2.0); pg.screenshot(path=f"{OUT}/ui-fail-{W}x{H}.png")  # the band opens 1.25 s after the fail
+    t0 = time.time(); pg.wait_for_selector('#fail-panel:not([hidden])', timeout=30000)  # 1.25 s of game time after the fail
+    print('fail band after', round(time.time() - t0, 2), 's'); time.sleep(0.8); pg.screenshot(path=f"{OUT}/ui-fail-{W}x{H}.png")
     pg.click('#btn-retry'); pg.wait_for_function('window.__prism.state().phase === "run"', timeout=20000)
     print('retry balls', pg.evaluate('window.__prism.state().balls'))
     # last run to gate 8, answer it, then the finale

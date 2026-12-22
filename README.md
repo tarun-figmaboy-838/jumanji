@@ -85,10 +85,13 @@ The game is static files served from the repository root; the built `js/prism-br
 - Every shader compiles at load; instanced meshes use their own material copies (no program switching per frame).
 - Collision sweeps and the course bend allocate nothing per frame; the run bar is written only when it moves.
 - The models, sounds and diagrams load once; nothing leaks across replays (geometries, textures, programs and DOM stay flat).
+- Warm-up: while the player reads a gate's question, the next two runs' rooms and obstacles are drawn once off-screen (a 1×1 pixel, one group per frame), so a run never stalls on its first frame or first break, even on a slow phone. Measured at 6× CPU throttle: no frame over 150 ms in a run.
+- The screen resolution drops on its own (down to 0.6×) when frames run slow, and climbs back when they recover.
+- Small downloads: sounds are AAC (`.m4a`, 97 KB for all eight), images WebP, and the game script loads `async` behind a loading bar. Assets are cached for a day by the browser (`vercel.json`). Whole first load is about 0.65 MB; on slow 3G with a 4× slower CPU the title is up in about 15 s, on 4G with a 6× slower CPU in about 6 s.
 
 ## Build and test (development only)
 
-Node 20+ and the dev dependencies (`npm ci`, which fills `node_modules/`) are needed only to rebuild. The game itself needs neither, and `node_modules/` is not kept in the folder.
+Node 20+ and the dev dependencies (`npm ci`, which fills `node_modules/`) are needed only to rebuild. The game itself needs neither: `node_modules/` is never committed or deployed, and can be deleted and restored with `npm ci`.
 
 ```
 npm run typecheck     # tsc --noEmit
