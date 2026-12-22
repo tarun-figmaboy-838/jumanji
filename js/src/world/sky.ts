@@ -133,7 +133,7 @@ export class Sky {
     this.key = new THREE.DirectionalLight('#FFF6EA', 1.9)
     this.key.position.set(-6, 14, 10)
     scene.add(this.key, this.key.target)
-    this.fog = new THREE.Fog('#2B6C74', 7, 84) // a deep haze: the far road and walls fade into light
+    this.fog = new THREE.Fog('#2B6C74', 4, 66) // a deep haze: the far road and walls fade into the bright horizon light
     scene.fog = this.fog
     // the prize glint: a tiny amber star above the horizon, always far ahead
     this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTexture(), color: '#FFC46A', transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }))
@@ -183,7 +183,7 @@ export class Sky {
     this.cloudU.uLit.value.copy(mix('cloudLit'))
     this.cloudU.uShade.value.copy(mix('cloudShade'))
     this.cloudU.uFar.value.copy(this.cur['below'])
-    this.fog.color.copy(mix('fog'))
+    this.fog.color.copy(mix('horizon'))
     this.hemi.color.copy(mix('hemiSky'))
     this.hemi.groundColor.copy(mix('hemiGround'))
     this.key.color.copy(mix('key'))
@@ -209,7 +209,7 @@ export class Sky {
       this.apply(this.from, this.to, k)
       if (this.blend >= 1) this.bakeEnv(PALETTES.indexOf(this.to))
     }
-    this.fog.color.copy(this.cur.fog)
+    this.fog.color.copy(this.cur.horizon)
     this.solidColor.copy(this.cur.solid)
     if (this.glint.visible) {
       // always "on the horizon": a fixed direction, about 4.5 degrees up, far ahead of the camera

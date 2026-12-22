@@ -12,6 +12,7 @@
 // closes over the opening and parts again, over and over (light leaking through its seams), on the run clock: it is
 // always wide open from 0.7 s before the crossing, so it can never block the way. Closed, it stops balls.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { runDistance, smooth } from '../core/route.ts'
 import { axisBox, type Box } from '../game/collide.ts'
@@ -44,7 +45,8 @@ const FLOOR_STEP = 2.6
 const PORTAL = { d: 0.8, halfW: 3.9, top: 4.6, every: 40, clear: 4.0 }
 
 /** shutters are always wide open from this long (s) before their crossing */
-const SHUT = { openAt: 0.7, depth: 0.5, gap: 0.03 }
+const SHUT = { openAt: 0.7, depth: 0.8, gap: 0.03 }
+const WHITE = new THREE.Color('#FFFFFF')
 /** one shutter piece: the unit prism mapped onto its triangle (closed, about the opening's centre), its centre, the
  *  way it travels to open (m), when it moves within the opening (delay 0..0.5), how far it spins about its own
  *  centre (rad, in the wall's plane), turns about its upright axis, and orbits the opening's centre on the way
@@ -53,13 +55,14 @@ interface ShutterPiece { shape: THREE.Matrix4; cx: number; cy: number; dx: numbe
 /** a rhythm: how closed (0..1) at points through one period, from open to open */
 interface Rhythm { period: number; keys: [number, number][] }
 interface Shutter { at: number; tc: number; pieces: ShutterPiece[]; first: number; box: Box; rhythm: Rhythm }
-/** five rhythms: steady, snappy (long shut), lazy, a double snap, and a half-close tease before a full close */
+/** five rhythms: steady, snappy (a quick shut), lazy, a double snap, and a half-close tease before a full close.
+ *  Every full opening takes 0.7-1.1 s, slow enough to watch its pieces turn a full circle */
 const RHYTHMS: Rhythm[] = [
-  { period: 1.8, keys: [[0, 0], [0.15, 0], [0.4, 1], [0.62, 1], [0.87, 0], [1, 0]] },
-  { period: 1.5, keys: [[0, 0], [0.1, 0], [0.26, 1], [0.66, 1], [0.84, 0], [1, 0]] },
-  { period: 2.6, keys: [[0, 0], [0.25, 0], [0.58, 1], [0.7, 1], [1, 0]] },
-  { period: 2.4, keys: [[0, 0], [0.08, 0], [0.22, 1], [0.32, 1], [0.44, 0], [0.52, 0], [0.66, 1], [0.76, 1], [0.9, 0], [1, 0]] },
-  { period: 2.6, keys: [[0, 0], [0.1, 0], [0.24, 0.55], [0.34, 0.55], [0.44, 0], [0.54, 0], [0.7, 1], [0.82, 1], [0.95, 0], [1, 0]] },
+  { period: 2.2, keys: [[0, 0], [0.1, 0], [0.3, 1], [0.48, 1], [0.86, 0], [1, 0]] },
+  { period: 1.9, keys: [[0, 0], [0.06, 0], [0.22, 1], [0.4, 1], [0.86, 0], [1, 0]] },
+  { period: 2.8, keys: [[0, 0], [0.2, 0], [0.5, 1], [0.6, 1], [1, 0]] },
+  { period: 3.2, keys: [[0, 0], [0.04, 0], [0.14, 1], [0.2, 1], [0.42, 0], [0.48, 0], [0.58, 1], [0.66, 1], [0.92, 0], [1, 0]] },
+  { period: 3.0, keys: [[0, 0], [0.06, 0], [0.18, 0.55], [0.26, 0.55], [0.4, 0], [0.48, 0], [0.6, 1], [0.7, 1], [0.96, 0], [1, 0]] },
 ]
 
 /** the unit triangle prism onto the triangle p (opening coordinates), inset by the seam gap about its incentre */
@@ -238,14 +241,62 @@ function veilMaterial(): THREE.ShaderMaterial {
   })
 }
 
+/** the Smash-style room shade on a built-in material: surfaces darken toward the floor and brighten toward the
+ *  ceiling (deep near the floor, glowing overhead), so a room reads in depth in one colour, with no outlines */
+export function roomShade<M extends THREE.Material>(m: M, low = 0.5, high = 1.15, top = 7): M {
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vRoomY;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vRoomY = (modelMatrix * instanceMatrix * vec4(position, 1.0)).y;
+#else
+  vRoomY = (modelMatrix * vec4(position, 1.0)).y;
+#endif`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vRoomY;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb *= mix(${low.toFixed(3)}, ${high.toFixed(3)}, smoothstep(-0.4, ${top.toFixed(2)}, vRoomY));`)
+  }
+  m.customProgramCacheKey = () => `room-${low}-${high}-${top}`
+  return m
+}
+
+/** the floating frames of the open sky: triangle solids (a tetrahedron, an octahedron, a triangular prism) drawn
+ *  as glowing bars along their edges, like the game's prisms traced in light */
+let frameGeos: THREE.BufferGeometry[] | null = null
+function frameGeometries(): THREE.BufferGeometry[] {
+  if (frameGeos) return frameGeos
+  const bars = (solid: THREE.BufferGeometry) => {
+    const e = new THREE.EdgesGeometry(solid).getAttribute('position')
+    const parts: THREE.BufferGeometry[] = []
+    const p = new THREE.Vector3(), q = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    for (let i = 0; i < e.count; i += 2) {
+      p.fromBufferAttribute(e, i); q.fromBufferAttribute(e, i + 1)
+      const len = p.distanceTo(q)
+      const g = new THREE.CylinderGeometry(0.1, 0.1, len + 0.1, 3, 1)
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, q.clone().sub(p).normalize()))
+      g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2)
+      parts.push(g)
+    }
+    return mergeGeometries(parts)
+  }
+  frameGeos = [bars(new THREE.TetrahedronGeometry(1)), bars(new THREE.OctahedronGeometry(1)), bars(new THREE.CylinderGeometry(0.8, 0.8, 1.5, 3))]
+  return frameGeos
+}
+
 export class Realms {
   private worlds: { group: THREE.Group; from: number; to: number }[] = []
   /** where every doorway between rooms stands (s, m), in order */
   readonly doorways: number[] = []
-  private mat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0.05, roughness: 0.7 })
+  /** the rooms' one matte material (the floor and the track take it too, so there is no separate runway) */
+  readonly mat = roomShade(new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0, roughness: 0.82 }))
+  /** the floating frames glow in the realm's own colour, so they read against its pale sky */
+  private frameMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.9, roughness: 0.4 })
   private lamp = new THREE.MeshStandardMaterial({ color: '#FFFFFF', emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.95, roughness: 0.4 })
   private veil = veilMaterial()
-  private shutMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0.35, roughness: 0.3, emissive: new THREE.Color('#000000') })
+  /** the portal doors: heavy blocks of the room's own material (a step deeper), light pouring through their seams */
+  private shutMat = roomShade(new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0, roughness: 0.75 }), 0.62, 1.1, 5)
   /** per run: its portals' shutters and the one instanced mesh that draws them */
   private shutters: { list: Shutter[]; mesh: THREE.InstancedMesh | null; lastT: number }[] = []
   private readonly _m = new THREE.Matrix4()
@@ -253,6 +304,8 @@ export class Realms {
   private readonly _c = new THREE.Color()
   private readonly _r = new THREE.Matrix4()
   private readonly _e = new THREE.Euler()
+  /** the floating frames, and how each turns (rad/s about x, y, z) */
+  private frames: { mesh: THREE.Mesh; spin: THREE.Vector3 }[] = []
   /** portals numbered along the whole course, so each gets its own pattern and rhythm */
   private portalN = 0
 
@@ -361,8 +414,6 @@ export class Realms {
         put(PORTAL.halfW + side / 2, -12, C + 0.9, z, PORTAL.d, side, 0.78)
         put(0, PORTAL.top, C + 0.9, z, PORTAL.d, 2 * PORTAL.halfW, 0.76)
         if (edge) put(0, -12, -0.7, z, PORTAL.d, 2 * PORTAL.halfW, 0.76)
-        for (const sx of [-1, 1]) light(sx * (PORTAL.halfW - 0.04), 0, PORTAL.top, z - 0.02, PORTAL.d + 0.04, 0.09)
-        light(0, PORTAL.top - 0.09, PORTAL.top, z - 0.02, PORTAL.d + 0.04, 2 * PORTAL.halfW)
         veils.push(new THREE.Matrix4().makeTranslation(0, PORTAL.top / 2, -at))
         this.doorways.push(at)
         // the run time the camera crosses it (the run's distance curve, inverted)
@@ -381,6 +432,7 @@ export class Realms {
         portal(at, false)
         want = at + PORTAL.every
       }
+      const frameGroup = new THREE.Group()
       // the open sky: a portal wall at each end (the room's end wall, seen from the sky as a great floating block)
       for (const [a, b] of sky) { portal(a - PORTAL.d / 2, true); portal(b + PORTAL.d / 2, true) }
       // and in it, floating blocks: towers rising from the mist below, cubes turning in the air, slabs hanging high;
@@ -403,6 +455,18 @@ export class Realms {
           // now and then a slab far below the lane, so the drop reads
           if (rnd() < 0.3) { const y = -6 - rnd() * 6; put((rnd() - 0.5) * 10, y, y + 0.6, z, 2 + rnd() * 3, 3 + rnd() * 5, 0.75 + rnd() * 0.1) }
         }
+        // and two to four glowing triangle frames turning slowly in the air, either side, clear of the lane
+        const n = 2 + Math.floor(rnd() * 3)
+        for (let i = 0; i < n; i++) {
+          const size = 1.1 + rnd() * 1.5, side = i % 2 ? 1 : -1
+          const mesh = new THREE.Mesh(frameGeometries()[Math.floor(rnd() * 3)], this.frameMat)
+          mesh.position.set(side * (7.2 + rnd() * 7), 0.6 + rnd() * 6, -(a + (b - a) * (i + 0.5) / n + (rnd() - 0.5) * 4))
+          mesh.scale.setScalar(size)
+          mesh.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3)
+          const sp = (rnd() < 0.5 ? -1 : 1) * (0.25 + rnd() * 0.35)
+          this.frames.push({ mesh, spin: new THREE.Vector3(sp * 0.6, sp, sp * 0.35) })
+          frameGroup.add(mesh)
+        }
       }
       // the bulkhead round the gate this chamber ends at: the gate is the doorway to the next chamber
       const z0 = r.nextGateS + BULK.z
@@ -410,6 +474,7 @@ export class Realms {
       put(BULK.halfW + 6, -12, C + 0.9, z0, BULK.d, 12, 0.9)
       put(0, BULK.top, C + 0.9, z0, BULK.d, 2 * BULK.halfW, 0.86)
       const group = new THREE.Group()
+      group.add(frameGroup)
       const im = new THREE.InstancedMesh(box, this.mat, mats.length)
       mats.forEach((M, i) => { im.setMatrixAt(i, M); im.setColorAt(i, new THREE.Color().setScalar(tints[i])) })
       im.frustumCulled = false
@@ -463,12 +528,13 @@ export class Realms {
       const c = reduced ? 0 : shutAt(t, sh.tc, sh.rhythm), open = 1 - c
       sh.box.cy = c > 0.5 ? PORTAL.top / 2 : -100
       sh.pieces.forEach((pc, i) => {
-        // each piece moves in its own slot of the motion: out along its way, spinning, flipping and orbiting
-        const e = smooth(Math.max(0, Math.min(1, (open - pc.delay) / (1 - pc.delay))))
+        // each piece travels in its own slot of the motion, but every piece turns over the whole of it, so its full
+        // 360 degrees reads as one clear spin (about 0.7-1.1 s) instead of a blur
+        const e = smooth(Math.max(0, Math.min(1, (open - pc.delay) / (1 - pc.delay)))), r = smooth(open)
         this._t.makeTranslation(0, PORTAL.top / 2, -sh.at)
-        if (pc.orbit) this._t.multiply(this._r.makeRotationZ(pc.orbit * e))
+        if (pc.orbit) this._t.multiply(this._r.makeRotationZ(pc.orbit * r))
         this._t.multiply(this._r.makeTranslation(pc.cx + pc.dx * e, pc.cy + pc.dy * e, 0))
-        if (pc.spin || pc.turn) this._t.multiply(this._r.makeRotationFromEuler(this._e.set(0, pc.turn * e, pc.spin * e)))
+        if (pc.spin || pc.turn) this._t.multiply(this._r.makeRotationFromEuler(this._e.set(0, pc.turn * r, pc.spin * r)))
         this._t.multiply(this._r.makeTranslation(-pc.cx, -pc.cy, 0))
         w.mesh!.setMatrixAt(sh.first + i, this._m.multiplyMatrices(this._t, pc.shape))
       })
@@ -480,14 +546,19 @@ export class Realms {
     return (this.shutters[k]?.list ?? []).map(sh => sh.box).filter(b => b.cy > 0)
   }
 
-  update(s: number, solid: THREE.Color, glow: THREE.Color): void {
+  update(s: number, solid: THREE.Color, glow: THREE.Color, dt = 0): void {
+    if (dt && !Motion.reduced) for (const f of this.frames) if (f.mesh.parent?.parent?.visible) { f.mesh.rotation.x += f.spin.x * dt; f.mesh.rotation.y += f.spin.y * dt; f.mesh.rotation.z += f.spin.z * dt }
     this.veil.uniforms.uGlow.value.copy(glow)
-    // the shutters wear a deep shade of the realm's glow, so they stand out from its pale walls
-    this.shutMat.color.copy(glow).multiplyScalar(0.42)
-    this.shutMat.emissive.copy(glow).multiplyScalar(0.1)
+    // the doors: the room's own colour a step deeper, so they read as heavy parts of the architecture
+    this.shutMat.color.copy(solid).multiplyScalar(0.7)
     this.mat.color.copy(solid)
-    // the faces turned to the deck are out of the light: a share of their own glow keeps them pale, as in a haze
-    this.mat.emissive.copy(solid).multiplyScalar(0.36)
+    // faces turned away from the light keep a little of their own colour, as in a haze (deep, not pale)
+    this.mat.emissive.copy(solid).multiplyScalar(0.12)
+    // the light strips glow in the room's colour, near white
+    this.lamp.emissive.copy(glow).lerp(WHITE, 0.55)
+    this.lamp.color.copy(this.lamp.emissive)
+    this.frameMat.color.copy(glow)
+    this.frameMat.emissive.copy(glow).multiplyScalar(0.85)
     for (const w of this.worlds) w.group.visible = w.to > s - 12 && w.from < s + 130
   }
 }

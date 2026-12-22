@@ -178,9 +178,9 @@ export class Game implements InputTarget {
     BENDS.current = this.bend
     this.sky = new Sky(scene, view.renderer, this.mats)
     const lowDetail = Math.min(window.innerWidth, window.innerHeight) < 500 || (navigator.hardwareConcurrency || 8) <= 4
-    buildTrack(scene, kit.track, this.route, this.mats)
-    this.scenery = new Scenery(scene, this.route, this.mats, lowDetail)
     this.realms = new Realms(scene, this.route)
+    buildTrack(scene, kit.track, this.route, this.mats, this.realms.mat)
+    this.scenery = new Scenery(scene, this.route, this.mats, lowDetail)
     this.entrance = new Entrance(this.mats, this.route.entranceS)
     scene.add(this.entrance.group)
     this.music = new Music(this.audio)
@@ -1188,8 +1188,19 @@ export class Game implements InputTarget {
     const k = this.runIdx, run = this.route.runs[k]
     if (!run || this.runT <= 0) return 0
     const t = this.runT, env = smooth(Math.min(1, t / 1.6)) * smooth(Math.min(1, Math.max(0, (run.T - t) / 1.6)))
-    const a = [0.07, 0.11, 0.16, 0.13, 0.22, 0.18, 0.28][k % 7], p = [9, 7, 11, 5.5, 12, 8, 13][k % 7]
+    const a = [0.09, 0.15, 0.22, 0.18, 0.32, 0.26, 0.4][k % 7], p = [9, 7, 11, 5.5, 12, 8, 13][k % 7]
     return a * Math.sin((2 * Math.PI * t) / p + (k % 2 ? Math.PI : 0)) * env
+  }
+
+  /** the open sky: the camera makes one slow, full 360 degree barrel roll through it, easing in from its first portal
+   *  wall and out by its last (3-9 s, by the stretch's length), so the horizon is level at both walls and at every
+   *  gate; every other run rolls the other way. Taps still aim true (they unproject through the rolled camera) */
+  private skyRoll(): number {
+    const run = this.route.runs[this.runIdx]
+    if (!run || this.runT <= 0) return 0
+    const sky = this.route.open.find(([a]) => a > run.gateS && a < run.nextGateS)
+    if (!sky || this.camS <= sky[0] || this.camS >= sky[1]) return 0
+    return (this.runIdx % 2 ? -1 : 1) * Math.PI * 2 * smooth((this.camS - sky[0]) / (sky[1] - sky[0]))
   }
 
   /** run failure: the game view. The camera swings up, back and out to one side round a point on the road ahead,
@@ -1225,7 +1236,7 @@ export class Game implements InputTarget {
     }
     let pitch = 0, roll = 0
     if (this.thrown > 0) { this.placeGameView(); return }
-    if (this.phase === 'run' && this.runIdx >= 0 && !Motion.reduced) roll += this.chamberRoll()
+    if (this.phase === 'run' && this.runIdx >= 0 && !Motion.reduced) roll += this.chamberRoll() + this.skyRoll()
     if (this.kick > 0) {
       // a glass hit: a quick jolt that dies away in 280 ms
       const a = (this.kick / 0.28) * 0.045, t = this.kick * 70
@@ -1245,7 +1256,7 @@ export class Game implements InputTarget {
     this.voice.update(dt)
     this.hud.update(dt)
     this.sky.update(dt, time, this.view.camera)
-    this.realms.update(this.camS, this.sky.solidColor, this.sky.glowColor)
+    this.realms.update(this.camS, this.sky.solidColor, this.sky.glowColor, this.paused ? 0 : dt)
     // a rush of air through every doorway between rooms
     if (this.phase === 'run' && this.camS > this.lastCamS) {
       for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) { this.audio.synth('whoosh'); this.screens.portalFlash() }
