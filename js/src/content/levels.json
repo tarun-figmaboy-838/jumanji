@@ -19,7 +19,6 @@
       "key": "s04Demo"
     }
   ],
-  "gateInstruction": "gateInstruction",
   "gates": [
     {
       "id": "G01",
@@ -296,10 +295,8 @@
       "id": "R01",
       "screen": 6,
       "slide": 7,
-      "name": "r1Name",
       "afterGate": 1,
       "untilGate": 2,
-      "instruction": "r1Instruction",
       "rangeSec": [
         21.5,
         25.5
@@ -442,10 +439,8 @@
       "id": "R02",
       "screen": 8,
       "slide": 9,
-      "name": "r2Name",
       "afterGate": 2,
       "untilGate": 3,
-      "instruction": "r2Instruction",
       "rangeSec": [
         25,
         29
@@ -615,10 +610,8 @@
       "id": "R03",
       "screen": 10,
       "slide": 11,
-      "name": "r3Name",
       "afterGate": 3,
       "untilGate": 4,
-      "instruction": "r3Instruction",
       "rangeSec": [
         27,
         31
@@ -808,10 +801,8 @@
       "id": "R04",
       "screen": 12,
       "slide": 13,
-      "name": "r4Name",
       "afterGate": 4,
       "untilGate": 5,
-      "instruction": "r4Instruction",
       "rangeSec": [
         31,
         35
@@ -1036,10 +1027,8 @@
       "id": "R05",
       "screen": 14,
       "slide": 15,
-      "name": "r5Name",
       "afterGate": 5,
       "untilGate": 6,
-      "instruction": "r5Instruction",
       "rangeSec": [
         34.5,
         38.5
@@ -1279,10 +1268,8 @@
       "id": "R06",
       "screen": 16,
       "slide": 17,
-      "name": "r6Name",
       "afterGate": 6,
       "untilGate": 7,
-      "instruction": "r6Instruction",
       "rangeSec": [
         38.5,
         42.5
@@ -1577,10 +1564,8 @@
       "id": "R07",
       "screen": 18,
       "slide": 19,
-      "name": "r7Name",
       "afterGate": 7,
       "untilGate": 8,
-      "instruction": "r7Instruction",
       "rangeSec": [
         40.5,
         44.5

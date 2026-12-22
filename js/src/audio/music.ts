@@ -203,7 +203,7 @@ export class Music {
       default: P(86, 0, 0.16, 1.5); P(90, 0.1, 0.12, 1.5); P(93, 0.2, 0.1, 1.8) // facet eight lights
     }
   }
-  /** S05 wrong-answer pulse is retry.wav (kit); this is the gate arrival cue */
+  /** the gate arrival cue */
   arrive(): void { if (!this.ok()) return; this.bell(69, this.ctx!.currentTime + 0.02, 0.1, 0.8) }
   /** rotor air swish, panned to the arm */
   swish(pan: number): void {

@@ -23,7 +23,6 @@ type Def = { box: [number, number, number, number]; label: string; parts: Prim[]
 export type Box = { x: number; y: number; w: number; h: number }
 
 const DEFS = DATA as unknown as Record<string, Def>
-export const hasDiagram = (id: string): boolean => id in DEFS
 /** a diagram's triangle corners (its ab, bc, ca edges), design units, y down */
 function outlineOf(def: Def): Pt[] | null {
   const edge = (k: string) => def.parts.find(p => p.t === 'line' && p.part === k) as { a: Pt } | undefined

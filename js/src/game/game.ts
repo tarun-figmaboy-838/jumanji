@@ -46,7 +46,7 @@ type Move =
 const ECON = LEVELS.economy
 const FAN = [0, 1.5, -1.5, 3, -3].map(a => (a * Math.PI) / 180)
 const MUZZLE = new THREE.Vector3(0.22, -0.24, -0.8)
-/** length of assets/audio/confirm.wav: the success sound finishes before the hold */
+/** the success moment (the right-answer chime and confetti) plays out before the hold */
 const CONFIRM_SEC = 0.73
 /** with narration off: how long the solved equation stays before the 500 ms hold */
 const SILENT_READ_SEC = 1.8
@@ -569,7 +569,6 @@ export class Game implements InputTarget {
     this.music.setMode(k === 7 ? 'hush' : 'think', k === 7 ? 1.2 : 1.5)
     this.hud.gateMode(true)
     this.hud.runBar(false)
-    this.hud.hideRunNote()
     this.view.gateBlend = 1
     this.view.updateFov()
     this.placeCamera()
@@ -669,7 +668,7 @@ export class Game implements InputTarget {
     if (sw) confettiBurst(sw.left + sw.width / 2, sw.top + sw.height / 2, this.wrongCount === 0 ? 40 : 22)
     this.hud.plus(bonus, sw ? sw.left + sw.width / 2 : this.view.width / 2, sw ? sw.top - 8 : this.view.height * .8, 'crystal')
     this.audio.synth('badge', { when: this.audio.now + 0.35, gain: 0.8 })
-    // finish the success audio (confirm.wav and the spoken line, which has its own bounded fallback), then hold 500 ms
+    // finish the success moment and the spoken line (which has its own bounded fallback), then hold 500 ms
     // with narration off or muted there is nothing to finish: a short read of the strip instead of a silent wait
     const said = this.voice.say(gate.success, 0.2, false, lightOk)
     await (this.voice.enabled && !this.audio.muted ? Promise.all([said, this.wait(CONFIRM_SEC)]) : this.wait(SILENT_READ_SEC)); if (!live()) return
@@ -726,7 +725,7 @@ export class Game implements InputTarget {
     this.music.setMode('travel', 1.6)
     this.railSign = rw.obstacles.map(() => 0)
     await this.until(() => this.runT >= 0); if (g !== this.gen) return
-    // the threshold: colours ease over 1.2 s, the run note for two seconds
+    // the threshold: colours ease over 1.2 s
     this.sky.setScene(k)
     if (k === 6) this.music.pedal(true)
     this.startHums(k)

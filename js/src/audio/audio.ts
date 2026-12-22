@@ -3,8 +3,8 @@
 // are fetched from the game folder and decoded once. Glass alternates glass-1..3 without immediate repeats, and
 // overlapping tails are limited per sound.
 import { synth, type SynthName } from './synth.ts'
-export type SfxName = 'throw' | 'bump' | 'refill' | 'retry' | 'prism' | 'slide' | 'confirm' | 'glass-1' | 'glass-2' | 'glass-3'
-const NAMES: SfxName[] = ['throw', 'bump', 'refill', 'retry', 'prism', 'slide', 'confirm', 'glass-1', 'glass-2', 'glass-3']
+export type SfxName = 'throw' | 'bump' | 'refill' | 'prism' | 'slide' | 'glass-1' | 'glass-2' | 'glass-3'
+const NAMES: SfxName[] = ['throw', 'bump', 'refill', 'prism', 'slide', 'glass-1', 'glass-2', 'glass-3']
 const MAX_VOICES: Partial<Record<SfxName, number>> = { throw: 4, 'glass-1': 2, 'glass-2': 2, 'glass-3': 2, refill: 3, bump: 2 }
 export type Bus = 'music' | 'voice' | 'sfx' | 'ui'
 const DUCK = Math.pow(10, -7 / 20)

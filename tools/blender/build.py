@@ -76,27 +76,6 @@ def export(name,animated=False):
     deselect()
     for o in col.objects:o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=str(out/(name+'.glb')),export_format='GLB',use_selection=True,export_animations=animated,export_animation_mode='SCENE',export_nla_strips_merged_animation_name='Open',export_force_sampling=True,export_yup=True,export_cameras=False,export_lights=False,export_frame_range=True,export_extras=True)
-group('Split gate')
-for s,label in [(-1,'Left'),(1,'Right')]:
-    door=empty('Door'+label)
-    x=1.76*s
-    box('Panel',(x,0,1.7),(3.505,.25,3.4),ink,.065,door)
-    box('Spine',(s*3.48,0,1.7),(.105,.31,3.36),coral,.025,door)
-    box('Seam',(s*.039,-.132,1.7),(.018,.018,3.24),base,.003,door)
-    for z in [.07,3.33]:
-        box('Band',(x,-.13,z),(3.33,.024,.025),rim,.005,door)
-    for z in [.19,3.21]:
-        box('Stop',(s*3.34,-.146,z),(.08,.03,.105),rim,.009,door)
-    batch(door,label+'Body')
-    # Split emblem can be hidden independently under the gate diagram.
-    mesh('Mark'+label,[(s*.088,-.148,1.20),(s*.60,-.148,1.70),(s*.088,-.148,2.20)],[(0,1,2) if s==1 else (2,1,0)],rim,door)
-    for f in (0,36):
-        door.location=(s*3.64*f/36.,0,0)
-        door.keyframe_insert(data_path='location',frame=f)
-    for fc in door.animation_data.action.fcurves:
-        for point in fc.keyframe_points:point.interpolation='BEZIER'
-    sc.frame_set(0)
-export('gate',True)
 group('Track')
 box('Deck',(0,0,-.096),(7,8,.19),base,.016)
 for s in (-1,1):

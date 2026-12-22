@@ -24,9 +24,6 @@ export class Hud {
   private progress = $('progress')
   private runbar = $('runbar')
   private runFill = $('runbar-fill')
-  private note = $('run-note')
-  private noteLabel = $('run-note-label')
-  private noteText = $('run-note-text')
   private toastEl = $('toast')
   readonly boostBtn = $('boost') as HTMLButtonElement
   private boostFill = $('boost-fill')
@@ -40,7 +37,6 @@ export class Hud {
   private shown = -1
   private volley = 1
   private lowArmed = true
-  private noteLeft = -1
   private toastLeft = -1
   private boostShown: string = ''
 
@@ -119,14 +115,6 @@ export class Hud {
     this.runK = q
     gsap.set(this.runFill, { scaleX: q })
   }
-  /** "Run 2 / 7" and the instruction: two seconds, then a 180 ms fade */
-  runNote(label: string, text: string, sec = 2): void {
-    this.noteLabel.textContent = label
-    this.noteText.textContent = text
-    enter(this.note, { y: -6 })
-    this.noteLeft = sec
-  }
-  hideRunNote(): void { this.noteLeft = -1; gsap.killTweensOf(this.note); gsap.set(this.note, { opacity: 0 }) }
   toast(html: string, sec = 1.6, rich = false): void {
     if (rich) this.toastEl.innerHTML = html
     else this.toastEl.textContent = html
@@ -167,17 +155,12 @@ export class Hud {
   }
 
   update(dt: number): void {
-    if (this.noteLeft >= 0) {
-      this.noteLeft -= dt
-      if (this.noteLeft < 0) gsap.to(this.note, { opacity: 0, duration: d(0.18), ease: EASE.IN })
-    }
     if (this.toastLeft >= 0) {
       this.toastLeft -= dt
       if (this.toastLeft < 0) void exit(this.toastEl)
     }
   }
   clearTransient(): void {
-    this.hideRunNote()
     this.toastLeft = -1
     gsap.killTweensOf(this.toastEl)
     gsap.set(this.toastEl, { opacity: 0 })

@@ -25,13 +25,12 @@ export type CrystalKind = 'kite' | 'twin' | 'star'
 export interface CrystalData { id: string; kind: CrystalKind; crossingSec: number; xM: number; yM: number }
 export interface BoostData { kind: BoostKind; crossingSec: number; xM: number; yM: number }
 export interface RunData {
-  id: string; screen: number; slide: number; name: string; afterGate: number; untilGate: number; instruction: string
+  id: string; screen: number; slide: number; afterGate: number; untilGate: number
   rangeSec: [number, number]; durationSec: number; speedMps: number; cleanHits: number
   obstacles: ObstacleData[]; crystals: CrystalData[]; boost?: BoostData; extras?: ExtraData[]
 }
 export interface Levels {
   intro: { screen: number; slide: number; key: string; voSec: number }[]
-  gateInstruction: string
   gates: GateData[]
   runs: RunData[]
   completion: { title: string; line: string; voice: string; replay: string }

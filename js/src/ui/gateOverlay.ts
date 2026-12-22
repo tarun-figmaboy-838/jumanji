@@ -286,11 +286,6 @@ export class GateOverlay {
     const dim = wordSpans(this.q, this.q.textContent ?? '', 0)
     return (i, n) => lightWords(dim, i, n)
   }
-  /** back to the question */
-  clearMessage(): void {
-    if (!this.panel.dataset.state) return
-    this.swapBox(() => { this.msgText.hidden = true; this.q.hidden = false; delete this.panel.dataset.state })
-  }
   private swapBox(change: () => void): void {
     const box = this.msg
     gsap.killTweensOf([box, this.q, this.msgText])
@@ -495,7 +490,5 @@ export class GateOverlay {
     if (!b) return
     this.timelines.push(gsap.timeline().to(b, { scale: 0.9, duration: 0.08, ease: EASE.OUT }).to(b, { scale: 1, duration: 0.16, ease: EASE.OUT }))
   }
-  focusFirst(): void { this.switches[0]?.focus({ preventScroll: true }) }
-  get isCompact(): boolean { return this.compact }
 }
 const _a = new THREE.Vector3(), _b = new THREE.Vector3()

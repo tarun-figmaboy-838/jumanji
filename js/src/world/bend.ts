@@ -100,11 +100,6 @@ export class Bend {
     })
   }
 
-  /** curvature (1/m) at distance s */
-  kappa(s: number): [number, number] {
-    this.kappaInto(s, this.turns)
-    return [this.kx, this.ky]
-  }
   /** kappa over the given turns, into this.kx / this.ky (no allocation) */
   private kappaInto(s: number, list: Turn[]): void {
     let kx = 0, ky = 0

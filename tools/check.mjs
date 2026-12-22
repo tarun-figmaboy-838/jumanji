@@ -120,7 +120,7 @@ for (const level of runs) {
 // a player who takes every crystal ends rich; one who takes none still starts every run with the floor
 assert(ideal.balls > 200)
 assert.equal(noRefill.balls, e.runStartFloor - runs[runs.length - 1].cleanHits)
-for (const file of ['gate', 'track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
+for (const file of ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
   const bin = read('assets/models/' + file + '.glb')
   assert.equal(bin.readUInt32LE(0), 0x46546c67)
   assert.equal(bin.readUInt32LE(4), 2)
@@ -128,17 +128,7 @@ for (const file of ['gate', 'track', 'pane', 'arm', 'kite', 'twin', 'star', 'rew
   const jsonSize = bin.readUInt32LE(12)
   const gl = JSON.parse(bin.subarray(20, 20 + jsonSize).toString())
   assert(gl.meshes.length > 0)
-  if (file === 'gate') {
-    assert.deepEqual(gl.animations.map(a => a.name).sort(), ['DoorLeft', 'DoorRight'])
-    for (const clip of gl.animations) {
-      const sampler = clip.samplers[0]
-      assert.equal(gl.accessors[sampler.input].max[0], .6)
-      const ac = gl.accessors[sampler.output], bv = gl.bufferViews[ac.bufferView]
-      const last = bin.readFloatLE(28 + jsonSize + (bv.byteOffset || 0) + (ac.byteOffset || 0) + (ac.count - 1) * 12)
-      assert(Math.abs(last - (clip.name === 'DoorLeft' ? -3.64 : 3.64)) < 1e-5)
-    }
-  }
 }
-console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / ${gems.length} crystals / 8 GLBs / 6 door puzzles / obstacles per run ${runs.map(count).join('-')}`)
+console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / ${gems.length} crystals / 7 GLBs / 6 door puzzles / obstacles per run ${runs.map(count).join('-')}`)
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')

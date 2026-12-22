@@ -16,7 +16,6 @@ export const Motion = {
     // CSS keyframe motion (breathing keys, word pops) follows the in-game switch too
     if (typeof document !== 'undefined') document.documentElement.classList.toggle('reduce-motion', override ?? !!mq?.matches)
   },
-  systemReduced(): boolean { return !!mq?.matches },
 }
 /** a duration, scaled to ~0 under reduced motion */
 export const d = (s: number): number => (Motion.reduced ? Math.min(s, 0.01) : s)

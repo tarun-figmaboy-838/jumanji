@@ -1,5 +1,5 @@
 // Loads the kit's GLBs the game draws (metres, Y up, forward -Z) by relative URL. No network beyond the game folder.
-// gate.glb stays in the kit but is not fetched: the puzzle doors are built in world/gate.ts.
+// The gates' puzzle doors are built in world/gate.ts, not loaded.
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 export const MODEL_NAMES = ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward'] as const

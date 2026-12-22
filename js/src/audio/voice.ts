@@ -173,7 +173,6 @@ export class Voice {
   }
 
   cancel(): void { if (this.current) this.end(this.current.gen, false, 0) }
-  get speaking(): boolean { return !!this.current }
 
   /** count unpaused time; report words as they are reached; finish lines that ran past their bound */
   update(dt: number): void {
