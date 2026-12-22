@@ -8,7 +8,7 @@ import type { Levels, RunData, ObstacleData, ExtraData, CrystalData, BoostData, 
 import { mulberry32 } from '../game/fracture.ts'
 
 /** codes: p pane (0 middle, - left, + right), s shutter (+/- start direction), r rotating wheel, w sweeper,
- *  u pendulum */
+ *  u pendulum, b roller (a stack of rolling glass bars) */
 interface RunPlan { gap: number; seq: string[]; boost?: BoostKind }
 export const PLAN: RunPlan[] = [
   // R01 glass and the first sliding shutters
@@ -18,18 +18,18 @@ export const PLAN: RunPlan[] = [
   // R03 shutters and the pendulum
   { gap: 2.4, seq: ['w', 's+', 'u', 'p0', 's-', 'p+', 'u', 'p-', 's+', 'p+', 'w'], boost: 'focus' },
   // R04 shutters in pairs, bars and blades
-  { gap: 2.3, seq: ['u', 's+', 'w', 'p0', 's-', 'u', 'w', 's+', 'p-', 'w', 's-', 'p+', 'u'] },
+  { gap: 2.3, seq: ['u', 's+', 'b', 'p0', 's-', 'u', 'w', 's+', 'p-', 'w', 's-', 'p+', 'u'] },
   // R05 the rotating wheels
-  { gap: 2.25, seq: ['u', 'r', 'w', 'p0', 'u', 's+', 'r', 'p+', 'w', 'p-', 'u', 'r', 'w', 'p+'], boost: 'burst' },
+  { gap: 2.25, seq: ['u', 'r', 'w', 'p0', 'u', 's+', 'r', 'p+', 'b', 'p-', 'u', 'r', 'w', 'p+'], boost: 'burst' },
   // R06 everything mixed
-  { gap: 2.2, seq: ['w', 'p0', 's+', 'r', 'u', 'p+', 'w', 's-', 'r', 'p-', 'w', 'u', 'p+', 'w', 'r', 'u'], boost: 'flow' },
+  { gap: 2.2, seq: ['w', 'p0', 's+', 'r', 'u', 'p+', 'b', 's-', 'r', 'p-', 'w', 'u', 'p+', 'w', 'r', 'u'], boost: 'flow' },
   // R07 the fastest run
-  { gap: 2.15, seq: ['w', 'u', 'p0', 's+', 'r', 'p+', 'u', 's-', 'r', 'w', 'u', 'p-', 'r', 'u', 'w', 'p+', 's+'] },
+  { gap: 2.15, seq: ['w', 'u', 'p0', 's+', 'r', 'p+', 'u', 's-', 'r', 'b', 'u', 'p-', 'r', 'u', 'w', 'p+', 's+'] },
 ]
 const FIRST = 2.0, TAIL = 1.9
 /** extra room either side of a wheel (s) */
 const WIDE: Record<string, number> = { r: 0.5 }
-const SWEEPS = 4, SWINGS = 3, LOOKS = 3
+const SWEEPS = 4, SWINGS = 3, ROLLS = 3, LOOKS = 3
 
 function shuffle<T>(a: T[], rnd: () => number): T[] {
   const out = a.slice()
@@ -62,7 +62,7 @@ export function composeRun(k: number, base: RunData, rnd: (() => number) | null)
   seq.forEach((_, i) => { times.push(Math.round(t * 100) / 100); if (i < want.length) t += want[i] })
   const T = Math.ceil((t + TAIL) * 2) / 2
   const obstacles: ObstacleData[] = [], extras: ExtraData[] = []
-  let sweeps = 0, swings = 0
+  let sweeps = 0, swings = 0, rolls = 0
   seq.forEach((code, i) => {
     const c = code[0], arg = code.slice(1), at = times[i], look = pick(LOOKS, i % LOOKS)
     if (c === 'p') {
@@ -77,6 +77,8 @@ export function composeRun(k: number, base: RunData, rnd: (() => number) | null)
       extras.push({ kind: 'sweeper', crossingSec: at, variant: pick(SWEEPS, sweeps++ % SWEEPS), look })
     } else if (c === 'u') {
       extras.push({ kind: 'pendulum', crossingSec: at, variant: pick(SWINGS, swings++ % SWINGS), look })
+    } else if (c === 'b') {
+      extras.push({ kind: 'roller', crossingSec: at, variant: pick(ROLLS, rolls++ % ROLLS), look })
     }
   })
   // crystals: a pair on one side in most gaps, sides taking turns; the boost in a gap near the middle

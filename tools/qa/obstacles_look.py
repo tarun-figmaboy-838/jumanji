@@ -1,4 +1,4 @@
-"""A photo of every obstacle kind and every sweeper and pendulum variant from about 7 m away (the run clock is
+"""A photo of every obstacle kind and every sweeper, pendulum and roller variant from about 7 m away (the run clock is
 skipped ahead; everything else in the run is hidden). Usage: python3 tools/qa/obstacles_look.py [seed]
 Shots go to tools/qa/shots/obstacle-*.png (not committed). Needs the local server on :8080."""
 import os, sys, time
@@ -23,7 +23,7 @@ with sync_playwright() as p:
         items = pg.evaluate(f'''__prism.game.runs[{k}].all.map((o, i) => ({{ i, kind: o.kind,
           variant: o.data.variant ?? null, t: o.data.crossingSec }}))''')
         for it in items:
-            key = it['kind'] + (f"-v{it['variant']}" if it['kind'] in ('sweeper', 'pendulum') and it['variant'] is not None else '')
+            key = it['kind'] + (f"-v{it['variant']}" if it['kind'] in ('sweeper', 'pendulum', 'roller') and it['variant'] is not None else '')
             if key in seen:
                 continue
             seen.add(key)

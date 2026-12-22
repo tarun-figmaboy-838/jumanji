@@ -33,7 +33,7 @@ export interface GlassUnit {
 }
 export interface Obstacle {
   id: string
-  kind: 'pane' | 'shutter' | 'rotor' | 'sweeper' | 'pendulum'
+  kind: 'pane' | 'shutter' | 'rotor' | 'sweeper' | 'pendulum' | 'roller'
   s: number
   data: PlacedObstacle | PlacedExtra
   group: THREE.Group

@@ -5,6 +5,8 @@
 //    eye height exactly as the camera crosses its plane.
 //  - pendulum: a glass blade hung on two rods from a beam high over the deck, swinging across the lane,
 //    angle = 0.55 sin(2 pi (t - tc) / P): it hangs straight down the middle at the crossing.
+//  - roller: two or three long triangular glass bars stacked across the lane between two posts, each rolling on its
+//    long axis (neighbours turn opposite ways). One always crosses at eye height, so it must be smashed to pass.
 // Each breakable part is one GlassUnit; frames and posts are solids that balls bounce off.
 import { gear, bolts, band, rack, piston, pistonTo, mechMats, lookOf } from './mech.ts'
 import * as THREE from 'three'
@@ -118,6 +120,89 @@ export class SweeperObstacle implements Obstacle {
   reset(): void {
     for (const u of this.units) { u.intact = true; u.visual.visible = true }
     this.material.uniforms.uFade.value = 1
+  }
+}
+
+/** each roller's stack: bar heights (one at eye height, 1.7 m), bar radius (m), roll speed (rad/s) */
+const ROLL = [
+  { ys: [0.85, 1.7, 2.55], r: 0.24, spin: 1.8 },
+  { ys: [1.7, 2.62], r: 0.3, spin: -1.4 },
+  { ys: [0.88, 1.7], r: 0.27, spin: 2.2 },
+]
+let rollGeo: Map<number, THREE.BufferGeometry> | null = null
+/** a long triangular prism along x (6.6 m), flat-shaded so its three faces catch the light as it rolls */
+function rollBar(r: number): THREE.BufferGeometry {
+  rollGeo ??= new Map()
+  let g = rollGeo.get(r)
+  if (!g) {
+    g = new THREE.CylinderGeometry(r, r, 6.6, 3, 1).rotateZ(Math.PI / 2).toNonIndexed()
+    g.computeVertexNormals()
+    rollGeo.set(r, g)
+  }
+  return g
+}
+
+export class RollerObstacle implements Obstacle {
+  readonly id: string
+  readonly kind = 'roller' as const
+  readonly s: number
+  readonly group = new THREE.Group()
+  readonly units: GlassUnit[] = []
+  readonly solids: Box[] = []
+  private bars: { mesh: THREE.Mesh; dir: number }[] = []
+  private hubs: THREE.Mesh[] = []
+  private spin = 1.8
+
+  constructor(readonly data: PlacedExtra, mats: Materials) {
+    this.id = data.id
+    this.s = data.s
+    this.group.position.z = -this.s
+    const v = ROLL[(data.variant ?? 0) % ROLL.length]
+    this.spin = v.spin
+    const look = lookOf(this.id, data.look)
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.3, 0.12), mats.rail)
+      post.position.set(sx * 3.62, 1.65, 0)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.22), mats.metal)
+      cap.position.set(sx * 3.62, 3.32, 0)
+      this.group.add(post, cap, strip(mats, 0.02, 3.2, 0.02, sx * 3.55, 1.65, 0.07))
+      if (look === 2) for (const y of [0.3, 3.05]) { const b = band(mats, 0.22, 0.28, 0.22); b.position.set(sx * 3.62, y, 0); this.group.add(b) }
+      this.solids.push(axisBox(sx * 3.62, 1.65, -this.s, 0.06, 1.65, 0.06))
+    }
+    v.ys.forEach((y, i) => {
+      const material = mats.glass(3.3, v.r, true)
+      const mesh = new THREE.Mesh(rollBar(v.r), material)
+      mesh.position.y = y
+      mesh.renderOrder = 2
+      this.group.add(mesh)
+      this.bars.push({ mesh, dir: i % 2 ? -1 : 1 })
+      // a geared hub at each end turns with its bar (one of three builds: steel gears, dark gears, plain collars)
+      for (const sx of [-1, 1]) {
+        const hold = new THREE.Group()
+        hold.position.set(sx * 3.46, y, 0)
+        hold.rotation.y = Math.PI / 2
+        const hub = look === 1 ? new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 8).rotateX(Math.PI / 2), mats.metal) : gear(mats, 0.15, 8, 0.07, look === 2)
+        hold.add(hub)
+        this.group.add(hold)
+        this.hubs.push(hub)
+      }
+      this.units.push({
+        id: `${this.id}B${i + 1}`, kind: 'bar', intact: true, visual: mesh, sheet: mesh, w: 6.6, h: v.r * 2, t: v.r * 2,
+        box: axisBox(0, y, -this.s, 3.32, v.r + 0.03, v.r + 0.03), body: axisBox(0, y, -this.s, 3.3, v.r * 0.8, v.r * 0.8), owner: this, material,
+      })
+    })
+    this.update(0)
+  }
+  x(): number { return 0 }
+  update(t: number): void {
+    this.bars.forEach((b, i) => {
+      const a = b.dir * this.spin * t
+      b.mesh.rotation.x = a
+      this.hubs[2 * i].rotation.z = a; this.hubs[2 * i + 1].rotation.z = -a
+    })
+  }
+  reset(): void {
+    for (const u of this.units) { u.intact = true; u.visual.visible = true; u.material.uniforms.uFade.value = 1 }
   }
 }
 

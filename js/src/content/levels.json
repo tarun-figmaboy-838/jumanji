@@ -1004,7 +1004,7 @@
           "look": 0
         },
         {
-          "kind": "sweeper",
+          "kind": "roller",
           "crossingSec": 6.6,
           "variant": 0,
           "look": 2
@@ -1018,13 +1018,13 @@
         {
           "kind": "sweeper",
           "crossingSec": 15.8,
-          "variant": 1,
+          "variant": 0,
           "look": 0
         },
         {
           "kind": "sweeper",
           "crossingSec": 22.7,
-          "variant": 2,
+          "variant": 1,
           "look": 0
         },
         {
@@ -1253,9 +1253,9 @@
           "look": 1
         },
         {
-          "kind": "sweeper",
+          "kind": "roller",
           "crossingSec": 21,
-          "variant": 1,
+          "variant": 0,
           "look": 2
         },
         {
@@ -1267,7 +1267,7 @@
         {
           "kind": "sweeper",
           "crossingSec": 30.5,
-          "variant": 2,
+          "variant": 1,
           "look": 0
         }
       ],
@@ -1540,15 +1540,15 @@
           "look": 1
         },
         {
-          "kind": "sweeper",
+          "kind": "roller",
           "crossingSec": 15.7,
-          "variant": 1,
+          "variant": 0,
           "look": 0
         },
         {
           "kind": "sweeper",
           "crossingSec": 25,
-          "variant": 2,
+          "variant": 1,
           "look": 1
         },
         {
@@ -1560,7 +1560,7 @@
         {
           "kind": "sweeper",
           "crossingSec": 31.6,
-          "variant": 3,
+          "variant": 2,
           "look": 1
         },
         {
@@ -1853,9 +1853,9 @@
           "look": 0
         },
         {
-          "kind": "sweeper",
+          "kind": "roller",
           "crossingSec": 22.35,
-          "variant": 1,
+          "variant": 0,
           "look": 0
         },
         {
@@ -1873,7 +1873,7 @@
         {
           "kind": "sweeper",
           "crossingSec": 33.6,
-          "variant": 2,
+          "variant": 1,
           "look": 2
         }
       ]

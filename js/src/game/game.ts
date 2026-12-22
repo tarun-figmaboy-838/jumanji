@@ -18,7 +18,7 @@ import { Sky, PALETTES } from '../world/sky.ts'
 import { buildTrack, Scenery } from '../world/course.ts'
 import type { Kit } from '../world/assets.ts'
 import { PaneObstacle, RotorObstacle, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
-import { SweeperObstacle, PendulumObstacle } from '../world/hazards.ts'
+import { SweeperObstacle, PendulumObstacle, RollerObstacle } from '../world/hazards.ts'
 import { insideShape, shapePts, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
@@ -202,7 +202,7 @@ export class Game implements InputTarget {
     for (const r of this.route.runs) {
       const group = new THREE.Group()
       const obstacles: Obstacle[] = r.obstacles.map(o => (o.kind === 'rotor' ? new RotorObstacle(o, kit.arm, this.mats) : new PaneObstacle(o, kit.pane, this.mats, true)))
-      const extras: Obstacle[] = r.extras.map(x => (x.kind === 'sweeper' ? new SweeperObstacle(x, this.mats) : new PendulumObstacle(x, this.mats)))
+      const extras: Obstacle[] = r.extras.map(x => (x.kind === 'sweeper' ? new SweeperObstacle(x, this.mats) : x.kind === 'roller' ? new RollerObstacle(x, this.mats) : new PendulumObstacle(x, this.mats)))
       const all = [...obstacles, ...extras]
       for (const o of all) group.add(o.group)
       // culled one by one; crystals and the ring hide themselves when taken, so each sits in its own holder

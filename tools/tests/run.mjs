@@ -38,6 +38,7 @@ test('obstacles, crystals and hazards stand where their crossing times put them'
 test('added hazards: sweepers and pendulums in every later run, never over a deck gap', () => {
   const ex = R.runs.flatMap(r => r.extras)
   for (const k of ['sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
+  assert(ex.filter(x => x.kind === 'roller').length >= 4, 'roller')
   for (const x of ex) assert(R.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), x.id + ' over a gap')
 })
 test('open sky (60 seeds): one stretch in every run from Run 2, clear of the gates, no glass at its portal walls, every machine on deck', () => {
