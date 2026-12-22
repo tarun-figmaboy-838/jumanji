@@ -98,13 +98,6 @@ export class Screens {
     if (on) gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: d(0.45), ease: EASE.OUT })
     else gsap.to(el, { opacity: 0, duration: d(0.2), ease: EASE.IN })
   }
-  /** passing a portal: a soft flash of light from the middle of the screen (none with reduced motion) */
-  portalFlash(): void {
-    const el = $('portal-flash')
-    gsap.killTweensOf(el)
-    if (Motion.reduced) { gsap.set(el, { opacity: 0 }); return }
-    gsap.timeline().fromTo(el, { opacity: 0 }, { opacity: 0.6, duration: 0.09, ease: EASE.OUT }).to(el, { opacity: 0, duration: 0.45, ease: EASE.IN })
-  }
   fail(distance: number, best: number): void {
     $('fail-distance').textContent = T('distanceReached', { m: distance })
     $('fail-best').textContent = T('bestDistance', { m: best })

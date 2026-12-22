@@ -8,7 +8,7 @@
 // air over the mist, past floating blocks, towers rising from below and slabs hanging above; a machine there stands
 // on its own island of deck, and a floating pane rides its own small island. Every doorway (between rooms, and into and out of the sky) is a PORTAL: its
 // opening glows with the realm's light, rimmed by lit strips, brightest from afar and clearing as the camera comes;
-// passing one flashes the screen softly with a rush of air. As the camera comes, a PUZZLE SHUTTER of triangle pieces
+// passing one gives a rush of air (no flash). As the camera comes, a PUZZLE SHUTTER of triangle pieces
 // closes over the opening and parts again, over and over (light leaking through its seams), on the run clock: it is
 // always wide open from 0.7 s before the crossing, so it can never block the way. Closed, it stops balls.
 import * as THREE from 'three'

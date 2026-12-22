@@ -1266,7 +1266,7 @@ export class Game implements InputTarget {
     this.realms.update(this.camS, this.sky.solidColor, this.sky.glowColor, this.paused ? 0 : dt)
     // a rush of air through every doorway between rooms
     if (this.phase === 'run' && this.camS > this.lastCamS) {
-      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) { this.audio.synth('whoosh'); this.screens.portalFlash() }
+      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) this.audio.synth('whoosh')
     }
     this.lastCamS = this.camS
     this.scenery.update(this.sky, (this.view.scene.fog as THREE.Fog).color)
