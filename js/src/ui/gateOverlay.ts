@@ -199,9 +199,10 @@ export class GateOverlay {
     // one shared box keeps the choices at one scale (Gate 1 compares lengths); stacked on a phone, the angle choices
     // (Gate 2) each fill their own row instead, or they would be too small to read
     if (boxes.length === 1 || (this.stacked && this.gateIndex !== 0)) { this.figs.forEach((f, i) => f.setCrop(boxes[i])); return }
-    const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y))
-    const x1 = Math.max(...boxes.map(b => b.x + b.w)), y1 = Math.max(...boxes.map(b => b.y + b.h))
-    for (const f of this.figs) f.setCrop({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+    // one crop size for all (one scale); each crop is centred on its own triangle and shares the bottom line, so the
+    // three triangles stand on one baseline, each over its own answer
+    const W = Math.max(...boxes.map(b => b.w)), H = Math.max(...boxes.map(b => b.h))
+    this.figs.forEach((f, i) => { const b = boxes[i]; f.setCrop({ x: b.x + b.w / 2 - W / 2, y: b.y + b.h - H, w: W, h: H }) })
   }
   /** scale each drawing into its cell and size the recessed screen behind it to the drawing */
   private fitPlates(): void {
@@ -235,7 +236,8 @@ export class GateOverlay {
     const px = parseFloat(cs.fontSize) || 16
     const ctx = (measureCtx ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return 2
-    const avail = this.panel.clientWidth * 0.956 - px * 1.2 - 4
+    // the plate's widest box less its angled sides and padding (as styled now: slimmer on narrow screens)
+    const avail = this.panel.clientWidth * 0.956 - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 4
     const font = `700 ${px}px ${getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily}`
     ctx.font = font
     const lines = (text: string, scale = 1) => Math.ceil((ctx.measureText(text).width * scale) / avail)
@@ -446,8 +448,7 @@ export class GateOverlay {
         this.draw(tl, [{ fig: 0, part: 'ab' }], OK, 0, 0.2)
         this.draw(tl, [{ fig: 0, part: 'bc' }], OK, 0.2, 0.2)
         this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0.4, 0.2); break
-      case 5: // sweep the smaller wedge from AD to AC over 350 ms
-        this.draw(tl, [{ fig: 0, prim: { t: 'sector', c: [110, 265], r: 72, a0: -30, sw: 30 } }], OK, 0, 0.35)
+      case 5: // the x wedge between AD and AC fills green
         this.draw(tl, [{ fig: 0, part: 'arc' }], OK, 0, 0.35); break
       case 6: // each leg, then the slanted side, in 0.55 s
         this.draw(tl, [{ fig: 0, part: 'ab' }], OK, 0, 0.18)

@@ -118,7 +118,8 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .boost__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .boost.is-active { box-shadow: 0 0 18px rgba(255, 255, 255, .6); }
 
-.caption { position: fixed; left: 50%; bottom: calc(22px + var(--safe-b)); z-index: 27; transform: translateX(-50%); max-width: min(92vw, 760px); padding: 8px 18px; border-radius: 4px; background: rgba(4, 14, 18, .55); font-size: clamp(17px, 2.3vw, 22px); font-weight: 500; line-height: 1.35; text-align: center; opacity: 0; pointer-events: none; }
+/* voice lines outside the gates: the same simple narration box as at a gate (dark blue fill, thin light stroke, white words) */
+.caption { position: fixed; left: 50%; bottom: calc(22px + var(--safe-b)); z-index: 27; transform: translateX(-50%); max-width: min(92vw, 760px); padding: 8px 18px; border-radius: 5px; background: #1B3A8C; border: 1.5px solid #9CC9FF; color: #FFFFFF; font-size: clamp(17px, 2.3vw, 22px); font-weight: 600; line-height: 1.35; text-align: center; opacity: 0; pointer-events: none; }
 
 .fx-layer { position: fixed; inset: 0; z-index: 23; pointer-events: none; overflow: hidden; }
 .fx-plus { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: 26px; color: #fff; text-shadow: 0 0 2px #0B6F69, 0 2px 8px rgba(8,30,60,.55); white-space: nowrap; will-change: transform, opacity; }

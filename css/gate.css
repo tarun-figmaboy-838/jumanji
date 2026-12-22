@@ -2,15 +2,19 @@
    px from the projected gate (js/src/ui/gateOverlay.ts); everything inside scales with the box (container units).
    The three switches are real 3D disks on the gate; the round buttons here sit exactly over them. */
 .gate-ui { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
-.gate-panel { position: absolute; left: 0; top: 0; width: 100px; height: 100px; container-type: size; display: grid; grid-template-rows: var(--q-h, auto) 1fr var(--label-h, 1.6em) var(--disk-h, 80px); grid-template-columns: minmax(0, 1fr); padding: 1.4cqh 0 0; color: var(--white); font-family: var(--ui); font-size: clamp(16px, 4.3cqh, 26px); opacity: 0; transform-origin: 50% 0; }
+.gate-panel { position: absolute; left: 0; top: 0; width: 100px; height: 100px; container-type: size; display: grid; grid-template-rows: var(--q-h, auto) 1fr var(--label-h, 1.6em) var(--disk-h, 80px); grid-template-columns: minmax(0, 1fr); padding: 0; color: var(--white); font-family: var(--ui); font-size: clamp(16px, 4.3cqh, 26px); opacity: 0; transform-origin: 50% 0; }
 /* the words and figures sit on the gate's pale glass (portrait adds a glass backing above the gate) */
 .gate-panel.is-portrait::before { content: ''; position: absolute; left: -12px; right: -12px; top: -200px; bottom: var(--disk-h, 80px); background: linear-gradient(180deg, rgba(222, 240, 250, .96) 0%, rgba(236, 246, 252, .94) 70%, rgba(236, 246, 252, 0) 100%); }
 .gate-panel > * { position: relative; }
-.gate-panel.is-compact .gate-q { margin-top: .25em; }
 
 .gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--display); font-weight: 700; font-size: max(18px, .9em); color: #1D4E7E; }
 .gate-panel--demo .gate-q { font-size: clamp(18px, 1.05em, 34px); }
-.gate-q { text-wrap: balance; margin: .35em 2.2cqw 0; padding: .32em .6em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: #FFFFFF; border-radius: .45em; background: linear-gradient(180deg, #275B8F, #143A64); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 0 #0B2442, 0 8px 12px rgba(10, 34, 62, .25); }
+/* the narration box (question, hint, unlock): a simple dark box with a thin light stroke, just under the gate's
+   beam. The opposite of the pale door, so it never merges with it, and a brighter, more saturated blue than the navy
+   beam (the light stroke parts the two); white words over 10:1. Square-cut corners and no lip or shadow, so it never
+   reads as a button. A hint turns it dark amber, the unlock dark green (white words over 6.5:1 on each). */
+.gate-q { --q-fill: #1B3A8C; --q-line: #9CC9FF; --q-ink: #FFFFFF;
+  text-wrap: balance; margin: .22em 2.2cqw 0; padding: .3em .9em .34em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: var(--q-ink); background: var(--q-fill); border: 1.5px solid var(--q-line); border-radius: .22em; box-shadow: none; }
 
 
 
@@ -27,7 +31,11 @@
 .switch { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; }
 .switch:disabled { cursor: default; }
 .switch:focus-visible { outline: none; }
-.switch:focus-visible .switch__glow { opacity: .85; }
+/* the choice in focus (keyboard) or under the pointer lights up with a soft halo of its own blue round the dome (its
+   centre stays clear, so the dome keeps its colour): never the amber of a wrong pick or the green of a right one */
+.switch::before { content: ''; position: absolute; inset: -26%; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(30, 136, 229, 0) 54%, rgba(30, 136, 229, .75) 63%, rgba(30, 136, 229, 0) 100%); opacity: 0; z-index: -1; transition: opacity .15s ease-out; }
+.switch:not(:disabled):focus-visible::before { opacity: 1; }
+@media (hover: hover) { .switch:not(:disabled):hover::before { opacity: .7; } }
 /* a ruled-out answer is greyed; after a right answer the others step back */
 .switch .switch__label, .gate-label { transition: opacity .25s ease-out; }
 .switch.is-out .switch__label, .gate-label.is-out { opacity: .55; }
@@ -38,23 +46,31 @@
 .switch__glow { position: absolute; inset: -22%; border-radius: 50%; background: radial-gradient(circle, rgba(245, 154, 35, .5) 30%, rgba(245, 154, 35, 0) 70%); opacity: 0; z-index: -1; }
 
 
-/* the diagrams, drawn with CSS (js/src/ui/diagram.ts): a stage in design units scaled into its cell, standing out of
-   the puzzle wall as a raised glass piece (lit top edge, shadow under it): navy edges, navy words with a white keyline */
-.dgm { position: absolute; left: 0; top: 0; transform-origin: 0 0; filter: drop-shadow(0 -1.5px 0 rgba(255, 255, 255, .95)) drop-shadow(0 5px 0 rgba(12, 44, 78, .22)) drop-shadow(0 10px 10px rgba(12, 44, 78, .18)); }
+/* the diagrams, drawn with CSS (js/src/ui/diagram.ts): a stage in design units scaled into its cell. Flat and solid:
+   no shadows or glows anywhere inside a diagram (the triangle's depth comes from the 3D block behind it) */
+.dgm { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .dgm__world, .dgm__marks { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .dgm__world > *, .dgm__marks > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 .dg-line { border-radius: 999px; background: currentColor; }
-.dg-arc { box-sizing: border-box; border-radius: 50%; border: 4px solid currentColor; }
+.dg-wedge { border-radius: 50%; background: currentColor; }
+.dg-fill { background: currentColor; }
 .dg-part { color: #174A78; }
-.dg-part.dg-arc { color: #1E8DC2; }
+/* angles are deep purple wedges: well apart in hue from the sky-blue face and 4.4:1 against it, and clear of the
+   amber hint, the green unlock and the navy ink (no red anywhere). A right-angle square is the ink colour, so the
+   two never read as one shape. */
+.dg-part.dg-wedge { color: #7B1FA2; }
+.dg-part.dg-fill { color: #174A78; }
 .dg-part[data-part="leader"] { color: #3E78A8; }
 .dg-region { background: #9FD6EE; }
-.dg-text { font-family: var(--display); font-weight: 700; line-height: 1; white-space: nowrap; color: #123A63; text-shadow: 2px 0 0 #fff, -2px 0 0 #fff, 0 2px 0 #fff, 0 -2px 0 #fff, 1.5px 1.5px 0 #fff, -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff; }
+/* labels: solid cobalt words in a thin white stroke, 5:1 on the triangle and 6:1 on the door, so every value stands
+   out clearly from the door's pattern and the triangle's lines. The stroke is drawn on all eight sides with no blur
+   or offset: a stroke, not a shadow. */
+.dg-text { --stroke: #FFFFFF; font-family: var(--display); font-weight: 700; line-height: 1; white-space: nowrap; color: #0B3FA8;
+  text-shadow: .06em 0 0 var(--stroke), -.06em 0 0 var(--stroke), 0 .06em 0 var(--stroke), 0 -.06em 0 var(--stroke), .043em .043em 0 var(--stroke), -.043em .043em 0 var(--stroke), .043em -.043em 0 var(--stroke), -.043em -.043em 0 var(--stroke); }
 .dg-mark.is-hint { color: #F59A23; }
 .dg-mark.is-ok { color: #22B26B; }
 .dg-mark.dg-text.is-ok { color: #1B9A5B; }
-.dg-sector.is-ok { background: rgba(46, 190, 120, .4); border-radius: 50%; }
-.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #1E9E5E; box-shadow: 0 0 10px rgba(34, 178, 107, .7); }
+.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #1E9E5E; }
 /* the answer values, on the button domes: bold white with a dark keyline so they read on cyan, amber or green */
 .switch__label { position: absolute; left: 50%; top: 50%; transform: none; line-height: 1; pointer-events: none; color: #FFFFFF !important; text-shadow: 1.5px 0 0 #0E3358, -1.5px 0 0 #0E3358, 0 1.5px 0 #0E3358, 0 -1.5px 0 #0E3358, 0 2px 3px rgba(8, 30, 60, .55) !important; }
 .gate-label { color: #123A63; text-shadow: 0 1px 0 rgba(255, 255, 255, .9); }
@@ -63,13 +79,15 @@
 
 /* ONE narration box: the question, or in its place whatever the voice says next (try again + hint, the solved
    equation, the demo's instruction). The box fits its words (centred, never wider than the gate) and takes the
-   state's colour as a whole: navy asking, deep amber try again, deep green right. Its row keeps the height of the
-   longest text it will show, so nothing below moves. White text at 4.5:1 or better on every colour. */
+   state's colours as a whole: blue asking, amber try again, green right. Its row keeps the height of the longest
+   text it will show, so nothing below moves. White words at 6.5:1 or better on every fill. */
 .gate-q { justify-self: center; align-self: start; width: max-content; max-width: calc(100% - 4.4cqw); box-sizing: border-box; margin-left: 0; margin-right: 0; transform-origin: 50% 0; }
 .gate-q[hidden], .gate-q > [hidden] { display: none; }
 .gate-msg__text { font-size: .9em; }
-.gate-panel[data-state="hint"] .gate-q { background: linear-gradient(180deg, #C06A06, #9A5200); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 0 #6E3A00, 0 8px 12px rgba(80, 40, 0, .25); }
-.gate-panel[data-state="ok"] .gate-q { background: linear-gradient(180deg, #1C9157, #136E40); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 0 #0C4D2C, 0 8px 12px rgba(8, 60, 34, .25); }
+/* narrow screens: a slimmer side padding, so the words keep to as few lines as they can */
+.gate-panel.is-portrait .gate-q { padding-left: .6em; padding-right: .6em; }
+.gate-panel[data-state="hint"] .gate-q { --q-fill: #8A4300; --q-line: #FFC27A; }
+.gate-panel[data-state="ok"] .gate-q { --q-fill: #0D6B3C; --q-line: #86E3AE; }
 
 /* a value with a unit on the dome: the number large, the unit small under it */
 .switch__label--unit { display: flex; flex-direction: column; align-items: center; gap: .02em; }
@@ -80,5 +98,5 @@
    words are drawn over it. No separators between the three figures: the door's pattern runs behind them. */
 .dg-face { background: none; }
 /* in portrait the drawing sits above the door on its own backing: the triangle is painted (no block behind it) */
-.gate-panel.is-portrait .dg-face { background: linear-gradient(160deg, #CFF1FC 0%, #9EDCF4 42%, #7CCBEE 58%, #A8E0F6 100%); }
+.gate-panel.is-portrait .dg-face { background: #A9DDF5; }
 .gate-sep { display: none; }

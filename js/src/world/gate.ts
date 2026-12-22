@@ -26,6 +26,8 @@ const GAP = 0.055
 /** colour roles (the same everywhere): azure = something to press, amber = try again, green = right. The panel is a
  *  calm near-white, the frame and the words navy, so the one saturated colour on the gate is the thing to act on. */
 export const DOME = '#1E8FE0', DOME_GLOW = '#0F5FA8', TRY_AGAIN = '#F59A23', RIGHT = '#22B26B'
+/** a button's side is its cap's colour at this brightness */
+const SKIRT_SHADE = 0.55
 const W = 3.55, H = 3.4, CY = 1.7, DEPTH = 0.32
 
 interface Piece { node: THREE.Group; c: THREE.Vector2; i: number; n: number; tag: number }
@@ -69,6 +71,10 @@ export class GateModel {
   state: 'closed' | 'opening' | 'open' = 'closed'
   private pieces: Piece[] = []
   private domeMats: THREE.MeshStandardMaterial[] = []
+  /** each button's side, a darker shade of its cap */
+  private skirtMats: THREE.MeshStandardMaterial[] = []
+  /** the buttons' dark machine sockets */
+  private socketMat = new THREE.MeshStandardMaterial({ color: '#163E69', metalness: 0.4, roughness: 0.3 })
   private seamMat: THREE.LineBasicMaterial
   /** a dark plate behind the closed door: it shows only in the gaps, so the pieces read as a puzzle wall */
   private backing: THREE.Mesh
@@ -99,7 +105,7 @@ export class GateModel {
     sh.position.set(0, 0.004, 0)
     this.group.add(sh)
     this.solids = [axisBox(0, CY, -s, W, CY, DEPTH / 2)]
-    for (let i = 0; i < 3; i++) this.disks.push(this.makeDisk(mats))
+    for (let i = 0; i < 3; i++) this.disks.push(this.makeDisk())
   }
 
   /** a fixed bevelled navy frame (two posts and a lintel); it never blocks the opening */
@@ -210,21 +216,26 @@ export class GateModel {
     if (BLOCK.envMap !== this.mats.env) { BLOCK.envMap = this.mats.env; BLOCK.needsUpdate = true }
   }
 
-  /** a physical switch set into the door: a solid round base plate standing proud and a glossy domed button on it
-   *  that dips when the guided ball lands (all in units of the disk radius). No rings or outlines: the dome's own
-   *  colour carries the state (cyan waiting, amber try again, green right). */
-  private makeDisk(mats: Materials): Disk {
+  /** a chunky arcade button set into the door (all in units of the disk radius): a dark bevelled machine socket
+   *  that frames it against the pale door, a darker skirt (the button's side) and a tall glossy clear-coated cap on
+   *  top. The whole button dips when the guided ball lands. No rings or outlines: the button's own colour carries
+   *  the state (blue waiting, amber try again, green right, grey ruled out). */
+  private makeDisk(): Disk {
     const group = new THREE.Group()
     const face = new THREE.Group()
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.16, 0.16, 56).rotateX(Math.PI / 2), mats.byName('Pearl'))
-    plate.position.z = -0.02
-    const domeMat = new THREE.MeshStandardMaterial({ color: DOME, metalness: 0.3, roughness: 0.16, emissive: new THREE.Color(DOME_GLOW), emissiveIntensity: 0.25 })
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.2, 0.24, 56).rotateX(Math.PI / 2), this.socketMat)
+    socket.position.z = -0.04
+    const skirtMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(DOME).multiplyScalar(SKIRT_SHADE), metalness: 0.2, roughness: 0.34 })
+    this.skirtMats.push(skirtMat)
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.95, 0.22, 48).rotateX(Math.PI / 2), skirtMat)
+    skirt.position.z = 0.1
+    const domeMat = new THREE.MeshPhysicalMaterial({ color: DOME, metalness: 0.1, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.08, emissive: new THREE.Color(DOME_GLOW), emissiveIntensity: 0.25 })
     this.domeMats.push(domeMat)
-    // a sphere cap 0.9 wide and 0.34 high, facing the camera
-    const R = 1.2, th = 2 * Math.atan(0.34 / 0.9)
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 44, 16, 0, Math.PI * 2, 0, th).rotateX(Math.PI / 2).translate(0, 0, -R * Math.cos(th) + 0.06), domeMat)
-    face.add(dome)
-    group.add(plate, face)
+    // a sphere cap 0.9 wide and 0.42 high on the skirt, facing the camera
+    const w = 0.9, hgt = 0.42, R = (w * w + hgt * hgt) / (2 * hgt), th = 2 * Math.atan(hgt / w)
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 44, 16, 0, Math.PI * 2, 0, th).rotateX(Math.PI / 2).translate(0, 0, -R * Math.cos(th) + 0.2), domeMat)
+    face.add(skirt, dome)
+    group.add(socket, face)
     group.visible = false
     this.group.add(group)
     return { group, face, dome, r: 0.25, world: new THREE.Vector3(), press: 0 }
@@ -256,7 +267,7 @@ export class GateModel {
   showDisks(on: boolean): void {
     for (const d of this.disks) { d.group.visible = on; d.face.position.z = 0; d.press = 0 }
     // the switches reflect the current sky (it changes per run)
-    if (on) for (const m of this.domeMats) if (m.envMap !== this.mats.env) { m.envMap = this.mats.env; m.needsUpdate = true }
+    if (on) for (const m of [...this.domeMats, ...this.skirtMats, this.socketMat]) if (m.envMap !== this.mats.env) { m.envMap = this.mats.env; m.needsUpdate = true }
     this.tintDisks(null)
   }
   /** the switches pop out of the door one by one (0.24 s apart), from `delay` s */
@@ -281,6 +292,7 @@ export class GateModel {
       if (only >= 0 && i !== only) return
       const c = color ?? DOME
       dm.color.set(c)
+      this.skirtMats[i]?.color.set(c).multiplyScalar(SKIRT_SHADE)
       dm.emissive.set(color ? c : DOME_GLOW)
       dm.emissiveIntensity = color ? 0.42 : 0.25
     })
@@ -290,6 +302,7 @@ export class GateModel {
     const dm = this.domeMats[i]
     if (!dm) return
     dm.color.set('#8E9BA6'); dm.emissive.set('#56636E'); dm.emissiveIntensity = 0.12
+    this.skirtMats[i]?.color.set('#8E9BA6').multiplyScalar(SKIRT_SHADE)
   }
   /** an idle nudge: every answer still open swells and settles together (never only the right one) */
   pulseDisks(skip: Set<number>): void {
