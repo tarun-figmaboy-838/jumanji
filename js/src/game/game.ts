@@ -38,7 +38,7 @@ import { AudioSys } from '../audio/audio.ts'
 import { Music } from '../audio/music.ts'
 import { Voice } from '../audio/voice.ts'
 
-type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'gate' | 'run' | 'fail' | 'finale'
+type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'warmup' | 'gate' | 'run' | 'fail' | 'finale'
 type Move =
   | { kind: 'hold' }
   | { kind: 'glide'; g: Glide; t: number; res: () => void; toGate: boolean }
@@ -60,6 +60,10 @@ const ENTRANCE_TRIGGER = 5.0
 
 /** nothing farther ahead is drawn: Fog(9, 96) has already hidden it (0 changed pixels even at 110 m) */
 const DRAW_AHEAD = 130
+/** the warm-up: glide speed (m/s, near Run 1's 4.8) and each prism's sideways offset and tint (index into TINTS) */
+const WARM_V = 4.6
+const WARM_X = [0, -0.6, 0.6, 0]
+const WARM_TINT = [2, 4, 1, 3]
 
 interface RunWorld { group: THREE.Group; obstacles: Obstacle[]; extras: Obstacle[]; all: Obstacle[]; units: GlassUnit[]; crystals: Crystal[]; ring: BoostRing | null; from: number; to: number; cull: { node: THREE.Object3D; s: number }[] }
 
@@ -107,6 +111,10 @@ export class Game implements InputTarget {
   readonly gates: GateModel[]
   private demoGate: GateModel
   private practice: PaneObstacle
+  /** the warm-up prisms between the demo gate and Gate 1 (free throws; one bumped through costs nothing) */
+  private warm: PaneObstacle[] = []
+  private warmLast = -9
+  private warmTapped = false
   readonly runs: RunWorld[] = []
   private reward: Reward
   readonly hud = new Hud()
@@ -191,6 +199,11 @@ export class Game implements InputTarget {
     this.practice = new PaneObstacle({ kind: 'pane', crossingSec: 0, centerXM: 0, id: 'PRACTICE', s: this.route.practicePaneS, run: -1 } as PlacedObstacle, kit.pane, this.mats, true)
     this.practice.setShape('tri')
     scene.add(this.practice.group)
+    this.warm = this.route.warmS.map((s, i) => {
+      const o = new PaneObstacle({ kind: 'pane', crossingSec: 0, centerXM: WARM_X[i % WARM_X.length], id: 'WARM' + (i + 1), s, run: -1 } as PlacedObstacle, kit.pane, this.mats, true)
+      scene.add(o.group)
+      return o
+    })
     this.demoGate = new GateModel(this.mats, this.route.demoGateS, 'jigsaw')
     scene.add(this.demoGate.group)
     // each door's pattern is tiled from its own question's triangle (the middle figure where there are three)
@@ -249,6 +262,15 @@ export class Game implements InputTarget {
       for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[ti]) }
       look++
     } })
+    // the warm-up prisms: a cut each that still covers the eye, tints that read against the pale teal sky
+    this.warm.forEach((o, i) => {
+      const cx = WARM_X[i % WARM_X.length], list = SHAPES.pane
+      let n = i
+      for (let tries = 0; tries < list.length && !insideShape(shapePts(list[n % list.length], 2.11, 1.28), -cx, EYE - 1.41, -0.2); tries++) n++
+      o.setShape(list[n % list.length])
+      o.material.uniforms.uPattern.value = 0
+      o.material.uniforms.uTint.value.set(TINTS[WARM_TINT[i % WARM_TINT.length]])
+    })
     // in the open sky there is no deck: whatever stands there (off a door or machine's island) loses its feet and
     // shadows, and its posts reach down into the drop
     const onDeck = (s: number) => this.route.segments.some(([a, b]) => s >= a && s <= b)
@@ -328,6 +350,7 @@ export class Game implements InputTarget {
     this.shatter.clear()
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
+    for (const o of this.warm) { o.reset(); o.group.visible = true }
     this.entrance.setClosed()
     this.demoGate.setClosed(); this.demoGate.showDisks(false); this.demoGate.setMarks(true)
     for (const g of this.gates) { g.setClosed(); g.showDisks(false); g.setMarks(true) }
@@ -468,8 +491,10 @@ export class Game implements InputTarget {
     m.showDisks(false)
     m.setMarks(true)
     await this.openGate(m); if (g !== this.gen) return
-    // ease on to the first real gate
-    await this.glide(this.camS, R.gateS[0] - GATE_STOP, 7, 0.5, 0.8, true); if (g !== this.gen) return
+    // the warm-up: on along the open deck at run pace, smashing the prisms on the way, to the first real gate
+    this.phase = 'warmup'
+    this.warmTapped = false
+    await this.glide(this.camS, R.gateS[0] - GATE_STOP, WARM_V, 0.8, 1.0, true); if (g !== this.gen) return
     this.screens.showSkip(false)
     void this.gateStage(0, g)
   }
@@ -483,7 +508,7 @@ export class Game implements InputTarget {
   }
 
   skipIntro(): void {
-    if (this.phase !== 'intro' && this.phase !== 'practice' && this.phase !== 'demo') return
+    if (this.phase !== 'intro' && this.phase !== 'practice' && this.phase !== 'demo' && this.phase !== 'warmup') return
     const g = ++this.gen
     this.waits.clear()
     this.voice.cancel()
@@ -501,6 +526,7 @@ export class Game implements InputTarget {
         this.sim.clear(); this.shatter.clear(); this.ballView.clearRest()
         this.practice.units[0].intact = false
         this.practice.group.visible = false
+        this.clearWarm()
         this.entrance.setOpen()
         this.demoGate.showDisks(false); this.demoGate.setMarks(true); this.demoGate.setOpen()
         this.camS = this.route.gateS[0] - GATE_STOP
@@ -540,6 +566,7 @@ export class Game implements InputTarget {
     this.firstTry = this.solved & 0b01011011 // a mix of gold and helped facets for the finale preview
     this.practice.units[0].intact = false
     this.practice.group.visible = false
+    this.clearWarm()
     this.entrance.setOpen()
     this.demoGate.setOpen()
     for (let i = 0; i < (to.kind === 'gate' ? k : k + 1); i++) this.gates[i].setOpen()
@@ -903,9 +930,21 @@ export class Game implements InputTarget {
   // ======================================================================== shooting
   keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' }
 
+  /** a warm-up throw: free (the ball count carries into Gate 1 untouched), at most one every 0.2 s */
+  private warmTap(x: number, y: number): void {
+    const now = this.waits.t
+    if (now - this.warmLast < 0.2) return
+    this.warmLast = now
+    this.warmTapped = true
+    this.hand.stop()
+    this.sim.spawn(this.muzzle(new THREE.Vector3()), this.aim(x, y, new THREE.Vector3()), false)
+    this.audio.play('throw', { gain: 0.65, pan: 0.25, rate: 0.97 + Math.random() * 0.06 })
+  }
+  private clearWarm(): void { for (const o of this.warm) { o.units[0].intact = false; o.group.visible = false } }
   tap(x: number, y: number): void {
     if (this.paused) return
     if (this.phase === 'practice') { this.practiceIdle = 0; this.practiceTap(x, y); return }
+    if (this.phase === 'warmup') { this.warmTap(x, y); return }
     if (this.phase === 'run') this.fireAt(x, y)
   }
   release(): void { this.flowFresh = false }
@@ -1157,6 +1196,7 @@ export class Game implements InputTarget {
     const active = this.phase === 'run' || this.phase === 'fail' ? k : -1
     const near = [active, active + 1].filter(i => i >= 0 && i < this.runs.length).map(i => this.runs[i])
     this.sim.units = near.flatMap(r => r.units)
+    if (this.phase === 'warmup') for (const o of this.warm) if (o.units[0].intact) this.sim.units.push(o.units[0])
     this.sim.crystals = active >= 0 ? this.runs[active].crystals : []
     this.sim.rings = near.flatMap(r => (r.ring ? [r.ring] : []))
     this.sim.solids = near.flatMap(r => r.all.flatMap(o => o.solids))
@@ -1164,6 +1204,18 @@ export class Game implements InputTarget {
     for (const g of this.gates) if (g.state === 'closed' && Math.abs(g.s - this.camS) < 120) this.sim.solids.push(...g.solids)
     if (this.demoGate.state === 'closed') this.sim.solids.push(...this.demoGate.solids)
     this.sim.step(h)
+    if (this.phase === 'warmup') {
+      // a warm-up prism the camera reaches still standing breaks against it: a bump, no balls lost
+      const cp = this.view.camera.position
+      for (const o of this.warm) {
+        const u = o.units[0]
+        if (!u.intact || !sphereBox(cp.x, cp.y, cp.z, PLAYER_R, u.body) || !this.inShape(u, cp)) continue
+        this.breakUnit(u, cp.clone().setZ(u.box.cz), _fwd, true)
+        this.audio.play('bump', { gain: 0.7 })
+        this.hud.edgeHit()
+        if (!Motion.reduced) this.kick = 0.22
+      }
+    }
     if (this.phase !== 'run' || !this.rules) return
     const rules = this.rules
     const rw = this.runs[k], run = R.runs[k]
@@ -1291,6 +1343,16 @@ export class Game implements InputTarget {
     this.demoGate.update(dt, Motion.reduced)
     this.entrance.group.visible = this.camS < this.entrance.s + 3
     this.practice.group.visible = this.practice.group.visible && this.route.practicePaneS > this.camS - 8
+    for (const o of this.warm) o.group.visible = o.group.visible && o.s > this.camS - 8
+    // the warm-up's first prism: if nobody has thrown yet as it comes near, the hand taps it once
+    if (this.phase === 'warmup' && !this.warmTapped && !this.hand.busy) {
+      const u = this.warm[0]?.units[0]
+      if (u?.intact && -u.box.cz - this.camS < 11 && -u.box.cz - this.camS > 6) {
+        this.warmTapped = true
+        const sp = this.view.project(new THREE.Vector3(u.box.cx, 1.2, u.box.cz))
+        if (sp.front) void this.hand.tap(sp.x, sp.y, 1)
+      }
+    }
     for (const rw of this.runs) {
       if (!rw.group.visible) continue
       for (const c of rw.crystals) c.update(dt, time)

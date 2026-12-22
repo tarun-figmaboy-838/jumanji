@@ -78,6 +78,8 @@ export interface RouteLayout {
   entranceS: number
   practicePaneS: number; practiceStopS: number
   demoGateS: number
+  /** the warm-up after the demo gate: standing prisms on the open deck before Gate 1, smashed on the move */
+  warmS: number[]
   gateS: number[]
   runs: RunLayout[]
   finalRestS: number; prismS: number; prismY: number
@@ -99,7 +101,7 @@ export function rotorAngle(o: ObstacleData, t: number, k: number): number {
 }
 
 export function buildRoute(levels: Levels): RouteLayout {
-  const gateS: number[] = [50]
+  const gateS: number[] = [82] // 54 m of warm-up deck after the demo gate (28 m)
   const runs: RunLayout[] = []
   levels.runs.forEach((data, i) => {
     const g = gateS[i], v = data.speedMps, T = data.durationSec
@@ -176,7 +178,7 @@ export function buildRoute(levels: Levels): RouteLayout {
   for (const [a, b] of gaps) { if (a > cur) segments.push([cur, a]); cur = Math.max(cur, b) }
   segments.push([cur, trackEndS])
   return {
-    titleS: 0, playS: 1.5, missionS: 4.5, entranceS: 5.2, practicePaneS: 15, practiceStopS: 8, demoGateS: 28,
+    titleS: 0, playS: 1.5, missionS: 4.5, entranceS: 5.2, practicePaneS: 15, practiceStopS: 8, demoGateS: 28, warmS: [40, 50, 60, 70],
     gateS: gateS.slice(0, 8), runs, finalRestS, prismS, prismY: 2.95, trackStartS, trackEndS, tipEndS, segments, open, finalV,
   }
 }
