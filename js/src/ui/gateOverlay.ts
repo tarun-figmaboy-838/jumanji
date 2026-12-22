@@ -20,6 +20,10 @@ const OK = 'is-ok'
 type Mark = { fig: number | 'all'; part?: string; index?: number; prim?: Prim; reverse?: boolean }
 
 let measureCtx: CanvasRenderingContext2D | null = null
+/** what `lines` lines of `width` hold in one run of text (wrapping wastes some width: past one line, 90 %) */
+const msgRoom = (width: number, lines: number): number => width * (lines === 1 ? 1 : lines * 0.9)
+/** the least a feedback line may shrink to: 75 % of its size, and 16 CSS px at least */
+const msgLeast = (px: number): number => Math.min(1, Math.max(0.75, 16 / px))
 
 export class GateOverlay {
   private root = document.getElementById('gate-ui')!
@@ -27,6 +31,7 @@ export class GateOverlay {
   private q!: HTMLElement
   private msg!: HTMLElement
   private msgText!: HTMLElement
+  private msgRows = 1
   private fig!: HTMLElement
   private labelsRow!: HTMLElement
   private disksRow!: HTMLElement
@@ -153,6 +158,7 @@ export class GateOverlay {
     // below it moves when its words change; the box itself fits its words
     const fs = parseFloat(getComputedStyle(this.msg).fontSize) || 20
     this.panel.style.setProperty('--q-h', Math.ceil(fs * (0.3 + 0.56 + 1.2 * this.msgLines()) + 8) + 'px')
+    this.fitMsg()
     this.switches.forEach((b, i) => { b.style.width = b.style.height = btn + 'px'; b.style.left = disks[i].x + 'px'; b.style.top = (disks[i].y - (h - diskH)) + 'px' })
     // values on the domes: as large as the dome allows, 16 CSS px at least
     const domePx = (btn - 10) * 0.78
@@ -226,25 +232,47 @@ export class GateOverlay {
     })
     return out
   }
-  /** lines the box needs at the current width for the longest thing it shows here (question, hints, success) */
+  /** the width one line of the box can hold: the plate's widest box less its angled sides and padding (as styled
+   *  now: slimmer on narrow screens) */
+  private msgWidth(): number {
+    const cs = getComputedStyle(this.msg)
+    return this.panel.clientWidth * 0.956 - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 4
+  }
+  /** lines the box needs at the current width for the longest thing it shows here (question, hints, success). A
+   *  feedback line a little longer than the question shrinks to fit the question's lines instead (see fitMsg), so
+   *  the figure keeps the room the question leaves it; one much longer still gets its own line. */
   private msgLines(): number {
     const g = this.gate
     const cs = getComputedStyle(this.msg)
     const px = parseFloat(cs.fontSize) || 16
     const ctx = (measureCtx ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return 2
-    // the plate's widest box less its angled sides and padding (as styled now: slimmer on narrow screens)
-    const avail = this.panel.clientWidth * 0.956 - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 4
-    const font = `700 ${px}px ${getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily}`
-    ctx.font = font
-    const lines = (text: string, scale = 1) => Math.ceil((ctx.measureText(text).width * scale) / avail)
-    const texts = [this.q.textContent ?? '']
-    let most = lines(texts[0])
+    const avail = this.msgWidth()
+    ctx.font = `700 ${px}px ${getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || cs.fontFamily}`
+    // the canvas leaves out the letter-spacing: count each text 5 % wider
+    const wide = (text: string, scale = 1) => ctx.measureText(text).width * scale * 1.05
+    const lines = (text: string, scale = 1) => Math.ceil(wide(text, scale) / avail)
+    const qLines = lines(this.q.textContent ?? '')
+    let most = qLines
     if (g) {
-      for (const h of g.hints) most = Math.max(most, lines(T('tryAgainHint', { hint: T(h) }), 0.9))
-      most = Math.max(most, lines(T(g.success), 0.9))
+      const said = [...g.hints.map(h => T('tryAgainHint', { hint: T(h) })), T(g.success)]
+      const need = Math.max(...said.map(s => wide(s, 0.9) / msgRoom(avail, qLines)))
+      if (1 / need < msgLeast(px * 0.9)) for (const s of said) most = Math.max(most, lines(s, 0.9))
     }
-    return Math.max(1, Math.min(3, most))
+    return (this.msgRows = Math.max(1, Math.min(3, most)))
+  }
+  /** the feedback on show shrinks (to 16 px at least) when it is longer than the box's reserved lines, measured as
+   *  laid out, so it never wraps over the figure */
+  private fitMsg(): void {
+    const t = this.msgText
+    if (t.hidden) return
+    t.style.setProperty('--msg-fit', '1')
+    t.style.whiteSpace = 'nowrap'
+    const w = t.offsetWidth
+    t.style.whiteSpace = ''
+    const room = msgRoom(this.msgWidth(), this.msgRows)
+    const fit = w <= room ? 1 : Math.max(msgLeast(parseFloat(getComputedStyle(t).fontSize) || 16), (room / w) * 0.98)
+    t.style.setProperty('--msg-fit', fit.toFixed(3))
   }
   /** the panel, then the figure in 180 ms */
   introduce(): Promise<void> {
@@ -277,7 +305,7 @@ export class GateOverlay {
    *  listener to Voice.say); the words before it (e.g. "Try again.") show at once. */
   message(text: string, kind: 'hint' | 'ok' | 'demo' | 'note', syncFrom = -1): OnWord {
     const dim = wordSpans(this.msgText, text, syncFrom)
-    this.swapBox(() => { this.q.hidden = true; this.msgText.hidden = false; this.panel.dataset.state = kind })
+    this.swapBox(() => { this.q.hidden = true; this.msgText.hidden = false; this.panel.dataset.state = kind; this.fitMsg() })
     return (i, n) => lightWords(dim, i, n)
   }
   /** the question's words light up as it is read */

@@ -20,7 +20,11 @@ async function boot(): Promise<void> {
   try { view = new View(document.getElementById('view') as HTMLCanvasElement) } catch { fatal('webglTitle', 'webglBody'); return }
   const screens = new Screens()
   let kit: Kit
-  try { kit = await loadKit(k => screens.loading(k)) } catch (e) { console.error(e); fatal('loadTitle', 'loadFailed'); return }
+  // the faces load with the models: the gate's box measures its words in them (a fallback face measures narrower and
+  // reserves too few lines). Never more than 2 s, and a face that fails to load only falls back.
+  const faces = ['500', '700'].map(w => `${w} 1em 'Space Grotesk'`).concat(['400', '600', '700'].map(w => `${w} 1em Inter`))
+  const fonts = Promise.race([Promise.all(faces.map(f => document.fonts?.load(f))).catch(() => null), new Promise(r => setTimeout(r, 2000))])
+  try { [kit] = await Promise.all([loadKit(k => screens.loading(k)), fonts]) } catch (e) { console.error(e); fatal('loadTitle', 'loadFailed'); return }
   let game: Game
   try { game = new Game(view, kit) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
   game.audio.prefetch()

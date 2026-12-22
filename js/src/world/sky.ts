@@ -11,12 +11,13 @@ export interface SkyPalette {
 // colour script: one tinted, foggy mood per stretch (intro + R1 deep teal, R2 ocean, R3 violet, R4 jade, R5 plum,
 // R6 amber dusk, R7 ember, finale gold). Horizon = fog, so distant blocks melt into the colour of the air.
 export const PALETTES: SkyPalette[] = [
+  // Run 2 is a dark night room lit by neon, Run 4 a white ice room (as Smash-style worlds vary); the rest are
   // bright, saturated worlds: a deep gradient overhead, a glowing horizon, rooms in a clear mid tint of each world's
   // colour (no pure red anywhere), far shapes softening into its haze
   { top: '#3298B0', horizon: '#C7FAF8', below: '#8ADCE2', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#EEFCFB', cloudShade: '#90D6DD', fog: '#A3F1F3', hemiSky: '#F4FFFF', hemiGround: '#6FA7AF', key: '#FFFFFF', solid: '#7DE9F1', glow: '#34DBED' },
-  { top: '#255ABA', horizon: '#C5DAFC', below: '#85ACF0', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#E8F0FF', cloudShade: '#88A8E4', fog: '#9CC1FA', hemiSky: '#F2F6FF', hemiGround: '#6178A8', key: '#FFFFFF', solid: '#7CA6F0', glow: '#6DA2F7' },
+  { top: '#060C2A', horizon: '#2E6BD6', below: '#0E1A46', sun: '#BFE9FF', sunGlow: 0.6, cloudLit: '#3E64B8', cloudShade: '#142456', fog: '#2E6BD6', hemiSky: '#6E92E8', hemiGround: '#0A1230', key: '#A9C4FF', solid: '#273C7E', glow: '#38E0FF' },
   { top: '#5F47AE', horizon: '#DCCDFC', below: '#A993E8', sun: '#FFF6FF', sunGlow: 0.55, cloudLit: '#F3EEFF', cloudShade: '#A794E2', fog: '#BCA6F8', hemiSky: '#F8F4FF', hemiGround: '#7A6AA8', key: '#FFFFFF', solid: '#9F83F1', glow: '#A488F9' },
-  { top: '#248A67', horizon: '#C3FADD', below: '#89DCB7', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#EAFBF2', cloudShade: '#8DD9B6', fog: '#9FF2CA', hemiSky: '#F3FFF8', hemiGround: '#5E9C82', key: '#FFFFFF', solid: '#79F0B8', glow: '#2EEA9F' },
+  { top: '#8FB4C6', horizon: '#FFFFFF', below: '#E3ECF0', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#FFFFFF', cloudShade: '#D3DFE5', fog: '#FFFFFF', hemiSky: '#FFFFFF', hemiGround: '#AFC0C8', key: '#FFFFFF', solid: '#E4ECEF', glow: '#5FD0E6' },
   { top: '#AC3B77', horizon: '#FCCCE3', below: '#EE8FBC', sun: '#FFF6FA', sunGlow: 0.6, cloudLit: '#FFEFF6', cloudShade: '#E590B7', fog: '#F8A5CB', hemiSky: '#FFF4F9', hemiGround: '#A2607F', key: '#FFFFFF', solid: '#F181B3', glow: '#F87BC1' },
   { top: '#B1611D', horizon: '#FCE3BE', below: '#F7BA70', sun: '#FFF3DC', sunGlow: 0.75, cloudLit: '#FFF3E0', cloudShade: '#EFB165', fog: '#F9CC8E', hemiSky: '#FFF8EC', hemiGround: '#A57446', key: '#FFF8EE', solid: '#EFB872', glow: '#F5A449' },
   { top: '#3F7F2A', horizon: '#F0FBD0', below: '#C9E894', sun: '#FFFFF0', sunGlow: 0.75, cloudLit: '#F7FFE6', cloudShade: '#C3DE8E', fog: '#DDF2A8', hemiSky: '#FBFFF0', hemiGround: '#6E8F4A', key: '#FFFFF4', solid: '#B7E46A', glow: '#8EDB2E' },

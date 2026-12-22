@@ -85,7 +85,7 @@
    text it will show, so nothing below moves. White words at 6.5:1 or better on every fill. */
 .gate-q { justify-self: center; align-self: start; width: max-content; max-width: calc(100% - 4.4cqw); box-sizing: border-box; margin-left: 0; margin-right: 0; transform-origin: 50% 0; }
 .gate-q[hidden], .gate-q > [hidden] { display: none; }
-.gate-msg__text { font-size: .9em; }
+.gate-msg__text { font-size: calc(.9em * var(--msg-fit, 1)); }
 /* narrow screens: a slimmer side padding, so the words keep to as few lines as they can */
 .gate-panel.is-portrait .gate-q { padding-left: .6em; padding-right: .6em; }
 .gate-panel[data-state="hint"] .gate-q { --q-fill: #8A4300; --q-line: #FFC27A; }

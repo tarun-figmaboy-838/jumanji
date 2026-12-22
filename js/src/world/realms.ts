@@ -241,6 +241,80 @@ function veilMaterial(): THREE.ShaderMaterial {
   })
 }
 
+/** light rays: soft additive beams spilling from each portal into the room before it, brightest at the doorway and
+ *  fading toward the camera (and fading out as the camera comes close, so they never wash the screen) */
+function rayMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...THREE.UniformsLib.fog, ...bendUniforms(), uGlow: { value: new THREE.Color('#7FF3FF') } },
+    vertexShader: /* glsl */ `
+      varying float vAlong; varying float vAhead; varying float vSoft;
+      #include <fog_pars_vertex>
+      ${BEND_GLSL}
+      void main() {
+        vAlong = uv.y;
+        vec4 w = vec4(position, 1.0);
+        mat3 nm = mat3(modelMatrix);
+        #ifdef USE_INSTANCING
+          w = instanceMatrix * w;
+          nm = nm * mat3(instanceMatrix);
+        #endif
+        w = modelMatrix * w;
+        vec3 n = normalize(nm * normal), v = normalize(cameraPosition - w.xyz);
+        vSoft = pow(abs(dot(n, v)), 1.6);
+        vAhead = cameraPosition.z - w.z;
+        vec4 mvPosition = viewMatrix * bendWorld(w);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uGlow;
+      varying float vAlong; varying float vAhead; varying float vSoft;
+      #include <fog_pars_fragment>
+      void main() {
+        float a = pow(vAlong, 1.4) * vSoft * 0.62 * smoothstep(0.8, 5.0, vAhead);
+        #ifdef USE_FOG
+          a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth) * 0.5;
+        #endif
+        gl_FragColor = vec4(mix(uGlow, vec3(1.0), 0.45) * a, a);
+      }`,
+    transparent: true, depthWrite: false, fog: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  })
+}
+let RAY: THREE.BufferGeometry | null = null
+/** one beam: a soft open cone from the doorway (narrow, at the origin) 1 m toward +z (the camera's side) */
+function rayGeometry(): THREE.BufferGeometry {
+  RAY ??= new THREE.CylinderGeometry(0.12, 1, 1, 10, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2)
+  return RAY
+}
+
+let TRUSS: THREE.BufferGeometry | null = null
+/** a triangular lattice beam along x (1 m long, 0.6 m to its chords): three chords at the corners of a triangle,
+ *  braced in zigzag triangles on every face (Warren bracing), like a crane boom */
+function trussGeometry(): THREE.BufferGeometry {
+  if (TRUSS) return TRUSS
+  const parts: THREE.BufferGeometry[] = [], up = new THREE.Vector3(0, 1, 0), N = 24, L = 24
+  const corner = (k: number, x: number) => new THREE.Vector3(x, 0.6 * Math.cos((2 * Math.PI * k) / 3), 0.6 * Math.sin((2 * Math.PI * k) / 3))
+  const bar = (p: THREE.Vector3, q: THREE.Vector3, r: number) => {
+    const g = new THREE.CylinderGeometry(r, r, p.distanceTo(q), 3, 1)
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, q.clone().sub(p).normalize()))
+    g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2)
+    parts.push(g)
+  }
+  for (let k = 0; k < 3; k++) {
+    bar(corner(k, -L / 2), corner(k, L / 2), 0.07)
+    for (let i = 0; i < N; i++) {
+      const x0 = -L / 2 + (L * i) / N, x1 = x0 + L / N
+      bar(i % 2 ? corner(k, x0) : corner((k + 1) % 3, x0), i % 2 ? corner((k + 1) % 3, x1) : corner(k, x1), 0.04)
+    }
+  }
+  TRUSS = mergeGeometries(parts).scale(1 / L, 1, 1)
+  return TRUSS
+}
+
+/** a moving block of a room's wall (Smash-style living architecture): it slides out of the wall, rises out of the
+ *  floor or drops from the ceiling as the camera comes (from 24 m ahead to 13 m ahead), always outside the lane */
+interface Mover { s: number; from: THREE.Vector3; to: THREE.Vector3; size: THREE.Vector3; delay: number; edge: THREE.Vector3; edgeSize: THREE.Vector3 }
+
 /** the Smash-style room shade on a built-in material: surfaces darken toward the floor and brighten toward the
  *  ceiling (deep near the floor, glowing overhead), so a room reads in depth in one colour, with no outlines */
 export function roomShade<M extends THREE.Material>(m: M, low = 0.5, high = 1.15, top = 7): M {
@@ -286,7 +360,8 @@ function frameGeometries(): THREE.BufferGeometry[] {
 }
 
 export class Realms {
-  private worlds: { group: THREE.Group; from: number; to: number }[] = []
+  private worlds: { group: THREE.Group; from: number; to: number; movers: Mover[]; moverMesh: THREE.InstancedMesh | null; edgeMesh: THREE.InstancedMesh | null }[] = []
+  private rays = rayMaterial()
   /** where every doorway between rooms stands (s, m), in order */
   readonly doorways: number[] = []
   /** the rooms' one matte material (the floor and the track take it too, so there is no separate runway) */
@@ -304,6 +379,8 @@ export class Realms {
   private readonly _c = new THREE.Color()
   private readonly _r = new THREE.Matrix4()
   private readonly _e = new THREE.Euler()
+  private readonly _v = new THREE.Vector3()
+  private readonly _q = new THREE.Quaternion()
   /** the floating frames, and how each turns (rad/s about x, y, z) */
   private frames: { mesh: THREE.Mesh; spin: THREE.Vector3 }[] = []
   /** portals numbered along the whole course, so each gets its own pattern and rhythm */
@@ -404,7 +481,7 @@ export class Realms {
       }
       // doorways between the rooms of a long run, wherever nothing stands within reach of the wall
       const busy = [...r.obstacles.map(o => o.s), ...r.extras.map(x => x.s), ...r.crystals.map(c => c.s), ...(r.boost ? [r.boost.s] : [])]
-      const veils: THREE.Matrix4[] = []
+      const veils: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = []
       const shut: Shutter[] = []
       /** a portal wall centred on s: the wall round the opening (closed below the deck where the floor ends at the
        *  sky), lit strips round the opening, and the light in it */
@@ -416,6 +493,12 @@ export class Realms {
         if (edge) put(0, -12, -0.7, z, PORTAL.d, 2 * PORTAL.halfW, 0.76)
         veils.push(new THREE.Matrix4().makeTranslation(0, PORTAL.top / 2, -at))
         this.doorways.push(at)
+        // light rays spilling from the doorway back into the room: six soft beams fanning out
+        for (let i = 0; i < 6; i++) {
+          const w = 0.6 + rnd() * 0.9, len = 9 + rnd() * 8
+          const e = new THREE.Euler((rnd() - 0.6) * 0.3, (i / 5 - 0.5) * 0.7 + (rnd() - 0.5) * 0.12, 0, 'YXZ')
+          beams.push(new THREE.Matrix4().compose(new THREE.Vector3((i / 5 - 0.5) * 5.4, 1.4 + rnd() * 2.6, -at + PORTAL.d / 2 + 0.05), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(w, w, len)))
+        }
         // the run time the camera crosses it (the run's distance curve, inverted)
         let t0 = 0, t1 = r.T
         for (let i = 0; i < 40; i++) { const tm = (t0 + t1) / 2; if (r.gateS + runDistance(tm, r.v, r.T) < at) t0 = tm; else t1 = tm }
@@ -455,6 +538,30 @@ export class Realms {
           // now and then a slab far below the lane, so the drop reads
           if (rnd() < 0.3) { const y = -6 - rnd() * 6; put((rnd() - 0.5) * 10, y, y + 0.6, z, 2 + rnd() * 3, 3 + rnd() * 5, 0.75 + rnd() * 0.1) }
         }
+        // tall thin poles rising out of the drop at a lean, in loose clusters (never inside 4.8 m of the middle
+        // between the mist and 10 m up)
+        for (let z = a + 2 + rnd() * 4; z < b - 2; z += 4 + rnd() * 6) {
+          const side = rnd() < 0.5 ? -1 : 1, xb = side * (7 + rnd() * 9), th = (rnd() - 0.5) * 0.7, hh = 18 + rnd() * 5
+          const xAt = (y: number) => xb - Math.tan(th) * (y + 26)
+          if ([-1, 4, 10].some(y => Math.abs(xAt(y)) < 4.8)) continue
+          const c = new THREE.Vector3(xb - Math.sin(th) * hh, -26 + Math.cos(th) * hh, 0)
+          put(c.x, c.y - hh, c.y + hh, z, 0.22, 0.22, 0.95 + rnd() * 0.1, new THREE.Euler(0, 0, th))
+        }
+        // a lattice beam spinning slowly high across the sky, and a lattice tower turning beside the lane
+        {
+          const beam = new THREE.Mesh(trussGeometry(), this.mat)
+          beam.position.set((rnd() - 0.5) * 4, 8.5 + rnd() * 2, -(a + (b - a) * (0.3 + rnd() * 0.4)))
+          beam.scale.set(34, 1, 1)
+          beam.rotation.set(rnd() * 3, (rnd() - 0.5) * 0.5, 0, 'ZYX') // spin innermost: about its own length
+          this.frames.push({ mesh: beam, spin: new THREE.Vector3((rnd() < 0.5 ? -1 : 1) * 0.35, 0, 0) })
+          frameGroup.add(beam)
+          const tower = new THREE.Mesh(trussGeometry(), this.mat)
+          tower.position.set((rnd() < 0.5 ? -1 : 1) * (9 + rnd() * 4), -6, -(a + (b - a) * (0.2 + rnd() * 0.6)))
+          tower.scale.set(40, 1.3, 1.3)
+          tower.rotation.set(0, 0, Math.PI / 2, 'ZYX')
+          this.frames.push({ mesh: tower, spin: new THREE.Vector3((rnd() < 0.5 ? -1 : 1) * 0.3, 0, 0) })
+          frameGroup.add(tower)
+        }
         // and two to four glowing triangle frames turning slowly in the air, either side, clear of the lane
         const n = 2 + Math.floor(rnd() * 3)
         for (let i = 0; i < n; i++) {
@@ -466,6 +573,26 @@ export class Realms {
           const sp = (rnd() < 0.5 ? -1 : 1) * (0.25 + rnd() * 0.35)
           this.frames.push({ mesh, spin: new THREE.Vector3(sp * 0.6, sp, sp * 0.35) })
           frameGroup.add(mesh)
+        }
+      }
+      // living walls: blocks that slide out of the walls, rise out of the floor beside the deck or drop from the
+      // ceiling as the camera comes; never near a gate, a doorway, an alcove, the open sky or a wheel
+      const movers: Mover[] = []
+      const wheels = r.obstacles.filter(o => o.kind === 'rotor').map(o => o.s)
+      const doors = shut.map(sh => sh.at)
+      for (let s = from + 10 + rnd() * 4; s < to - 8; s += 7 + rnd() * 7) {
+        const len = 1.4 + rnd() * 2
+        if (inZone(s - 1, s + len + 1) || inSky(s - 2, s + len + 2) || doors.some(d => d > s - 3 && d < s + len + 3) || wheels.some(w => w > s - 5 && w < s + len + 5)) continue
+        const side = rnd() < 0.5 ? -1 : 1, kind = rnd(), z = -(s + len / 2), delay = rnd() * 0.25
+        if (kind < 0.45) { // a block sliding out of the wall, floor to a height
+          const h = 1.6 + rnd() * 2.6, face = 3.9 + rnd() * 0.3
+          movers.push({ s, delay, size: new THREE.Vector3(1.6, h, len), from: new THREE.Vector3(side * (INNER + 1.25 + 0.8), h / 2, z), to: new THREE.Vector3(side * (face + 0.8), h / 2, z), edge: new THREE.Vector3(-side * 0.82, 0, len / 2), edgeSize: new THREE.Vector3(0.07, h * 0.94, 0.07) })
+        } else if (kind < 0.75) { // a pillar rising out of the floor beside the deck
+          const w = 0.7 + rnd() * 0.5, top = 0.8 + rnd() * 1.6
+          movers.push({ s, delay, size: new THREE.Vector3(w, 3, Math.min(len, 1.6)), from: new THREE.Vector3(side * (3.95 + w / 2), -1.6, z), to: new THREE.Vector3(side * (3.95 + w / 2), top - 1.5, z), edge: new THREE.Vector3(-side * (w / 2 + 0.02), 1.47, 0), edgeSize: new THREE.Vector3(0.07, 0.07, Math.min(len, 1.6) * 0.96) })
+        } else { // a block dropping from the ceiling over the side of the room
+          const w = 1.2 + rnd() * 0.8, drop = 1.2 + rnd() * 0.9
+          movers.push({ s, delay, size: new THREE.Vector3(w, 2.2, len), from: new THREE.Vector3(side * (3.95 + w / 2), C + 1.1, z), to: new THREE.Vector3(side * (3.95 + w / 2), C + 1.1 - drop, z), edge: new THREE.Vector3(-side * (w / 2 + 0.02), -1.07, 0), edgeSize: new THREE.Vector3(0.07, 0.07, len * 0.96) })
         }
       }
       // the bulkhead round the gate this chamber ends at: the gate is the doorway to the next chamber
@@ -512,8 +639,26 @@ export class Realms {
         vm.renderOrder = 4
         group.add(vm)
       }
+      if (beams.length) {
+        const bm = new THREE.InstancedMesh(rayGeometry(), this.rays, beams.length)
+        beams.forEach((M, i) => bm.setMatrixAt(i, M))
+        bm.frustumCulled = false
+        bm.renderOrder = 5
+        group.add(bm)
+      }
+      let moverMesh: THREE.InstancedMesh | null = null, edgeMesh: THREE.InstancedMesh | null = null
+      if (movers.length) {
+        moverMesh = new THREE.InstancedMesh(box, this.mat, movers.length)
+        movers.forEach((_, i) => moverMesh!.setColorAt(i, this._c.setScalar(0.98 + rnd() * 0.12)))
+        moverMesh.frustumCulled = false
+        group.add(moverMesh)
+        // a glowing edge on each, so the moving block catches the eye
+        edgeMesh = new THREE.InstancedMesh(box, this.lamp, movers.length)
+        edgeMesh.frustumCulled = false
+        group.add(edgeMesh)
+      }
       scene.add(group)
-      this.worlds.push({ group, from: r.gateS, to: r.nextGateS })
+      this.worlds.push({ group, from: r.gateS, to: r.nextGateS, movers, moverMesh, edgeMesh })
     })
     this.doorways.sort((p, q) => p - q)
   }
@@ -559,6 +704,18 @@ export class Realms {
     this.lamp.color.copy(this.lamp.emissive)
     this.frameMat.color.copy(glow)
     this.frameMat.emissive.copy(glow).multiplyScalar(0.85)
-    for (const w of this.worlds) w.group.visible = w.to > s - 12 && w.from < s + 130
+    this.rays.uniforms.uGlow.value.copy(glow)
+    for (const w of this.worlds) {
+      w.group.visible = w.to > s - 12 && w.from < s + 130
+      if (!w.group.visible || !w.moverMesh) continue
+      w.movers.forEach((mv, i) => {
+        const e = Motion.reduced ? 1 : smooth(Math.max(0, Math.min(1, (24 - (mv.s - s)) / 11 - mv.delay)))
+        this._v.lerpVectors(mv.from, mv.to, e)
+        w.moverMesh!.setMatrixAt(i, this._m.compose(this._v, this._q, mv.size))
+        w.edgeMesh!.setMatrixAt(i, this._m.compose(this._v.add(mv.edge), this._q, mv.edgeSize))
+      })
+      w.moverMesh.instanceMatrix.needsUpdate = true
+      w.edgeMesh!.instanceMatrix.needsUpdate = true
+    }
   }
 }
