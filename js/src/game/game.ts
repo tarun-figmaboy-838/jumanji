@@ -491,11 +491,16 @@ export class Game implements InputTarget {
     m.showDisks(false)
     m.setMarks(true)
     await this.openGate(m); if (g !== this.gen) return
-    // the warm-up: on along the open deck at run pace, smashing the prisms on the way, to the first real gate
+    void this.warmup(g)
+  }
+
+  /** the warm-up: on along the open deck at run pace, smashing the prisms on the way, to the first real gate. Skip
+   *  intro lands here too: it skips the lessons, never the smashing */
+  private async warmup(g: number): Promise<void> {
+    this.screens.showSkip(false)
     this.phase = 'warmup'
     this.warmTapped = false
-    await this.glide(this.camS, R.gateS[0] - GATE_STOP, WARM_V, 0.8, 1.0, true); if (g !== this.gen) return
-    this.screens.showSkip(false)
+    await this.glide(this.camS, this.route.gateS[0] - GATE_STOP, WARM_V, 0.8, 1.0, true); if (g !== this.gen) return
     void this.gateStage(0, g)
   }
 
@@ -508,7 +513,7 @@ export class Game implements InputTarget {
   }
 
   skipIntro(): void {
-    if (this.phase !== 'intro' && this.phase !== 'practice' && this.phase !== 'demo' && this.phase !== 'warmup') return
+    if (this.phase !== 'intro' && this.phase !== 'practice' && this.phase !== 'demo') return
     const g = ++this.gen
     this.waits.clear()
     this.voice.cancel()
@@ -526,21 +531,24 @@ export class Game implements InputTarget {
         this.sim.clear(); this.shatter.clear(); this.ballView.clearRest()
         this.practice.units[0].intact = false
         this.practice.group.visible = false
-        this.clearWarm()
+        for (const o of this.warm) { o.reset(); o.group.visible = true }
         this.entrance.setOpen()
         this.demoGate.showDisks(false); this.demoGate.setMarks(true); this.demoGate.setOpen()
-        this.camS = this.route.gateS[0] - GATE_STOP
+        this.camS = this.route.demoGateS - GATE_STOP // before the open demo gate: the warm-up runs from here
         this.move = { kind: 'hold' }
-        this.view.gateBlend = 1
+        this.view.gateBlend = 0
         this.view.updateFov()
         this.hud.visible(true)
+        this.hud.gateMode(false)
+        this.hud.ammoMode('on')
+        this.hud.setBalls(this.reserve.balls, 1, false)
         this.hud.progressVisible(true)
         this.hud.setProgress(0)
         this.sky.glint.visible = true
         ;(this.sky.glint.material as THREE.SpriteMaterial).opacity = 1
         this.sky.glint.scale.setScalar(10)
         this.placeCamera()
-        void this.gateStage(0, g)
+        void this.warmup(g)
       })
       .to(fade, { opacity: 0, duration: d(0.25), ease: EASE.OUT })
   }
