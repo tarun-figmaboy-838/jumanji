@@ -5,8 +5,8 @@
 // leaves have space to slide, lift and swing, and the room stays closed. Every realm has its own rhythm (block size,
 // ceiling height, how often beams cross); the colour is the realm's pale solid shade. Only rooms near the camera draw.
 // From Run 2 on, one stretch of every run is OPEN SKY (route.open): no room and no deck, the camera flies through open
-// air over the mist, past floating blocks, towers rising from below and slabs hanging above; a door or machine there
-// stands on its own island of deck. Every doorway (between rooms, and into and out of the sky) is a PORTAL: its
+// air over the mist, past floating blocks, towers rising from below and slabs hanging above; a machine there stands
+// on its own island of deck, and a floating pane rides its own small island. Every doorway (between rooms, and into and out of the sky) is a PORTAL: its
 // opening glows with the realm's light, rimmed by lit strips, brightest from afar and clearing as the camera comes;
 // passing one flashes the screen softly with a rush of air. As the camera comes, a PUZZLE SHUTTER of triangle pieces
 // closes over the opening and parts again, over and over (light leaking through its seams), on the run clock: it is
@@ -34,8 +34,8 @@ const RHYTHM = [
 const BULK = { z: 1.0, d: 0.8, halfW: 4.0, top: 3.9 }
 /** the wall's face is never nearer the middle than this (m): the deck is 3.5 either side, door frames 3.95 */
 const INNER = 4.15
-/** round a moving door: the alcove's back wall (m from the middle; slid leaves reach 7.25) and its lowest ceiling
- *  (raised leaves reach 7.05) */
+/** round a sweeper or pendulum: the alcove's back wall (m from the middle) and its lowest ceiling, so its swing has
+ *  room */
 const ALCOVE = { face: 7.7, ceil: 7.6 }
 /** pieces are short so the course's bend (a per-vertex shift) curves them smoothly */
 const FLOOR_STEP = 2.6
@@ -43,12 +43,24 @@ const FLOOR_STEP = 2.6
 /** a doorway between rooms inside a run: a thick wall with an opening just inside the room walls */
 const PORTAL = { d: 0.8, halfW: 3.9, top: 4.6, every: 40, clear: 4.0 }
 
-/** the shutter's rhythm: one close-and-open every `period` s, wide open from `openAt` s before the crossing */
-const SHUT = { period: 1.8, openAt: 0.7, depth: 0.5, gap: 0.03 }
-/** one shutter piece: the unit prism mapped onto its triangle (closed, about the opening's centre), the way it
- *  travels to open (m) and its tone */
-interface ShutterPiece { shape: THREE.Matrix4; dx: number; dy: number; tone: number }
-interface Shutter { at: number; tc: number; pieces: ShutterPiece[]; first: number; box: Box }
+/** shutters are always wide open from this long (s) before their crossing */
+const SHUT = { openAt: 0.7, depth: 0.5, gap: 0.03 }
+/** one shutter piece: the unit prism mapped onto its triangle (closed, about the opening's centre), its centre, the
+ *  way it travels to open (m), when it moves within the opening (delay 0..0.5), how far it spins about its own
+ *  centre (rad, in the wall's plane), turns about its upright axis, and orbits the opening's centre on the way
+ *  (full turns, 2 pi, end where they began), and its tone */
+interface ShutterPiece { shape: THREE.Matrix4; cx: number; cy: number; dx: number; dy: number; delay: number; spin: number; turn: number; orbit: number; tone: number }
+/** a rhythm: how closed (0..1) at points through one period, from open to open */
+interface Rhythm { period: number; keys: [number, number][] }
+interface Shutter { at: number; tc: number; pieces: ShutterPiece[]; first: number; box: Box; rhythm: Rhythm }
+/** five rhythms: steady, snappy (long shut), lazy, a double snap, and a half-close tease before a full close */
+const RHYTHMS: Rhythm[] = [
+  { period: 1.8, keys: [[0, 0], [0.15, 0], [0.4, 1], [0.62, 1], [0.87, 0], [1, 0]] },
+  { period: 1.5, keys: [[0, 0], [0.1, 0], [0.26, 1], [0.66, 1], [0.84, 0], [1, 0]] },
+  { period: 2.6, keys: [[0, 0], [0.25, 0], [0.58, 1], [0.7, 1], [1, 0]] },
+  { period: 2.4, keys: [[0, 0], [0.08, 0], [0.22, 1], [0.32, 1], [0.44, 0], [0.52, 0], [0.66, 1], [0.76, 1], [0.9, 0], [1, 0]] },
+  { period: 2.6, keys: [[0, 0], [0.1, 0], [0.24, 0.55], [0.34, 0.55], [0.44, 0], [0.54, 0], [0.7, 1], [0.82, 1], [0.95, 0], [1, 0]] },
+]
 
 /** the unit triangle prism onto the triangle p (opening coordinates), inset by the seam gap about its incentre */
 function triShape(p: [number, number][]): THREE.Matrix4 {
@@ -63,56 +75,117 @@ function triShape(p: [number, number][]): THREE.Matrix4 {
   return new THREE.Matrix4().set(e1x * k, e2x * k, 0, ix + (p0[0] - ix) * k, e1y * k, e2y * k, 0, iy + (p0[1] - iy) * k, 0, 0, SHUT.depth, 0, 0, 0, 0, 1)
 }
 
-/** a shutter's pieces, closed, in one of three patterns: 0 jaws meeting on a zigzag seam across the middle (top
- *  half up, bottom half down), 1 jaws meeting on a zigzag seam down the middle (to the sides), 2 four triangle blades
- *  meeting in the centre (each to its own side). Outer edges reach into the wall, and open, every piece is inside it. */
+/** a shutter's pieces, closed, in one of eight patterns. Outer edges reach into the wall, and open, every piece is
+ *  inside the wall (out of the opening):
+ *   0 jaws: two halves on a zigzag seam across the middle, up and down
+ *   1 ripple jaws: two halves on a zigzag seam down the middle, to the sides, tooth by tooth, each flipping a full
+ *     turn
+ *   2 blades: four triangles meeting in the centre, each to its side, every piece spinning a full turn
+ *   3 iris: eight wedges from the centre, out along their spokes while the whole iris turns a full circle
+ *   4 tiles: a grid of triangle tiles peeling from the middle to the sides, each flipping a full turn
+ *   5 split: two halves on the diagonal, apart across it, piece by piece, each spinning a full turn
+ *   6 blinds: upright slats flipping a full turn and on to edge-on as they rise into the lintel, left to right
+ *   7 scatter: sixteen shards flying out from the centre, each spinning a full turn */
 function shutterPieces(pattern: number): ShutterPiece[] {
-  const X = PORTAL.halfW + 0.25, Y = PORTAL.top / 2 + 0.25, A = 0.32
+  const X = PORTAL.halfW + 0.25, Y = PORTAL.top / 2 + 0.25, A = 0.32, FAR = 5.3
   const out: ShutterPiece[] = []
-  const add = (p: [number, number][], dx: number, dy: number, tone: number) => out.push({ shape: triShape(p), dx, dy, tone })
-  if (pattern === 0 || pattern === 1) {
-    // a zigzag seam along one axis; each jaw is a strip of quads from the seam to the outer edge, two triangles each
-    const n = pattern === 0 ? 8 : 5, along = pattern === 0 ? X : Y, out2 = pattern === 0 ? Y : X
-    const travel = out2 + A + 0.1
-    for (let i = 0; i < n; i++) {
-      const u0 = -along + (2 * along * i) / n, u1 = -along + (2 * along * (i + 1)) / n
-      const v0 = A * (i % 2 ? 1 : -1), v1 = -v0
-      for (const sd of [1, -1]) {
-        const P = (u: number, v: number): [number, number] => (pattern === 0 ? [u, v] : [v, u])
-        const tone = (i + (sd > 0 ? 0 : 1)) % 2 ? 0.78 : 1.12
-        const [dx, dy] = pattern === 0 ? [0, sd * travel] : [sd * travel, 0]
-        add([P(u0, v0), P(u1, v1), P(u1, sd * out2)], dx, dy, tone)
-        add([P(u0, v0), P(u1, sd * out2), P(u0, sd * out2)], dx, dy, tone * 0.92)
-      }
-    }
-  } else {
-    // four blades from the corners to the centre, each cut into four triangles at its edges' midpoints
-    const C: [number, number][] = [[-X, Y], [X, Y], [X, -Y], [-X, -Y]]
-    const dirs: [number, number][] = [[0, Y + 0.35], [X + 0.35, 0], [0, -(Y + 0.35)], [-(X + 0.35), 0]]
+  const add = (p: [number, number][], dx: number, dy: number, tone: number, o: { delay?: number; spin?: number; turn?: number; orbit?: number } = {}) => out.push({
+    shape: triShape(p), cx: (p[0][0] + p[1][0] + p[2][0]) / 3, cy: (p[0][1] + p[1][1] + p[2][1]) / 3, dx, dy,
+    delay: o.delay ?? 0, spin: o.spin ?? 0, turn: o.turn ?? 0, orbit: o.orbit ?? 0, tone,
+  })
+  const TURN = Math.PI * 2
+  /** out along the direction from the centre through (x, y), far enough to clear the opening */
+  const radial = (x: number, y: number, far = FAR): [number, number] => { const l = Math.hypot(x, y) || 1; return [x / l * far, y / l * far] }
+  const mid = (p: [number, number], q: [number, number]): [number, number] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+  /** the four blades, each cut in four at its edges' midpoints: [blade, piece triangle] */
+  const blades = (): [number, [number, number][]][] => {
+    const C: [number, number][] = [[-X, Y], [X, Y], [X, -Y], [-X, -Y]], o: [number, number] = [0, 0], list: [number, [number, number][]][] = []
     for (let b = 0; b < 4; b++) {
-      const a = C[b], c = C[(b + 1) % 4], o: [number, number] = [0, 0]
-      const mid = (p: [number, number], q: [number, number]): [number, number] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
-      const ac = mid(a, c), ao = mid(a, o), co = mid(c, o)
-      const t = b % 2 ? 0.8 : 1.1
-      add([a, ac, ao], dirs[b][0], dirs[b][1], t)
-      add([ac, c, co], dirs[b][0], dirs[b][1], t)
-      add([ao, co, o], dirs[b][0], dirs[b][1], t * 1.12)
-      add([ac, co, ao], dirs[b][0], dirs[b][1], t * 0.85)
+      const a = C[b], c = C[(b + 1) % 4], ac = mid(a, c), ao = mid(a, o), co = mid(c, o)
+      list.push([b, [a, ac, ao]], [b, [ac, c, co]], [b, [ao, co, o]], [b, [ac, co, ao]])
+    }
+    return list
+  }
+  switch (pattern % 8) {
+    case 0: case 1: {
+      const across = pattern % 8 === 0, n = across ? 8 : 5, along = across ? X : Y, out2 = across ? Y : X, travel = out2 + A + 0.1
+      for (let i = 0; i < n; i++) {
+        const u0 = -along + (2 * along * i) / n, u1 = -along + (2 * along * (i + 1)) / n
+        const v0 = A * (i % 2 ? 1 : -1), v1 = -v0
+        for (const sd of [1, -1]) {
+          const P = (u: number, v: number): [number, number] => (across ? [u, v] : [v, u])
+          const tone = (i + (sd > 0 ? 0 : 1)) % 2 ? 0.78 : 1.12
+          const [dx, dy] = across ? [0, sd * travel] : [sd * travel, 0]
+          const delay = across ? 0 : 0.3 * i / (n - 1)
+          const turn = across ? 0 : TURN
+          add([P(u0, v0), P(u1, v1), P(u1, sd * out2)], dx, dy, tone, { delay, turn })
+          add([P(u0, v0), P(u1, sd * out2), P(u0, sd * out2)], dx, dy, tone * 0.92, { delay, turn })
+        }
+      }
+      break
+    }
+    case 2: {
+      const dirs: [number, number][] = [[0, Y + 0.35], [X + 0.35, 0], [0, -(Y + 0.35)], [-(X + 0.35), 0]]
+      for (const [b, p] of blades()) add(p, dirs[b][0], dirs[b][1], (b % 2 ? 0.8 : 1.1) * (p[2][0] === 0 && p[2][1] === 0 ? 1.12 : 1), { spin: b % 2 ? TURN : -TURN })
+      break
+    }
+    case 3: {
+      const ring: [number, number][] = [[X, 0], [X, Y], [0, Y], [-X, Y], [-X, 0], [-X, -Y], [0, -Y], [X, -Y]]
+      for (let k = 0; k < 8; k++) {
+        const p: [number, number][] = [[0, 0], ring[k], ring[(k + 1) % 8]]
+        const [dx, dy] = radial((p[1][0] + p[2][0]) / 2, (p[1][1] + p[2][1]) / 2)
+        add(p, dx, dy, k % 2 ? 0.8 : 1.12, { orbit: TURN, delay: 0.04 * k })
+      }
+      break
+    }
+    case 4: {
+      const cols = 8, rows = 4, w = (2 * X) / cols, h = (2 * Y) / rows
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const x0 = -X + i * w, y0 = -Y + j * h, x1 = x0 + w, y1 = y0 + h, cx = (x0 + x1) / 2, side = cx < 0 ? -1 : 1
+        const dx = side * (X + 1.2 - side * cx), delay = 0.4 * (1 - Math.abs(cx) / X), turn = side * TURN
+        const tone = (i + j) % 2 ? 0.82 : 1.1
+        if ((i + j) % 2) { add([[x0, y0], [x1, y0], [x1, y1]], dx, 0, tone, { delay, turn }); add([[x0, y0], [x1, y1], [x0, y1]], dx, 0, tone * 0.9, { delay, turn }) }
+        else { add([[x0, y0], [x1, y0], [x0, y1]], dx, 0, tone, { delay, turn }); add([[x1, y0], [x1, y1], [x0, y1]], dx, 0, tone * 0.9, { delay, turn }) }
+      }
+      break
+    }
+    case 5: {
+      const halves: [number, number][][] = [[[-X, -Y], [X, Y], [-X, Y]], [[-X, -Y], [X, -Y], [X, Y]]]
+      halves.forEach((t, hI) => {
+        const [a, b, c] = t, ab = mid(a, b), bc = mid(b, c), ca = mid(c, a)
+        const n = Math.hypot(X, Y), dir: [number, number] = hI === 0 ? [-Y / n * FAR, X / n * FAR] : [Y / n * FAR, -X / n * FAR]
+        const parts: [number, number][][] = [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+        parts.forEach((p, k) => add(p, dir[0], dir[1], (hI ? 0.8 : 1.1) * (k === 3 ? 1.12 : 1), { delay: 0.1 * k, spin: (hI ? -1 : 1) * TURN }))
+      })
+      break
+    }
+    case 6: {
+      const n = 7, w = (2 * X) / n, rise = 2 * Y + 0.4
+      for (let i = 0; i < n; i++) {
+        const x0 = -X + i * w, x1 = x0 + w, delay = 0.35 * i / (n - 1), tone = i % 2 ? 0.8 : 1.1
+        add([[x0, -Y], [x1, -Y], [x1, Y]], 0, rise, tone, { delay, turn: TURN + Math.PI / 2 })
+        add([[x0, -Y], [x1, Y], [x0, Y]], 0, rise, tone * 0.9, { delay, turn: TURN + Math.PI / 2 })
+      }
+      break
+    }
+    default: {
+      blades().forEach(([, p], k) => {
+        const cx = (p[0][0] + p[1][0] + p[2][0]) / 3, cy = (p[0][1] + p[1][1] + p[2][1]) / 3
+        const [dx, dy] = radial(cx, cy)
+        add(p, dx, dy, (k % 3 ? 0.82 : 1.12), { spin: (k % 2 ? 1 : -1) * TURN, delay: 0.35 * (1 - Math.min(1, Math.hypot(cx, cy) / 3)) })
+      })
     }
   }
   return out
 }
 
-/** how closed a shutter is at run time t (1 shut): open, closing, shut, opening, open, once a period, and open for
- *  good from SHUT.openAt s before its crossing tc */
-function shutAt(t: number, tc: number): number {
-  const u = (t - (tc - SHUT.openAt)) / SHUT.period
+/** how closed a shutter is at run time t (1 shut), from its rhythm; open for good from SHUT.openAt s before its
+ *  crossing tc */
+function shutAt(t: number, tc: number, r: Rhythm): number {
+  const u = (t - (tc - SHUT.openAt)) / r.period
   if (u >= 0) return 0
-  const f = u - Math.floor(u)
-  if (f < 0.15) return 0
-  if (f < 0.4) return smooth((f - 0.15) / 0.25)
-  if (f < 0.62) return 1
-  if (f < 0.87) return 1 - smooth((f - 0.62) / 0.25)
+  const f = u - Math.floor(u), k = r.keys
+  for (let i = 1; i < k.length; i++) if (f <= k[i][0]) return k[i - 1][1] + (k[i][1] - k[i - 1][1]) * smooth((f - k[i - 1][0]) / (k[i][0] - k[i - 1][0]))
   return 0
 }
 
@@ -178,6 +251,10 @@ export class Realms {
   private readonly _m = new THREE.Matrix4()
   private readonly _t = new THREE.Matrix4()
   private readonly _c = new THREE.Color()
+  private readonly _r = new THREE.Matrix4()
+  private readonly _e = new THREE.Euler()
+  /** portals numbered along the whole course, so each gets its own pattern and rhythm */
+  private portalN = 0
 
   constructor(scene: THREE.Scene, route: RouteLayout) {
     const box = new THREE.BoxGeometry(1, 1, 1)
@@ -196,7 +273,7 @@ export class Realms {
       const light = (x: number, y0: number, y1: number, z0: number, len: number, w: number) => lamps.push(at(x, y0, y1, z0, len, w))
       const from = r.gateS + BULK.z + BULK.d, to = r.nextGateS + BULK.z
       const C = rh.ceil, C2 = Math.max(C, ALCOVE.ceil), span = ALCOVE.face + rh.b * 2
-      // every door's leaves move out to the side, up or down: an alcove round each, merged where they overlap
+      // every machine swings out to the side or up: an alcove round each, merged where they overlap
       const zones: [number, number][] = []
       for (const e of [...r.extras].sort((a, b) => a.s - b.s)) {
         const a = Math.max(from, e.s - 3.2), b = Math.min(to, e.s + 4.2)
@@ -266,7 +343,7 @@ export class Realms {
         else if (rnd() < 0.5) { const w = 1.6 + rnd() * 3, x = (rnd() - 0.5) * 3; put(x, C - 0.3 - rnd() * 0.5, C, s + len * 0.15, len * 0.7, w, 0.9) }
         s += len
       }
-      // beams across, below the ceiling (never over a door)
+      // beams across, below the ceiling (never over a machine)
       for (let s = from + 6; s < to - 4; s += rh.b * 3 + rnd() * 6) {
         if (rnd() > rh.beam || inZone(s - 1, s + 2) || inSky(s - 1, s + 2)) continue
         const y = C - 1.2 - rnd() * 0.8
@@ -291,7 +368,7 @@ export class Realms {
         // the run time the camera crosses it (the run's distance curve, inverted)
         let t0 = 0, t1 = r.T
         for (let i = 0; i < 40; i++) { const tm = (t0 + t1) / 2; if (r.gateS + runDistance(tm, r.v, r.T) < at) t0 = tm; else t1 = tm }
-        shut.push({ at, tc: (t0 + t1) / 2, pieces: [], first: 0, box: axisBox(0, PORTAL.top / 2, -at, PORTAL.halfW, PORTAL.top / 2, 0.3) })
+        shut.push({ at, tc: (t0 + t1) / 2, pieces: [], first: 0, box: axisBox(0, PORTAL.top / 2, -at, PORTAL.halfW, PORTAL.top / 2, 0.3), rhythm: RHYTHMS[0] })
       }
       for (let want = from + PORTAL.every; want < to - 30; ) {
         let at = -1
@@ -343,12 +420,18 @@ export class Realms {
         lm.frustumCulled = false
         group.add(lm)
       }
-      // the shutters: one pattern after another along the course
+      // the shutters: every portal on the course its own pattern and rhythm (eight patterns, five rhythms, stepped
+      // so that neighbours never share either)
       let shutMesh: THREE.InstancedMesh | null = null
       if (shut.length) {
         shut.sort((p, q) => p.at - q.at)
         let n = 0
-        shut.forEach((sh, j) => { sh.pieces = shutterPieces((k + j) % 3); sh.first = n; n += sh.pieces.length })
+        shut.forEach(sh => {
+          const g = this.portalN++
+          sh.pieces = shutterPieces(g % 8)
+          sh.rhythm = RHYTHMS[(g * 2 + 1) % RHYTHMS.length]
+          sh.first = n; n += sh.pieces.length
+        })
         shutMesh = new THREE.InstancedMesh(unitPrism(), this.shutMat, n)
         shut.forEach(sh => sh.pieces.forEach((pc, i) => shutMesh!.setColorAt(sh.first + i, this._c.setScalar(pc.tone))))
         shutMesh.frustumCulled = false
@@ -377,10 +460,16 @@ export class Realms {
     w.lastT = t
     const reduced = Motion.reduced
     for (const sh of w.list) {
-      const c = reduced ? 0 : shutAt(t, sh.tc), open = 1 - c
+      const c = reduced ? 0 : shutAt(t, sh.tc, sh.rhythm), open = 1 - c
       sh.box.cy = c > 0.5 ? PORTAL.top / 2 : -100
       sh.pieces.forEach((pc, i) => {
-        this._t.makeTranslation(pc.dx * open, PORTAL.top / 2 + pc.dy * open, -sh.at)
+        // each piece moves in its own slot of the motion: out along its way, spinning, flipping and orbiting
+        const e = smooth(Math.max(0, Math.min(1, (open - pc.delay) / (1 - pc.delay))))
+        this._t.makeTranslation(0, PORTAL.top / 2, -sh.at)
+        if (pc.orbit) this._t.multiply(this._r.makeRotationZ(pc.orbit * e))
+        this._t.multiply(this._r.makeTranslation(pc.cx + pc.dx * e, pc.cy + pc.dy * e, 0))
+        if (pc.spin || pc.turn) this._t.multiply(this._r.makeRotationFromEuler(this._e.set(0, pc.turn * e, pc.spin * e)))
+        this._t.multiply(this._r.makeTranslation(-pc.cx, -pc.cy, 0))
         w.mesh!.setMatrixAt(sh.first + i, this._m.multiplyMatrices(this._t, pc.shape))
       })
     }
@@ -394,7 +483,7 @@ export class Realms {
   update(s: number, solid: THREE.Color, glow: THREE.Color): void {
     this.veil.uniforms.uGlow.value.copy(glow)
     // the shutters wear a deep shade of the realm's glow, so they stand out from its pale walls
-    this.shutMat.color.copy(glow).multiplyScalar(0.62)
+    this.shutMat.color.copy(glow).multiplyScalar(0.42)
     this.shutMat.emissive.copy(glow).multiplyScalar(0.1)
     this.mat.color.copy(solid)
     // the faces turned to the deck are out of the light: a share of their own glow keeps them pale, as in a haze

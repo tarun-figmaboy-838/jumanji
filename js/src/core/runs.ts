@@ -1,5 +1,5 @@
 // The seven runs between the question gates are long journeys, composed fresh for every play. What each run holds
-// is fixed (which obstacle families, how many, which door puzzles), so the difficulty climbs run by run exactly as
+// is fixed (which obstacle families and how many), so the difficulty climbs run by run exactly as
 // planned; the order they come in, the side a pane stands on, the way a shutter starts, which sweep, swing and machine
 // build each wears, the spacing (a little jitter, never tighter than planned) and where the crystals and the boost sit
 // are drawn at random. Run 1 teaches, so its order stays as written. The spacing is generous on purpose: more to
@@ -7,28 +7,28 @@
 import type { Levels, RunData, ObstacleData, ExtraData, CrystalData, BoostData, BoostKind } from './data.ts'
 import { mulberry32 } from '../game/fracture.ts'
 
-/** codes: p pane (0 middle, - left, + right), s shutter (+/- start direction), r rotating wheel, d door (style),
- *  w sweeper, u pendulum */
+/** codes: p pane (0 middle, - left, + right), s shutter (+/- start direction), r rotating wheel, w sweeper,
+ *  u pendulum */
 interface RunPlan { gap: number; seq: string[]; boost?: BoostKind }
 export const PLAN: RunPlan[] = [
-  // R01 glass and the first sliding door
-  { gap: 2.6, seq: ['p0', 'p-', 'd0', 'p+', 'p0', 'p-', 'd0', 'p+'] },
+  // R01 glass and the first sliding shutters
+  { gap: 2.6, seq: ['p0', 'p-', 's+', 'p+', 'p0', 'p-', 's-', 'p+'] },
   // R02 the sweeping bar joins
-  { gap: 2.5, seq: ['p0', 'w', 'p-', 'p+', 'd0', 'w', 'p0', 'p-', 'w', 'p+'] },
-  // R03 shutters, the rising door, the pendulum
-  { gap: 2.4, seq: ['d1', 's+', 'u', 'p0', 's-', 'd1', 'u', 'p-', 's+', 'p+', 'w'], boost: 'focus' },
-  // R04 swinging leaves, shutters in pairs
-  { gap: 2.3, seq: ['d3', 's+', 'w', 'p0', 's-', 'u', 'd3', 's+', 'p-', 'w', 's-', 'p+', 'd0'] },
+  { gap: 2.5, seq: ['p0', 'w', 'p-', 'p+', 's+', 'w', 'p0', 'p-', 'w', 'p+'] },
+  // R03 shutters and the pendulum
+  { gap: 2.4, seq: ['w', 's+', 'u', 'p0', 's-', 'p+', 'u', 'p-', 's+', 'p+', 'w'], boost: 'focus' },
+  // R04 shutters in pairs, bars and blades
+  { gap: 2.3, seq: ['u', 's+', 'w', 'p0', 's-', 'u', 'w', 's+', 'p-', 'w', 's-', 'p+', 'u'] },
   // R05 the rotating wheels
-  { gap: 2.25, seq: ['d4', 'r', 'w', 'p0', 'u', 's+', 'r', 'd1', 'w', 'p-', 'u', 'r', 'd4', 'p+'], boost: 'burst' },
-  // R06 drawbridges and everything mixed
-  { gap: 2.2, seq: ['d5', 'p0', 's+', 'r', 'u', 'd3', 'w', 's-', 'r', 'p-', 'd5', 'u', 'p+', 'w', 'r', 'd1'], boost: 'flow' },
-  // R07 the four-corner door, the fastest run
-  { gap: 2.15, seq: ['w', 'd2', 'p0', 's+', 'r', 'd4', 'u', 's-', 'r', 'w', 'd5', 'p-', 'r', 'u', 'd0', 'p+', 's+'] },
+  { gap: 2.25, seq: ['u', 'r', 'w', 'p0', 'u', 's+', 'r', 'p+', 'w', 'p-', 'u', 'r', 'w', 'p+'], boost: 'burst' },
+  // R06 everything mixed
+  { gap: 2.2, seq: ['w', 'p0', 's+', 'r', 'u', 'p+', 'w', 's-', 'r', 'p-', 'w', 'u', 'p+', 'w', 'r', 'u'], boost: 'flow' },
+  // R07 the fastest run
+  { gap: 2.15, seq: ['w', 'u', 'p0', 's+', 'r', 'p+', 'u', 's-', 'r', 'w', 'u', 'p-', 'r', 'u', 'w', 'p+', 's+'] },
 ]
 const FIRST = 2.0, TAIL = 1.9
-/** extra room either side of a door or a wheel (s) */
-const WIDE: Record<string, number> = { d: 0.6, r: 0.5 }
+/** extra room either side of a wheel (s) */
+const WIDE: Record<string, number> = { r: 0.5 }
 const SWEEPS = 4, SWINGS = 3, LOOKS = 3
 
 function shuffle<T>(a: T[], rnd: () => number): T[] {
@@ -36,12 +36,12 @@ function shuffle<T>(a: T[], rnd: () => number): T[] {
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
   return out
 }
-/** a fair order: no wheel first, never two doors or two wheels in a row, never three of one family in a row */
+/** a fair order: no wheel first, never two wheels in a row, never three of one family in a row */
 function fair(seq: string[]): boolean {
   if (seq[0][0] === 'r') return false
   for (let i = 1; i < seq.length; i++) {
     const a = seq[i - 1][0], b = seq[i][0]
-    if (a === b && (a === 'd' || a === 'r')) return false
+    if (a === b && a === 'r') return false
     if (i > 1 && a === b && seq[i - 2][0] === a) return false
   }
   return true
@@ -55,7 +55,7 @@ export function composeRun(k: number, base: RunData, rnd: (() => number) | null)
     for (let n = 0; n < 80; n++) { const s = shuffle(plan.seq, rnd); if (fair(s)) { seq = s; break } }
   }
   const pick = (n: number, fixed: number) => (rnd ? Math.floor(rnd() * n) : fixed)
-  // spacing: the planned gap, a little more at random (never less), extra round doors and wheels
+  // spacing: the planned gap, a little more at random (never less), extra round wheels
   const want = seq.slice(1).map((c, i) => plan.gap * (rnd ? 1 + rnd() * 0.12 : 1) + (WIDE[seq[i][0]] ?? 0) / 2 + (WIDE[c[0]] ?? 0) / 2)
   const times: number[] = []
   let t = FIRST
@@ -73,8 +73,6 @@ export function composeRun(k: number, base: RunData, rnd: (() => number) | null)
       obstacles.push({ kind: 'shutter', crossingSec: at, startDirection: dir, amplitudeM: 1.12, periodSec: 3.8, look })
     } else if (c === 'r') {
       obstacles.push({ kind: 'rotor', crossingSec: at, arms: 2, hubXM: -2.45, hubYM: 2.3, periodSec: 4.4, look })
-    } else if (c === 'd') {
-      extras.push({ kind: 'door', crossingSec: at, style: Number(arg) })
     } else if (c === 'w') {
       extras.push({ kind: 'sweeper', crossingSec: at, variant: pick(SWEEPS, sweeps++ % SWEEPS), look })
     } else if (c === 'u') {

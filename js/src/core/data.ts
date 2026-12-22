@@ -18,9 +18,9 @@ export interface ObstacleData {
   /** which of three machine builds it wears (visual only); drawn at random for every play */
   look?: number
 }
-export type ExtraKind = 'door' | 'sweeper' | 'pendulum'
-/** hazards added to the kit's runs (doors, sweepers, pendulums); not counted in cleanHits */
-export interface ExtraData { kind: ExtraKind; crossingSec: number; periodSec?: number; style?: number; variant?: number; look?: number }
+export type ExtraKind = 'sweeper' | 'pendulum'
+/** hazards added to the kit's runs (sweepers, pendulums); not counted in cleanHits */
+export interface ExtraData { kind: ExtraKind; crossingSec: number; periodSec?: number; variant?: number; look?: number }
 export type CrystalKind = 'kite' | 'twin' | 'star'
 export interface CrystalData { id: string; kind: CrystalKind; crossingSec: number; xM: number; yM: number }
 export interface BoostData { kind: BoostKind; crossingSec: number; xM: number; yM: number }

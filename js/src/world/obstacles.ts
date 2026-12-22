@@ -33,7 +33,7 @@ export interface GlassUnit {
 }
 export interface Obstacle {
   id: string
-  kind: 'pane' | 'shutter' | 'rotor' | 'door' | 'sweeper' | 'pendulum'
+  kind: 'pane' | 'shutter' | 'rotor' | 'sweeper' | 'pendulum'
   s: number
   data: PlacedObstacle | PlacedExtra
   group: THREE.Group
@@ -43,8 +43,6 @@ export interface Obstacle {
   reset(): void
   /** x of the moving part (for sound panning) */
   x(): number
-  /** one of its units broke (doors open) */
-  onBreak?(u: GlassUnit, crash: boolean): void
   /** a ball hit this unit: true when it holds (a shielded or tough part) and the ball bounces off */
   absorb?(u: GlassUnit): boolean
   /** cut its glass to this prism outline */
@@ -91,6 +89,36 @@ function shadowQuad(mats: Materials, w: number, d: number): THREE.Mesh {
   return m
 }
 
+/** the small island a pane rides in the open sky: a slab of deck (top level with the deck, lit edges like the
+ *  track's) over a tapered crystal keel that ends in a glowing point, so it reads as a floating piece of the course */
+const ISLAND = { w: 5.0, d: 1.5, t: 0.2, keel: 1.1 }
+let islandParts: { slab: THREE.BufferGeometry; keel: THREE.BufferGeometry; edge: THREE.BufferGeometry; tip: THREE.BufferGeometry } | null = null
+function floatingIsland(mats: Materials): THREE.Group {
+  if (!islandParts) {
+    // a square frustum turned to face the slab's sides, stretched to its outline, flat-shaded
+    const keel = new THREE.CylinderGeometry(Math.SQRT2 / 2, 0.1, ISLAND.keel, 4, 1).rotateY(Math.PI / 4).toNonIndexed()
+    keel.scale(ISLAND.w * 0.94, 1, ISLAND.d * 0.9)
+    keel.translate(0, -ISLAND.t - ISLAND.keel / 2, 0)
+    keel.computeVertexNormals()
+    islandParts = {
+      slab: new THREE.BoxGeometry(ISLAND.w, ISLAND.t, ISLAND.d).translate(0, -ISLAND.t / 2, 0),
+      keel,
+      edge: new THREE.BoxGeometry(ISLAND.w, 0.03, 0.06),
+      tip: new THREE.OctahedronGeometry(0.16, 0).scale(1, 1.6, 1).translate(0, -ISLAND.t - ISLAND.keel - 0.12, 0),
+    }
+  }
+  const g = new THREE.Group()
+  const accent = mats.byName('Accent')
+  g.add(new THREE.Mesh(islandParts.slab, mats.byName('Glacier')), new THREE.Mesh(islandParts.keel, mats.byName('Facet')))
+  for (const sz of [-1, 1]) {
+    const e = new THREE.Mesh(islandParts.edge, accent)
+    e.position.set(0, -0.03, sz * (ISLAND.d / 2 + 0.01))
+    g.add(e)
+  }
+  g.add(new THREE.Mesh(islandParts.tip, accent))
+  return g
+}
+
 export class PaneObstacle implements Obstacle {
   readonly id: string
   readonly kind: 'pane' | 'shutter'
@@ -108,11 +136,13 @@ export class PaneObstacle implements Obstacle {
   private feetNode: THREE.Object3D
   private feet: THREE.Object3D[] = []
   private footShadows: THREE.Mesh[] = []
-  /** floating in the open sky (no deck): hover pods, and the boxes' rest heights for the bob */
+  /** floating in the open sky (no deck): it stands on its own small island of deck that bobs gently; the boxes'
+   *  rest heights for the bob (glass, feet, island) */
   private air = false
-  private pods: THREE.Mesh[] = []
   private boxY = 0
   private bodyY = 0
+  private footY = 0.112
+  private islandBox: Box | null = null
   /** the hanging shutter's two posts: post, foot, ground shadow, solid box */
   private stands: { post: THREE.Mesh; foot: THREE.Mesh; sh: THREE.Mesh; box: Box }[] = []
   private hangers: THREE.Mesh[][] = [[], []]
@@ -208,20 +238,15 @@ export class PaneObstacle implements Obstacle {
   }
   x(): number { return this.curX }
   openAir(): void {
-    // a standing pane floats on two glowing crystal hover pods where its feet were, bobbing gently; a hanging
+    // a standing pane keeps its feet and rides its own small island of deck, bobbing gently in the open; a hanging
     // shutter's posts rise out of the drop
-    for (const f of [...this.feet, this.feetNode, ...this.footShadows]) f.visible = false
-    for (const b of this.feetBoxes) b.cy = -100
     if (this.kind === 'pane') {
       this.air = true
       const u = this.units[0]
       this.boxY = u.box.cy; this.bodyY = u.body.cy
-      for (const f of this.feet) {
-        const pod = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 3).rotateX(Math.PI), this.mats.byName('Accent'))
-        pod.position.set(f.position.x, 0.1, 0)
-        this.mover.add(pod)
-        this.pods.push(pod)
-      }
+      this.mover.add(floatingIsland(this.mats))
+      this.islandBox = axisBox(this.cx, -ISLAND.t / 2, -this.s, ISLAND.w / 2, ISLAND.t / 2, ISLAND.d / 2)
+      this.solids.push(this.islandBox)
     }
     for (const st of this.stands) { st.foot.visible = false; st.sh.visible = false; postToDrop(st.post, 3.24, st.box) }
   }
@@ -259,12 +284,13 @@ export class PaneObstacle implements Obstacle {
     for (const r of this.rollers) r.rotation.z = -x / 0.11
     const u = this.units[0]
     u.box.cx = x; u.body.cx = x
-    // floating in the open sky: a gentle bob on its hover pods (the hit box rides with it)
+    // floating in the open sky: a gentle bob on its island (the glass, feet and island boxes ride with it)
     if (this.air) {
-      const dy = 0.2 * Math.sin((2 * Math.PI * t) / 2.4 + this.s * 0.37)
+      const dy = 0.16 * Math.sin((2 * Math.PI * t) / 2.8 + this.s * 0.37)
       this.mover.position.y = dy
       u.box.cy = this.boxY + dy; u.body.cy = this.bodyY + dy
-      for (const p of this.pods) p.scale.setScalar(1 + 0.12 * Math.sin((2 * Math.PI * t) / 0.8 + p.position.x))
+      for (const b of this.feetBoxes) b.cy = this.footY + dy
+      if (this.islandBox) this.islandBox.cy = -ISLAND.t / 2 + dy
     }
   }
   reset(): void {

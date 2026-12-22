@@ -11,7 +11,8 @@ import { axisBox, type Box } from '../game/collide.ts'
 import { prismGeometry } from './shapes.ts'
 import { gsap, Motion } from '../ui/motion.ts'
 
-export interface Disk { group: THREE.Group; face: THREE.Group; dome: THREE.Mesh; r: number; world: THREE.Vector3; press: number }
+/** basis: the button's axes, flat to the screen (camera right and up) with its stack along the line to the camera */
+export interface Disk { group: THREE.Group; face: THREE.Group; dome: THREE.Mesh; r: number; world: THREE.Vector3; press: number; basis: THREE.Matrix4 }
 
 /** how each gate unlocks, in course order */
 export const STYLES = ['iris', 'jigsaw', 'louvre', 'vault', 'cascade', 'fan', 'jaws', 'burst'] as const
@@ -238,7 +239,8 @@ export class GateModel {
     group.add(socket, face)
     group.visible = false
     this.group.add(group)
-    return { group, face, dome, r: 0.25, world: new THREE.Vector3(), press: 0 }
+    group.matrixAutoUpdate = false
+    return { group, face, dome, r: 0.25, world: new THREE.Vector3(), press: 0, basis: new THREE.Matrix4() }
   }
 
   /** the seams between the pieces show only while the door waits; under the question they are gone (no lines behind
@@ -260,12 +262,20 @@ export class GateModel {
     this.disks.forEach((d, i) => {
       view.unprojectToZ(fr[i] * view.width, yPx, zWorld, d.world)
       d.r = r
-      d.group.position.set(d.world.x, d.world.y, DISK_Z)
-      d.group.scale.setScalar(r)
-      // each button turns to face the camera, so its cap sits centred in its socket from where the player looks
-      // (on the door's plane the side buttons' tall caps would slide off their sockets)
-      d.group.lookAt(view.camera.getWorldPosition(_cam))
+      // flat to the screen, so every ring draws as a true circle, with its layers stacked along the line to the
+      // camera, so the cap sits centred in its socket from where the player looks (turning the whole button to face
+      // the camera drew the side buttons as ovals)
+      const q = view.camera.getWorldQuaternion(_q)
+      _ax.set(1, 0, 0).applyQuaternion(q); _ay.set(0, 1, 0).applyQuaternion(q); _az.set(0, 0, 1).applyQuaternion(q)
+      _d.copy(view.camera.getWorldPosition(_cam)).sub(d.world)
+      _d.multiplyScalar(1 / Math.max(0.2, _d.dot(_az)))
+      d.basis.makeBasis(_ax, _ay, _d)
+      this.placeDisk(d, DISK_Z, r)
     })
+  }
+  private placeDisk(d: Disk, z: number, scale: number): void {
+    d.group.matrix.copy(d.basis).scale(_s.setScalar(scale)).setPosition(d.world.x, d.world.y, z)
+    d.group.matrixWorldNeedsUpdate = true
   }
   showDisks(on: boolean): void {
     for (const d of this.disks) { d.group.visible = on; d.face.position.z = 0; d.press = 0 }
@@ -317,7 +327,7 @@ export class GateModel {
     })
   }
   /** retract the disks into the door (0..1) */
-  retractDisks(k: number): void { for (const d of this.disks) { d.group.position.z = DISK_Z * (1 - k); d.group.scale.setScalar(d.r * (1 - 0.5 * k)) } }
+  retractDisks(k: number): void { for (const d of this.disks) this.placeDisk(d, DISK_Z * (1 - k), d.r * (1 - 0.5 * k)) }
 
   open(): Promise<void> {
     if (this.state !== 'closed') return Promise.resolve()
@@ -450,5 +460,5 @@ export class GateModel {
     if (k >= 1) { this.state = 'open'; this.resolveOpen?.(); this.resolveOpen = null }
   }
 }
-const _p = new THREE.Vector3(), _cam = new THREE.Vector3()
+const _p = new THREE.Vector3(), _cam = new THREE.Vector3(), _d = new THREE.Vector3(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion()
 const _b2 = new THREE.Box3(), _inv = new THREE.Matrix4(), _m4 = new THREE.Matrix4()

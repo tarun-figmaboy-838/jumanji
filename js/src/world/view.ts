@@ -32,7 +32,6 @@ export class View {
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.NeutralToneMapping
     renderer.toneMappingExposure = 1.0
-    renderer.localClippingEnabled = true // the mirror doors' shards are clipped to their doorway
     this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5)
     this.dpr = this.maxDpr
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.08, 1400)

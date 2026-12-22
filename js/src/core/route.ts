@@ -132,32 +132,35 @@ export function buildRoute(levels: Levels): RouteLayout {
       }
     }
   }
-  // open sky: from Run 2 on, one stretch of each run (about 46 m, well clear of both gates, as few doors and machines
-  // as possible) has no room and no deck. Glass and crystals there float in open air; a door, sweeper or pendulum
-  // stands on its own floating island of deck. Its two ends are portal walls, so they keep 3 m clear of glass,
-  // crystals and the boost ring.
+  // open sky: from Run 2 on, one stretch of each run (about 46 m, well clear of both gates, as few machines as
+  // possible) has no room and no deck. Glass and crystals there float in open air; a sweeper or pendulum stands on its
+  // own floating island of deck. Its two ends are portal walls, so they keep 3 m clear of glass, crystals and the
+  // boost ring (2.4 m in the densest runs, where no 3 m pair fits).
   const open: [number, number][] = []
   for (const r of runs) {
     if (r.index < 1) continue
     const busy = [...r.obstacles.map(o => o.s), ...r.crystals.map(c => c.s), ...(r.boost ? [r.boost.s] : [])]
-    const clear = (z: number) => busy.every(b => Math.abs(b - z) > 3)
     const lo = r.gateS + 11, hi = r.nextGateS - 11, mid = (r.gateS + r.nextGateS) / 2
-    // its ends can stand only where nothing is within 3 m; take the pair that holds the fewest doors and machines,
-    // runs longest (up to 46 m) and sits nearest the middle of the run
-    const ends: number[] = []
-    for (let z = lo; z <= hi; z += 0.5) if (clear(z)) ends.push(z)
-    let best: [number, number] | null = null, bestScore = Infinity
-    for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
-      const a = ends[i], b = ends[j], len = b - a
-      if (len < 16) continue
-      if (len > 46) break
-      const score = r.extras.filter(x => x.s > a - 1 && x.s < b + 1).length * 100 - len + Math.abs((a + b) / 2 - mid) * 0.05
-      if (score < bestScore) { bestScore = score; best = [a, b] }
+    // its ends can stand only where nothing is that close; take the pair that holds the fewest machines, runs longest
+    // (up to 46 m) and sits nearest the middle of the run
+    const pick = (room: number, step: number) => {
+      const ends: number[] = []
+      for (let z = lo; z <= hi; z += step) if (busy.every(b => Math.abs(b - z) > room)) ends.push(z)
+      let best: [number, number] | null = null, bestScore = Infinity
+      for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+        const a = ends[i], b = ends[j], len = b - a
+        if (len < 16) continue
+        if (len > 46) break
+        const score = r.extras.filter(x => x.s > a - 1 && x.s < b + 1).length * 100 - len + Math.abs((a + b) / 2 - mid) * 0.05
+        if (score < bestScore) { bestScore = score; best = [a, b] }
+      }
+      return best
     }
+    const best = pick(3, 0.5) ?? pick(2.4, 0.1)
     if (!best) continue
     const [a, b] = best
     open.push([a, b])
-    // no deck in the open, except an island under each door or machine
+    // no deck in the open, except an island under each machine
     let cur = a
     for (const x of r.extras.filter(x => x.s > a && x.s < b).sort((p, q) => p.s - q.s)) {
       if (x.s - 3.6 > cur) gaps.push([cur, x.s - 3.6])

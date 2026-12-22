@@ -14,11 +14,11 @@ import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal } from './colli
 import { Input, type InputTarget } from './input.ts'
 import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
-import { Sky } from '../world/sky.ts'
+import { Sky, PALETTES } from '../world/sky.ts'
 import { buildTrack, Scenery } from '../world/course.ts'
 import type { Kit } from '../world/assets.ts'
 import { PaneObstacle, RotorObstacle, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
-import { DoorObstacle, SweeperObstacle, PendulumObstacle, type DoorEvent } from '../world/hazards.ts'
+import { SweeperObstacle, PendulumObstacle } from '../world/hazards.ts'
 import { insideShape, shapePts, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
@@ -31,6 +31,7 @@ import { Reward } from '../world/reward.ts'
 import { Hud } from '../ui/hud.ts'
 import { GateOverlay } from '../ui/gateOverlay.ts'
 import { Screens } from '../ui/screens.ts'
+import { GhostHand } from '../ui/ghostHand.ts'
 import { gsap, Motion, d, EASE } from '../ui/motion.ts'
 import { confettiBurst, confettiRain, confettiClear } from '../ui/confetti.ts'
 import { AudioSys } from '../audio/audio.ts'
@@ -158,6 +159,9 @@ export class Game implements InputTarget {
   // practice
   private practiceWaiting = false
   private practiceIdle = 0
+  /** the drawn hint hand (S03: taps the practice prism every few seconds of waiting; S04: presses the middle disk) */
+  private hand = new GhostHand()
+  private handWait = 0
   private practiceDone: (() => void) | null = null
   // finale
   finaleT = 0
@@ -198,8 +202,7 @@ export class Game implements InputTarget {
     for (const r of this.route.runs) {
       const group = new THREE.Group()
       const obstacles: Obstacle[] = r.obstacles.map(o => (o.kind === 'rotor' ? new RotorObstacle(o, kit.arm, this.mats) : new PaneObstacle(o, kit.pane, this.mats, true)))
-      const extras: Obstacle[] = r.extras.map(x => (x.kind === 'door' ? new DoorObstacle(x, this.mats) : x.kind === 'sweeper' ? new SweeperObstacle(x, this.mats) : new PendulumObstacle(x, this.mats)))
-      for (const x of extras) if (x instanceof DoorObstacle) x.onEvent = e => this.onDoor(x, e, r.index)
+      const extras: Obstacle[] = r.extras.map(x => (x.kind === 'sweeper' ? new SweeperObstacle(x, this.mats) : new PendulumObstacle(x, this.mats)))
       const all = [...obstacles, ...extras]
       for (const o of all) group.add(o.group)
       // culled one by one; crystals and the ring hide themselves when taken, so each sits in its own holder
@@ -215,16 +218,19 @@ export class Game implements InputTarget {
     // no two obstacles alike: each breakable obstacle on the course gets its own triangle prism, cut and tint. Standing
     // panes are triangles on a flat base (for their feet) that still cover the player's path; hanging shutters and
     // pendulums hang point-down from a flat top; arms are long triangular blades; bars slant (two triangles).
-    // glass a step more saturated than the pale haze behind it, so its edges read against a bright sky
+    // glass a step more saturated than the pale haze behind it, so its edges read against a bright sky, and never in
+    // the hue of its run's walls (at least 55 degrees round the colour wheel away), so it never melts into the room
     const TINTS = ['#7FD8EC', '#8FE6C2', '#A9A2F2', '#7FC4F0', '#F0CE80', '#F0A8CC', '#8FE0DC', '#C4E87E']
+    const hsl = { h: 0, s: 0, l: 0 }
+    const hue = (c: string) => new THREE.Color(c).getHSL(hsl).h * 360
+    const apart = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d) }
     const SHAPES: Record<string, ShapeKind[]> = {
       pane: ['tri', 'triS', 'triSL'], shutter: ['triDown', 'triDownS', 'triDownSL'],
       rotor: ['wedge'], sweeper: ['para'], pendulum: ['triDown', 'triDownSL', 'triDownS'],
     }
     const shapeN: Record<string, number> = {}
     let look = 0
-    for (const rw of this.runs) for (const o of [...rw.all].sort((a, b) => a.s - b.s)) {
-      if (o.kind === 'door') continue
+    this.runs.forEach((rw, ri) => { const wall = hue(PALETTES[ri].solid); for (const o of [...rw.all].sort((a, b) => a.s - b.s)) {
       const list = SHAPES[o.kind]
       if (list && o.setShape) {
         let n = shapeN[o.kind] ?? 0
@@ -236,9 +242,11 @@ export class Game implements InputTarget {
         o.setShape(list[n % list.length])
         shapeN[o.kind] = n + 1
       }
-      for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[(look * 3) % 8]) }
+      let ti = (look * 3) % 8
+      for (let tries = 0; tries < 8 && apart(hue(TINTS[ti]), wall) < 55; tries++) ti = (ti + 3) % 8
+      for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[ti]) }
       look++
-    }
+    } })
     // in the open sky there is no deck: whatever stands there (off a door or machine's island) loses its feet and
     // shadows, and its posts reach down into the drop
     const onDeck = (s: number) => this.route.segments.some(([a, b]) => s >= a && s <= b)
@@ -351,6 +359,7 @@ export class Game implements InputTarget {
   // ======================================================================== S01
   enterTitle(): void {
     this.cancelAll()
+    this.hand.stop()
     confettiClear()
     this.resetWorld()
     this.phase = 'title'
@@ -421,6 +430,7 @@ export class Game implements InputTarget {
     void this.voice.say('s03Practice')
     await arrive; if (g !== this.gen) return
     this.practiceIdle = 0
+    this.handWait = 0.8
     this.practiceWaiting = true
     await new Promise<void>(res => { this.practiceDone = res }); if (g !== this.gen) return
     await this.wait(0.5); if (g !== this.gen) return
@@ -441,8 +451,10 @@ export class Game implements InputTarget {
     this.overlay.layout(this.view, m)
     await this.overlay.introduce(); if (g !== this.gen) return
     await say; if (g !== this.gen) return
-    // a neutral demonstration shot to the middle disk in 0.3 s
-    await new Promise<void>(res => this.guidedShot(m.disks[1].group.getWorldPosition(new THREE.Vector3()), 0.3, () => res())); if (g !== this.gen) return
+    // the hand presses the middle disk, and its press sends a neutral demonstration shot there in 0.3 s
+    const at = m.disks[1].group.getWorldPosition(new THREE.Vector3())
+    const sp = this.view.project(at)
+    await new Promise<void>(res => { void this.hand.tap(sp.x, sp.y, 1, () => this.guidedShot(at, 0.3, () => res())) }); if (g !== this.gen) return
     this.pressDisk(m, 1)
     this.overlay.pressVisual(1)
     await this.wait(0.3); if (g !== this.gen) return
@@ -475,6 +487,7 @@ export class Game implements InputTarget {
     document.getElementById('mission-facets')!.hidden = true
     this.screens.showSkip(false)
     this.practiceWaiting = false
+    this.hand.stop()
     const fade = document.getElementById('fade')!
     gsap.timeline()
       .to(fade, { opacity: 1, duration: d(0.2), ease: EASE.IN })
@@ -546,6 +559,7 @@ export class Game implements InputTarget {
     const p = this.view.unprojectToZ(x, y, -this.route.practicePaneS)
     if (!insideShape(this.practice.units[0].shape!, p.x, p.y - 1.41)) return // only the prism accepts the free throw
     this.practiceWaiting = false
+    this.hand.stop()
     this.practice.material.uniforms.uSweep.value = -99
     const unit = this.practice.units[0]
     const from = this.muzzle(new THREE.Vector3())
@@ -979,14 +993,7 @@ export class Game implements InputTarget {
     u.intact = false
     const seed = (Math.floor(at.x * 1000) * 73856093) ^ (Math.floor(at.y * 1000) * 19349663) ^ (u.id.length * 83492791)
     this.shatter.spawn({ sheet: u.sheet, w: u.w, h: u.h, t: u.t, shape: u.shape }, at, dir, seed, () => { u.visual.visible = false }, crash)
-    u.owner.onBreak?.(u, crash)
     this.audio.glass(Math.max(-0.8, Math.min(0.8, at.x / 3)), crash ? 0.7 : 0.85)
-  }
-  /** a mirror door solving and opening itself: a soft whirr as its shards flip, then a chime and a rush of air */
-  private onDoor(_door: DoorObstacle, e: DoorEvent, run: number): void {
-    if (this.runIdx !== run || this.phase !== 'run') return
-    if (e === 'solve') this.audio.play('slide', { gain: 0.4, rate: 1.3 })
-    else { this.music.solved(); this.audio.synth('whoosh', { gain: 0.55 }) }
   }
   private onCrystal(c: Crystal, _ball: Ball): void {
     if (!c.alive || !this.rules) return
@@ -1268,6 +1275,16 @@ export class Game implements InputTarget {
       const u = this.practice.material.uniforms.uSweep
       if (this.practiceIdle >= 4 && u.value < -50) { u.value = -3.5 }
       if (u.value > -50) { u.value += dt * 6.5; if (u.value > 4) { u.value = -99; this.practiceIdle = 0 } }
+      // and the hand taps the prism: first after a moment, then every few seconds while nobody has
+      if (!this.hand.busy && (this.handWait -= dt) <= 0) {
+        this.handWait = 3.2
+        const pts = this.practice.units[0].shape!, n = pts.length / 2
+        let cx = 0, cy = 0
+        for (let i = 0; i < n; i++) { cx += pts[2 * i] / n; cy += pts[2 * i + 1] / n }
+        const c = new THREE.Vector3(cx, 1.41 + cy, -this.route.practicePaneS)
+        const sp = this.view.project(c)
+        if (sp.front) void this.hand.tap(sp.x, sp.y)
+      }
     }
     this.shatter.update(dt, this.view.camera.position.z, this.view.height * this.view.dpr / (2 * Math.tan((this.view.camera.fov * Math.PI) / 360)))
     this.reward.update(dt, Motion.reduced)

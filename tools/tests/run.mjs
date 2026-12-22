@@ -35,9 +35,9 @@ test('glides start and end at rest at their targets', () => {
 test('obstacles, crystals and hazards stand where their crossing times put them', () => {
   for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals, ...r.extras]) near(x.s, r.gateS + r.v * x.crossingSec, 1e-9)
 })
-test('added hazards: doors, sweepers and pendulums in every later run, never over a deck gap', () => {
+test('added hazards: sweepers and pendulums in every later run, never over a deck gap', () => {
   const ex = R.runs.flatMap(r => r.extras)
-  for (const k of ['door', 'sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
+  for (const k of ['sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
   for (const x of ex) assert(R.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), x.id + ' over a gap')
 })
 test('open sky (60 seeds): one stretch in every run from Run 2, clear of the gates, no glass at its portal walls, every machine on deck', () => {
@@ -49,7 +49,7 @@ test('open sky (60 seeds): one stretch in every run from Run 2, clear of the gat
       assert.equal(sky.length, r.index ? 1 : 0, seed + ' ' + r.index)
       for (const [a, b] of sky) {
         assert(b - a >= 16 && a >= r.gateS + 11 && b <= r.nextGateS - 11, seed + ' sky span')
-        for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) for (const e of [a, b]) assert(Math.abs(x.s - e) > 3, seed + ' glass at a portal wall')
+        for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) for (const e of [a, b]) assert(Math.abs(x.s - e) > 2.4, seed + ' glass at a portal wall')
         assert(!onDeck((a + b) / 2) || r.extras.some(x => Math.abs(x.s - (a + b) / 2) < 3.7), seed + ' deck in the open')
       }
       for (const x of r.extras) assert(onDeck(x.s), seed + ' ' + x.id + ' off the deck')
@@ -62,11 +62,10 @@ test('random layouts (60 seeds): same families per run, fair order, generous spa
     L.runs.forEach((r, k) => {
       const all = [...r.obstacles.map(o => [o.kind, o.crossingSec]), ...r.extras.map(x => [x.kind, x.crossingSec])].sort((a, b) => a[1] - b[1])
       assert.equal(all.length, PLAN[k].seq.length, r.id + ' count')
-      assert.deepEqual(r.extras.filter(x => x.kind === 'door').map(x => x.style).sort(), PLAN[k].seq.filter(c => c[0] === 'd').map(c => +c.slice(1)).sort())
       assert.notEqual(all[0][0], 'rotor', 'a wheel first')
       for (let i = 1; i < all.length; i++) {
         assert(all[i][1] - all[i - 1][1] >= PLAN[k].gap - 1e-9, `${seed} ${r.id} spacing ${all[i][1] - all[i - 1][1]}`)
-        if (all[i][0] === all[i - 1][0]) assert(all[i][0] !== 'door' && all[i][0] !== 'rotor', `${seed} ${r.id} two ${all[i][0]}s in a row`)
+        if (all[i][0] === all[i - 1][0]) assert(all[i][0] !== 'rotor', `${seed} ${r.id} two ${all[i][0]}s in a row`)
       }
       assert(all[all.length - 1][1] <= r.durationSec - 1.8 + 1e-9)
       for (const c of [...r.crystals, ...(r.boost ? [r.boost] : [])]) assert(c.crossingSec > 0 && c.crossingSec <= r.durationSec - 1.8 + 1e-9)

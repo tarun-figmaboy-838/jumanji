@@ -45,15 +45,13 @@ for (const r of runs) {
   // added hazards keep a full second clear of the kit's obstacles
   for (const x of r.extras || []) for (const o of r.obstacles) assert(Math.abs(x.crossingSec - o.crossingSec) >= 1, r.id + ' ' + x.kind)
 }
-// every mirror door appears, each run introducing its own first
-assert.deepEqual([...new Set(runs.flatMap(r => (r.extras || []).filter(x => x.kind === 'door').map(x => x.style)))], [0, 1, 3, 4, 5, 2])
-// long journeys: every run holds more obstacles than the one before, and never less glass to break (kit hits + one
-// per sweeper/pendulum; doors open by themselves); obstacles never closer than 1.4 s
+// long journeys: every run holds more obstacles than the one before, and more glass to break (kit hits + one per
+// sweeper/pendulum); obstacles never closer than 1.4 s
 const count = r => r.obstacles.length + (r.extras || []).length
-const glass = r => r.cleanHits + (r.extras || []).filter(x => x.kind !== 'door').length
+const glass = r => r.cleanHits + (r.extras || []).length
 for (let i = 0; i < runs.length; i++) {
   assert(count(runs[i]) >= 8, runs[i].id + ' too few obstacles')
-  if (i) { assert(count(runs[i]) > count(runs[i - 1])); assert(glass(runs[i]) >= glass(runs[i - 1])) }
+  if (i) { assert(count(runs[i]) > count(runs[i - 1])); assert(glass(runs[i]) > glass(runs[i - 1])) }
   const t = [...runs[i].obstacles, ...(runs[i].extras || [])].map(x => x.crossingSec).sort((a, b) => a - b)
   for (let j = 1; j < t.length; j++) assert(t[j] - t[j - 1] >= 1.4, runs[i].id + ' obstacles too close at ' + t[j])
 }
@@ -128,6 +126,6 @@ for (const file of ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
   const gl = JSON.parse(bin.subarray(20, 20 + jsonSize).toString())
   assert(gl.meshes.length > 0)
 }
-console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / ${gems.length} crystals / 7 GLBs / 6 self-opening mirror doors / obstacles per run ${runs.map(count).join('-')}`)
+console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 36 recorded VO lines / ${gems.length} crystals / 7 GLBs / obstacles per run ${runs.map(count).join('-')}`)
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')
