@@ -11,7 +11,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { axisBox, zBox, type Box } from '../game/collide.ts'
 import { rotorAngle, shutterX, type PlacedObstacle, type PlacedExtra } from '../core/route.ts'
 import { dress, type Materials } from './materials.ts'
-import { edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+import { attachMarks, edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
 
 export type UnitKind = 'pane' | 'shutter' | 'arm' | 'bar' | 'blade'
 export interface GlassUnit {
@@ -261,6 +261,7 @@ export class PaneObstacle implements Obstacle {
     u.t = PRISM_T
     this.sheet.geometry = prismGeometry(pts, PRISM_T)
     this.material.uniforms.uEdge.value = edgeVectors(pts)
+    attachMarks(this.sheet, pts, PRISM_T)
     // the kit's rectangular rim goes: the prism's bevel is its edge now
     for (const c of this.paneNode.children) if (c !== this.sheet) c.visible = false
     if (this.kind === 'pane') {
@@ -408,6 +409,7 @@ export class RotorObstacle implements Obstacle {
     this.glass.uniforms.uEdge.value = edgeVectors(pts)
     this.blades.forEach((b, k) => {
       b.geometry = geo
+      attachMarks(b, pts, 0.14)
       for (const c of this.arms[k].children) if (c !== b) c.visible = false
       this.units[k].shape = pts
     })

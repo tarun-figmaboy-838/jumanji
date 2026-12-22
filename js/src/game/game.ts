@@ -4,7 +4,7 @@
 // is ever reloaded between gates. Sequences are async functions guarded by a generation token; their waits count
 // unpaused game time (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
-import { LEVELS, type GateData } from '../core/data.ts'
+import { LEVELS, PRAISE, type GateData } from '../core/data.ts'
 import { diagramOutline } from '../ui/diagram.ts'
 import { buildRoute, EYE, GATE_STOP, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, type RouteLayout, type PlacedObstacle } from '../core/route.ts'
 import { Store } from '../core/store.ts'
@@ -22,7 +22,7 @@ import { SweeperObstacle, PendulumObstacle, RollerObstacle } from '../world/haza
 import { insideShape, shapePts, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
-import { GateModel, STYLES, TRY_AGAIN, RIGHT } from '../world/gate.ts'
+import { GateModel, TRY_AGAIN, RIGHT } from '../world/gate.ts'
 import { Realms } from '../world/realms.ts'
 import { Entrance } from '../world/entrance.ts'
 import { Shatter } from '../world/shatter.ts'
@@ -60,6 +60,7 @@ const ENTRANCE_TRIGGER = 5.0
 
 /** nothing farther ahead is drawn: Fog(9, 96) has already hidden it (0 changed pixels even at 110 m) */
 const DRAW_AHEAD = 130
+const _white = new THREE.Color('#FFFFFF')
 /** the warm-up: glide speed (m/s, near Run 1's 4.8) and each prism's sideways offset and tint (index into TINTS) */
 const WARM_V = 4.6
 const WARM_X = [0, -0.6, 0.6, 0]
@@ -114,6 +115,12 @@ export class Game implements InputTarget {
   /** the warm-up prisms between the demo gate and Gate 1 (free throws; one bumped through costs nothing) */
   private warm: PaneObstacle[] = []
   private warmLast = -9
+  /** right answers so far this play: which praise comes next */
+  private praiseN = 0
+  /** the drone's speed, fast and slow followers (m/s): their gap is its acceleration, which tips its nose */
+  private droneVf = 0
+  private droneVs = 0
+  private droneLastS = 0
   private warmTapped = false
   readonly runs: RunWorld[] = []
   private reward: Reward
@@ -191,6 +198,7 @@ export class Game implements InputTarget {
     this.realms = new Realms(scene, this.route)
     buildTrack(scene, kit.track, this.route, this.mats, this.realms.mat)
     this.scenery = new Scenery(scene, this.route, this.mats, lowDetail)
+    if (!lowDetail) view.enableGlow()
     this.entrance = new Entrance(this.mats, this.route.entranceS)
     scene.add(this.entrance.group)
     this.music = new Music(this.audio)
@@ -204,12 +212,12 @@ export class Game implements InputTarget {
       scene.add(o.group)
       return o
     })
-    this.demoGate = new GateModel(this.mats, this.route.demoGateS, 'jigsaw')
+    this.demoGate = new GateModel(this.mats, this.route.demoGateS)
     scene.add(this.demoGate.group)
     // each door's pattern is tiled from its own question's triangle (the middle figure where there are three)
     this.gates = this.route.gateS.map((s, i) => {
       const ids = LEVELS.gates[i]?.diagrams ?? []
-      const g = new GateModel(this.mats, s, STYLES[i % STYLES.length], diagramOutline(ids[Math.floor(ids.length / 2)] ?? '') as [number, number][] | null)
+      const g = new GateModel(this.mats, s, diagramOutline(ids[Math.floor(ids.length / 2)] ?? '') as [number, number][] | null)
       scene.add(g.group)
       return g
     })
@@ -235,13 +243,15 @@ export class Game implements InputTarget {
     // pendulums hang point-down from a flat top; arms are long triangular blades; bars slant (two triangles).
     // glass a step more saturated than the pale haze behind it, so its edges read against a bright sky, and never in
     // the hue of its run's walls (at least 55 degrees round the colour wheel away), so it never melts into the room
-    const TINTS = ['#7FD8EC', '#8FE6C2', '#A9A2F2', '#7FC4F0', '#F0CE80', '#F0A8CC', '#8FE0DC', '#C4E87E']
+    // icy neon glass, as in a futuristic world: cyan, aqua-mint, lilac, ice blue, pale frost, orchid, sea-green, lime
+    const TINTS = ['#7FE9FF', '#8FF5D8', '#B6A6FF', '#86C6FF', '#DDF3FF', '#E9A6FF', '#7FF0D0', '#C6F58A']
     const hsl = { h: 0, s: 0, l: 0 }
     const hue = (c: string) => new THREE.Color(c).getHSL(hsl).h * 360
     const apart = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d) }
     const SHAPES: Record<string, ShapeKind[]> = {
-      pane: ['tri', 'triS', 'triSL'], shutter: ['triDown', 'triDownS', 'triDownSL'],
-      rotor: ['wedge'], sweeper: ['para'], pendulum: ['triDown', 'triDownSL', 'triDownS'],
+      // every kind of triangle a worksheet names: isosceles, scalene, right-angled and equilateral (marks drawn on each)
+      pane: ['tri', 'triR', 'triS', 'triE', 'triSL', 'triRL'], shutter: ['triDown', 'triDownR', 'triDownS', 'triDownSL'],
+      rotor: ['wedge'], sweeper: ['para'], pendulum: ['triDown', 'triDownSL', 'triDownR', 'triDownS'],
     }
     const shapeN: Record<string, number> = {}
     let look = 0
@@ -259,7 +269,7 @@ export class Game implements InputTarget {
       }
       let ti = (look * 3) % 8
       for (let tries = 0; tries < 8 && apart(hue(TINTS[ti]), wall) < 55; tries++) ti = (ti + 3) % 8
-      for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[ti]) }
+      for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[ti]).lerp(_white, 0.3); m.uniforms.uRim.value.set('#FFFFFF') }
       look++
     } })
     // the warm-up prisms: a cut each that still covers the eye, tints that read against the pale teal sky
@@ -269,7 +279,8 @@ export class Game implements InputTarget {
       for (let tries = 0; tries < list.length && !insideShape(shapePts(list[n % list.length], 2.11, 1.28), -cx, EYE - 1.41, -0.2); tries++) n++
       o.setShape(list[n % list.length])
       o.material.uniforms.uPattern.value = 0
-      o.material.uniforms.uTint.value.set(TINTS[WARM_TINT[i % WARM_TINT.length]])
+      o.material.uniforms.uTint.value.set(TINTS[WARM_TINT[i % WARM_TINT.length]]).lerp(_white, 0.3)
+      o.material.uniforms.uRim.value.set('#FFFFFF')
     })
     // in the open sky there is no deck: whatever stands there (off a door or machine's island) loses its feet and
     // shadows, and its posts reach down into the drop
@@ -295,13 +306,16 @@ export class Game implements InputTarget {
     scene.add(view.camera)
     this.sky.refreshEnv(true)
     this.shatter.setEnv(this.mats.env)
-    this.sky.onEnv = env => this.shatter.setEnv(env) // shards kept the first, disposed map
+    // shards kept the first, disposed map; the glossy rooms and sky blocks reflect the realm's sky too
+    const glossy = (env: THREE.Texture | null) => { for (const m of [this.realms.mat, this.scenery.blockMat]) { if (!m.envMap !== !env) m.needsUpdate = true; m.envMap = env } }
+    glossy(this.mats.env)
+    this.sky.onEnv = env => { this.shatter.setEnv(env); glossy(env) }
     this.input = new Input(view.renderer.domElement, this)
     this.applyPrefs()
     view.onResize = () => this.relayout()
     this.wireUi()
     this.resetWorld()
-    view.renderer.compile(view.scene, view.camera) // all 24 programs now (3 used to compile in the intro and practice)
+    view.compile() // all the programs now (some used to compile in the intro and practice)
     // the hidden pools (shards, glitter, flashes, balls) upload behind the title, so the first break does not stall
     view.prewarm(view.scene.children.filter(o => !o.visible && !(o instanceof THREE.Group)))
     this.warmRuns(0)
@@ -396,6 +410,7 @@ export class Game implements InputTarget {
     this.reserve = fresh(ECON)
     this.entry = fresh(ECON)
     this.solved = 0
+    this.praiseN = 0
     this.firstTry = 0; this.rightRun = 0
     this.runIdx = -1
     this.curGate = -1
@@ -646,7 +661,7 @@ export class Game implements InputTarget {
     this.music.arrive()
     await this.overlay.introduce(); if (g !== this.gen) return
     this.warmRuns(k) // calm: the player reads the question (gate k opens into run k)
-    this.voice.preload(gate.hints[0], gate.hints[1], gate.success)
+    this.voice.preload(gate.hints[0], gate.hints[1], PRAISE[this.praiseN % PRAISE.length])
     this.hud.voiceBtn.hidden = false
     // the switches answer as soon as the panel is up (no dead taps); picking one cuts the narration short
     const asked = this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
@@ -703,14 +718,14 @@ export class Game implements InputTarget {
       // "Try again." shows at once; the hint's words light up as they are spoken, and the marks start on their words
       const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
       const light = this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint', lead)
-      if (this.wrongCount >= 2) this.overlay.hintMarks((w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
+      this.overlay.hintMarks((w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
       const said = this.voice.say(hk, 0.4, false, light) // the words are in the strip: no caption
       await this.wait(0.4); if (!live()) return
       this.overlay.enable(true) // the hint stays visible
       void said.then(() => this.nudgeIdle(k, g))
       return
     }
-    // correct: green check in 160 ms, the equation in the strip, one facet
+    // correct: green check in 160 ms, praise in the strip (well done, amazing work, great job in turn), one facet
     this.overlay.right(i)
     model.tintDisks(RIGHT, i)
     for (const j of this.overlay.ruledOut) model.greyDisk(j)
@@ -719,7 +734,8 @@ export class Game implements InputTarget {
     this.audio.synth('right', { k: Math.max(0, this.rightRun - 1) })
     this.music.success(k)
     this.overlay.successMarks()
-    const lightOk = this.overlay.message(T(gate.success), 'ok', 0)
+    const praise = PRAISE[this.praiseN++ % PRAISE.length]
+    const lightOk = this.overlay.message(T(praise), 'ok', 0)
     this.solved |= 1 << k
     this.hud.lightFacet(k)
     this.hud.setProgress(this.solved)
@@ -732,7 +748,7 @@ export class Game implements InputTarget {
     this.audio.synth('badge', { when: this.audio.now + 0.35, gain: 0.8 })
     // finish the success moment and the spoken line (which has its own bounded fallback), then hold 500 ms
     // with narration off or muted there is nothing to finish: a short read of the strip instead of a silent wait
-    const said = this.voice.say(gate.success, 0.2, false, lightOk)
+    const said = this.voice.say(praise, 0.2, false, lightOk)
     await (this.voice.enabled && !this.audio.muted ? Promise.all([said, this.wait(CONFIRM_SEC)]) : this.wait(SILENT_READ_SEC)); if (!live()) return
     this.sky.bakeEnv(k) // the next realm's reflections, baked while nothing moves (passInto / finale ease to k)
     await this.wait(0.5); if (!live()) return
@@ -760,7 +776,7 @@ export class Game implements InputTarget {
   private async openGate(model: GateModel): Promise<void> {
     this.audio.play('slide', { gain: 0.6 })
     await model.open()
-    if (!model.verifyOpen()) console.warn('[gate] a piece is still in the passage after unlocking: ' + model.style)
+    if (!model.verifyOpen()) console.warn('[gate] the door is still in the passage after opening')
   }
 
   // ======================================================================== runs
@@ -1185,6 +1201,10 @@ export class Game implements InputTarget {
       this.camS = t < 0 ? g8 - GATE_STOP + launchDistance(t + this.passDur, v) : t < 1.6 ? g8 + v * t : g8 + v * 1.6 + brakeDistance(t - 1.6, v, 1.0)
       this.view.gateBlend = t < 0 ? 1 - smooth((t + this.passDur) / 0.8) : 0
     }
+    // the drone's speed (a jump of the camera, a skip or a retry, is not flight)
+    const vNow = (this.camS - this.droneLastS) / h
+    this.droneLastS = this.camS
+    if (Math.abs(vNow) < 40) { this.droneVf += (vNow - this.droneVf) * Math.min(1, h * 8); this.droneVs += (vNow - this.droneVs) * Math.min(1, h * 1.5) }
     if (this.phase !== 'title') this.farthest = Math.max(this.farthest, this.camS)
     if (this.throwing) { this.thrown = Math.min(1, this.thrown + h / 1.5); if (this.thrown >= 1) this.orbitT += h }
     if (this.kick > 0) this.kick = Math.max(0, this.kick - h)
@@ -1314,6 +1334,15 @@ export class Game implements InputTarget {
     let pitch = 0, roll = 0
     if (this.thrown > 0) { this.placeGameView(); return }
     if (this.phase === 'run' && this.runIdx >= 0 && !Motion.reduced) roll += this.chamberRoll() + this.skyRoll()
+    if (!Motion.reduced && (this.phase === 'intro' || this.phase === 'practice' || this.phase === 'demo' || this.phase === 'warmup' || this.phase === 'run' || this.phase === 'finale')) {
+      // a drone, not a runner: a slow hover on two drifting waves, a little side drift and sway, the nose dipping as
+      // it speeds up and lifting as it brakes; all of it settles to still at a gate (the question is laid out on it)
+      const t = this.waits.t, f = 1 - this.view.gateBlend
+      y += (Math.sin(t * 2.6) * 0.035 + Math.sin(t * 1.15 + 1.3) * 0.025) * f
+      x += Math.sin(t * 0.9 + 0.4) * 0.05 * f
+      roll += Math.sin(t * 1.3 + 2) * 0.012 * f
+      pitch += Math.max(-0.07, Math.min(0.07, -(this.droneVf - this.droneVs) * 0.03)) * f
+    }
     if (this.kick > 0) {
       // a glass hit: a quick jolt that dies away in 280 ms
       const a = (this.kick / 0.28) * 0.045, t = this.kick * 70

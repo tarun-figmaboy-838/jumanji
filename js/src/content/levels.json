@@ -47,7 +47,6 @@
         "g1Hint1",
         "g1Hint2"
       ],
-      "success": "g1Success",
       "lengthsCm": [
         [
           5,
@@ -93,7 +92,6 @@
         "g2Hint1",
         "g2Hint2"
       ],
-      "success": "g2Success",
       "anglesDeg": [
         [
           50,
@@ -136,8 +134,7 @@
       "hints": [
         "g3Hint1",
         "g3Hint2"
-      ],
-      "success": "g3Success"
+      ]
     },
     {
       "id": "G04",
@@ -166,8 +163,7 @@
       "hints": [
         "g4Hint1",
         "g4Hint2"
-      ],
-      "success": "g4Success"
+      ]
     },
     {
       "id": "G05",
@@ -196,8 +192,7 @@
       "hints": [
         "g5Hint1",
         "g5Hint2"
-      ],
-      "success": "g5Success"
+      ]
     },
     {
       "id": "G06",
@@ -226,8 +221,7 @@
       "hints": [
         "g6Hint1",
         "g6Hint2"
-      ],
-      "success": "g6Success"
+      ]
     },
     {
       "id": "G07",
@@ -256,8 +250,7 @@
       "hints": [
         "g7Hint1",
         "g7Hint2"
-      ],
-      "success": "g7Success"
+      ]
     },
     {
       "id": "G08",
@@ -286,8 +279,7 @@
       "hints": [
         "g8Hint1",
         "g8Hint2"
-      ],
-      "success": "g8Success"
+      ]
     }
   ],
   "runs": [

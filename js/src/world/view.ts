@@ -1,9 +1,13 @@
 // One renderer, one camera. Field of view: 55 degrees vertical in landscape (the brief). On narrow screens the view
 // widens so the 7 m track stays readable, and at a stopped gate it is fitted so the whole 7.1 x 3.4 m gate (and
-// open sky beside it) shows on every screen shape. Resolution adapts to frame time; DPR starts at min(dpr, 1.5).
+// open sky beside it) shows on every screen shape. Resolution adapts to frame time; DPR starts at min(dpr, 2).
 import * as THREE from 'three'
 import { EYE, GATE_STOP } from '../core/route.ts'
 import { BENDS } from './bend.ts'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 
 const DEG = Math.PI / 180
 
@@ -14,8 +18,9 @@ export class View {
   width = 1
   height = 1
   dpr = 1
-  private maxDpr = 1.5
-  private minDpr = 0.6
+  private maxDpr = 2
+  /** never under one pixel per CSS pixel: lower looked pixelated */
+  private minDpr = 1
   private slow = 0
   private fast = 0
   fps = 60
@@ -24,6 +29,11 @@ export class View {
   /** 0 = run view, 1 = gate-fitted view */
   gateBlend = 0
   onResize: (() => void) | null = null
+  /** the neon glow: a bloom pass at half resolution. Off on small or slow devices, and switched off for good when the
+   *  frame rate stays low even at the lowest resolution */
+  private composer: EffectComposer | null = null
+  private bloom: UnrealBloomPass | null = null
+  private glowSlow = 0
 
   constructor(canvas: HTMLCanvasElement) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false })
@@ -32,7 +42,8 @@ export class View {
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.NeutralToneMapping
     renderer.toneMappingExposure = 1.0
-    this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5)
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, 2)
+    this.minDpr = Math.min(1, this.maxDpr)
     this.dpr = this.maxDpr
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.08, 1400)
     this.camera.position.set(0, EYE, 0)
@@ -40,6 +51,40 @@ export class View {
     this.resize()
     window.addEventListener('resize', () => this.resize())
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120))
+  }
+
+  /** turn the neon glow on (WebGL2 only: its buffers are multisampled so edges stay smooth) */
+  enableGlow(): void {
+    if (this.composer || !this.renderer.capabilities.isWebGL2) return
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+    const c = new EffectComposer(this.renderer, rt)
+    c.addPass(new RenderPass(this.scene, this.camera))
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.35, 0.86)
+    c.addPass(this.bloom)
+    c.addPass(new OutputPass())
+    this.composer = c
+    this.sizeGlow()
+  }
+  private disableGlow(): void {
+    if (!this.composer) return
+    this.composer.dispose(); this.bloom?.dispose()
+    this.composer = null; this.bloom = null
+  }
+  get glowing(): boolean { return this.composer !== null }
+  /** with the glow on, the scene draws into a buffer (no tone mapping there): programs must be built for that */
+  private aim(): void { this.renderer.setRenderTarget(this.composer ? this.composer.readBuffer : null) }
+  /** build every shader program the scene uses now, for where it will really be drawn */
+  compile(): void {
+    this.aim()
+    this.renderer.compile(this.scene, this.camera)
+    this.renderer.setRenderTarget(null)
+  }
+  private sizeGlow(): void {
+    if (!this.composer) return
+    this.composer.setPixelRatio(this.dpr)
+    this.composer.setSize(this.width, this.height)
+    // the glow itself is soft: half resolution is plenty
+    this.bloom?.resolution.set(Math.round(this.width * this.dpr / 2), Math.round(this.height * this.dpr / 2))
   }
 
   get aspect(): number { return this.width / this.height }
@@ -68,6 +113,7 @@ export class View {
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this.updateFov()
+    this.sizeGlow()
     this.onResize?.()
   }
 
@@ -77,13 +123,16 @@ export class View {
     if (this.fpsAcc >= 0.5) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0 }
     if (dtReal > 0.25) return // a hitch (tab switch, GC): ignore
     if (dtReal > 1 / 42) { this.slow += dtReal; this.fast = 0 } else if (dtReal < 1 / 57) { this.fast += dtReal; this.slow = Math.max(0, this.slow - dtReal * 0.5) }
-    if (this.slow > 1.2 && this.dpr > this.minDpr) { this.setDpr(this.dpr * 0.85); this.slow = 0 }
+    if (this.slow > 1.2 && this.composer && this.dpr <= this.minDpr * 1.05 && (this.glowSlow += 1) >= 2) { this.disableGlow(); this.slow = 0 }
+    else if (this.slow > 1.2 && this.dpr > this.minDpr) { this.setDpr(this.dpr * 0.85); this.slow = 0 }
+    else if (this.slow > 1.2) this.slow = 0
     else if (this.fast > 6 && this.dpr < this.maxDpr) { this.setDpr(Math.min(this.maxDpr, this.dpr * 1.1)); this.fast = 0 }
   }
   private setDpr(d: number): void {
     this.dpr = Math.max(this.minDpr, Math.min(this.maxDpr, d))
     this.renderer.setPixelRatio(this.dpr)
     this.renderer.setSize(this.width, this.height, false)
+    this.sizeGlow()
   }
 
   /** world point -> CSS pixels (x, y) and whether it is in front of the camera */
@@ -123,12 +172,18 @@ export class View {
       const saved: [THREE.Object3D, boolean, boolean][] = []
       root.traverse(o => { saved.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false })
       const r = this.renderer
+      const t = this.composer?.readBuffer // a render target keeps its own scissor
+      if (t) { t.scissor.set(0, 0, 1, 1); t.scissorTest = true }
+      this.aim()
       r.setScissorTest(true); r.setScissor(0, 0, 1, 1)
       r.render(this.scene, this.camera)
       r.setScissorTest(false)
+      if (t) t.scissorTest = false
+      r.setRenderTarget(null)
       for (const [o, v, f] of saved) { o.visible = v; o.frustumCulled = f }
     }
-    this.renderer.render(this.scene, this.camera)
+    if (this.composer) this.composer.render()
+    else this.renderer.render(this.scene, this.camera)
   }
 }
 const _v = new THREE.Vector3(), _q = new THREE.Vector3()

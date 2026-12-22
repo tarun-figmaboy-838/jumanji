@@ -27,7 +27,6 @@ export class Screens {
     tl.fromTo(this.title, { opacity: 0 }, { opacity: 1, duration: d(0.3), ease: EASE.OUT })
     // the studio title: the logo drops in on a spring, the sheen sweeps it, then it floats gently
     tl.fromTo('#title-logo', { opacity: 0, y: r ? 0 : -28, scale: r ? 1 : 0.92 }, { opacity: 1, y: 0, scale: 1, duration: d(0.8), ease: 'back.out(1.6)' }, 0.05)
-    if (!r) tl.fromTo('#logo-sheen', { xPercent: 0 }, { xPercent: 440, duration: 0.55, ease: 'power2.inOut' }, 0.55)
     // the play button pops in (then breathes in CSS, with a soft glow pulse behind it)
     tl.fromTo(this.play, { opacity: 0, scale: r ? 1 : 0.6 }, { opacity: 1, scale: 1, duration: d(0.7), ease: 'back.out(1.8)', clearProps: 'transform,opacity' }, 0.3)
     if (!r) tl.to('#title-logo', { y: -6, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 }, 0.9)

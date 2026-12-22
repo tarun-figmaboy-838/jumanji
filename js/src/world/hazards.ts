@@ -13,7 +13,7 @@ import * as THREE from 'three'
 import { axisBox, zBox, type Box } from '../game/collide.ts'
 import type { PlacedExtra } from '../core/route.ts'
 import type { Materials } from './materials.ts'
-import { edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+import { attachMarks, edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
 import type { GlassUnit, Obstacle } from './obstacles.ts'
 
 function strip(mats: Materials, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
@@ -104,6 +104,7 @@ export class SweeperObstacle implements Obstacle {
     const u = this.units[0]
     const pts = shapePts(kind, 3.3, this.barH / 2)
     ;(u.sheet as THREE.Mesh).geometry = prismGeometry(pts, 0.12, 0.03)
+    attachMarks(u.sheet, pts, 0.12)
     this.material.uniforms.uEdge.value = edgeVectors(pts)
     u.shape = pts
     u.t = 0.12
@@ -257,7 +258,7 @@ export class PendulumObstacle implements Obstacle {
       this.group.add(g); this.gears.push({ m: g, k: -R / r2 })
     }
     if (look === 2) { const b = bolts(mats, R * 0.62, 6); b.position.set(0, PIVOT_Y, -0.2); this.group.add(b); this.gears.push({ m: b, k: 1 }) }
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.46, 16).rotateX(Math.PI / 2), mechMats(mats).amber)
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.46, 16).rotateX(Math.PI / 2), mechMats(mats).neon)
     cap.position.y = PIVOT_Y
     this.group.add(cap)
     for (const sx of [-1, 1]) { const b = band(mats, 0.2, 0.5, 0.2); b.position.set(sx * 3.95, 0.4, 0); this.group.add(b) }
@@ -289,6 +290,7 @@ export class PendulumObstacle implements Obstacle {
     const u = this.units[0]
     const pts = shapePts(kind, this.size.w / 2, this.size.h / 2)
     ;(u.sheet as THREE.Mesh).geometry = prismGeometry(pts, 0.12, 0.03)
+    attachMarks(u.sheet, pts, 0.12)
     this.material.uniforms.uEdge.value = edgeVectors(pts)
     u.shape = pts
     u.t = 0.12

@@ -12,7 +12,7 @@ Setup (once, outside the game folder):
     Model files from Hugging Face hexgrad/Kokoro-82M in one folder: config.json, kokoro-v1_0.pth, voices/af_heart.pt
 Run (macOS: AAC is encoded with /usr/bin/afconvert):
     <venv>/bin/python tools/build_vo.py --model-dir <model-dir>             # all clips
-    <venv>/bin/python tools/build_vo.py --model-dir <model-dir> --only g4Success
+    <venv>/bin/python tools/build_vo.py --model-dir <model-dir> --only g4Hint2
     python3 tools/build_locales.py                                          # list them (with seconds) in locales/voice.js
 
 Each clip: a blend of two Kokoro voices (VOICES: the stock voice alone sounds like every other TTS demo) at a
@@ -35,7 +35,8 @@ VOICES = [('af_heart', 0.6), ('bf_emma', 0.4)]   # one warm, clear narrator of o
 SPEED = 0.96
 WORDS = ROOT / 'tools' / 'vo_words.json'
 KEYS = (['s02Mission', 's03Practice', 's04Demo']
-        + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2', 'Success')]
+        + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2')]
+        + ['fbWellDone', 'fbAmazing', 'fbGreatJob']
         + ['s20Voice'])
 
 TARGET_RMS_DB, PEAK_DB = -18.0, -1.0

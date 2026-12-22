@@ -1,21 +1,21 @@
 // Machinery dressing for the moving obstacles, so each one reads as a working machine: toothed gears that turn with
-// the motion they drive, toothed racks, piston cylinders, bolted housings and amber-and-dark warning bands.
+// the motion they drive, toothed racks, piston cylinders, bolted housings and neon-and-dark warning bands.
 // Visual only: nothing here is solid and nothing reaches into the lane, so the dressing never makes an obstacle
 // harder. Every obstacle picks one of three looks (data.look, or from its id), so the same kind of hazard is built
 // differently along the course.
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'
 
-interface MechMats { steel: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; amber: THREE.MeshStandardMaterial; band: THREE.MeshStandardMaterial }
+interface MechMats { steel: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; neon: THREE.MeshStandardMaterial; band: THREE.MeshStandardMaterial }
 const cache = new WeakMap<Materials, MechMats>()
 /** the machine materials, made once per material set (they take the course's reflections) */
 export function mechMats(mats: Materials): MechMats {
   let m = cache.get(mats)
   if (!m) {
     m = {
-      steel: new THREE.MeshStandardMaterial({ color: '#B9C8D6', metalness: 0.85, roughness: 0.26, envMap: mats.env }),
-      dark: new THREE.MeshStandardMaterial({ color: '#2B3A4A', metalness: 0.6, roughness: 0.38, envMap: mats.env }),
-      amber: new THREE.MeshStandardMaterial({ color: '#F5A531', metalness: 0.35, roughness: 0.4, emissive: new THREE.Color('#B8650A'), emissiveIntensity: 0.25 }),
+      steel: new THREE.MeshStandardMaterial({ color: '#7088BC', metalness: 0.9, roughness: 0.22, envMap: mats.env }),
+      dark: new THREE.MeshStandardMaterial({ color: '#121A36', metalness: 0.7, roughness: 0.3, envMap: mats.env }),
+      neon: new THREE.MeshStandardMaterial({ color: '#5FE8FF', metalness: 0.2, roughness: 0.35, emissive: new THREE.Color('#2FB8E0'), emissiveIntensity: 0.85 }),
       band: new THREE.MeshStandardMaterial({ map: bandTexture(), metalness: 0.2, roughness: 0.5 }),
     }
     cache.set(mats, m)
@@ -24,14 +24,14 @@ export function mechMats(mats: Materials): MechMats {
 }
 
 let bandTex: THREE.Texture | null = null
-/** diagonal amber and dark stripes for warning bands */
+/** diagonal neon cyan and dark stripes for warning bands (futuristic, not industrial yellow and black) */
 function bandTexture(): THREE.Texture {
   if (bandTex) return bandTex
   const c = document.createElement('canvas')
   c.width = 64; c.height = 64
   const g = c.getContext('2d')!
-  g.fillStyle = '#26323F'; g.fillRect(0, 0, 64, 64)
-  g.fillStyle = '#F5A531'
+  g.fillStyle = '#0E1630'; g.fillRect(0, 0, 64, 64)
+  g.fillStyle = '#3FD8FF'
   for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 16, 0); g.lineTo(i + 16 - 64, 64); g.lineTo(i - 64, 64); g.closePath(); g.fill() }
   bandTex = new THREE.CanvasTexture(c)
   bandTex.wrapS = bandTex.wrapT = THREE.RepeatWrapping
@@ -106,7 +106,7 @@ export function piston(mats: Materials, len: number, r = 0.12): { group: THREE.G
   const g = new THREE.Group(), m = mechMats(mats)
   const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, len, 16), m.dark)
   body.position.y = len / 2
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.18, r * 1.18, 0.1, 16), m.amber)
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.18, r * 1.18, 0.1, 16), m.neon)
   collar.position.y = len
   const rodGeo = new THREE.CylinderGeometry(r * 0.42, r * 0.42, 1, 12)
   rodGeo.translate(0, 0.5, 0)

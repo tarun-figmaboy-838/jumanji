@@ -3,18 +3,17 @@
    The three switches are real 3D disks on the gate; the round buttons here sit exactly over them. */
 .gate-ui { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
 .gate-panel { position: absolute; left: 0; top: 0; width: 100px; height: 100px; container-type: size; display: grid; grid-template-rows: var(--q-h, auto) 1fr var(--label-h, 1.6em) var(--disk-h, 80px); grid-template-columns: minmax(0, 1fr); padding: 0; color: var(--white); font-family: var(--ui); font-size: clamp(16px, 4.3cqh, 26px); opacity: 0; transform-origin: 50% 0; }
-/* the words and figures sit on the gate's pale glass (portrait adds a glass backing above the gate) */
-.gate-panel.is-portrait::before { content: ''; position: absolute; left: -12px; right: -12px; top: -200px; bottom: var(--disk-h, 80px); background: linear-gradient(180deg, rgba(222, 240, 250, .96) 0%, rgba(236, 246, 252, .94) 70%, rgba(236, 246, 252, 0) 100%); }
+/* the words and figures sit on the gate's dark door (portrait adds a dark glass backing above the gate) */
+.gate-panel.is-portrait::before { content: ''; position: absolute; left: -12px; right: -12px; top: -200px; bottom: var(--disk-h, 80px); background: linear-gradient(180deg, rgba(10, 22, 62, .95) 0%, rgba(10, 22, 62, .92) 70%, rgba(10, 22, 62, 0) 100%); }
 .gate-panel > * { position: relative; }
 
-.gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--ui); font-weight: 700; font-size: max(18px, .9em); color: #1D4E7E; }
+.gate-fig.is-stacked .gate-fig__cell::before { content: attr(data-letter); position: absolute; left: -1.3em; top: 50%; transform: translateY(-50%); font-family: var(--ui); font-weight: 700; font-size: max(18px, .9em); color: #CFF6FF; }
 .gate-panel--demo .gate-q { font-size: clamp(18px, 1.05em, 34px); }
-/* the narration box (question, hint, unlock): a simple dark box with a thin light stroke, just under the gate's
-   beam. The opposite of the pale door, so it never merges with it, and a brighter, more saturated blue than the navy
-   beam (the light stroke parts the two); white words over 10:1. Square-cut corners and no lip or shadow, so it never
-   reads as a button. A hint turns it dark amber, the unlock dark green (white words over 6.5:1 on each). */
-.gate-q { --q-fill: #1B3A8C; --q-line: #9CC9FF; --q-ink: #FFFFFF;
-  text-wrap: balance; margin: .22em 2.2cqw 0; padding: .3em .9em .34em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: var(--q-ink); background: var(--q-fill); border: 1.5px solid var(--q-line); border-radius: .22em; box-shadow: none; }
+/* the narration box (question, hint, praise): dark glass with a thin glowing cyan edge, just under the gate's beam;
+   white words over 10:1. Square-cut corners and no lip, so it never reads as a button. A hint turns it dark amber,
+   praise dark green (white words over 6.5:1 on each). */
+.gate-q { --q-fill: rgba(8, 20, 60, .94); --q-line: #6EECFF; --q-ink: #FFFFFF;
+  text-wrap: balance; margin: .22em 2.2cqw 0; padding: .3em .9em .34em; font-family: var(--display); font-weight: 700; font-size: clamp(18px, 1.2em, 40px); line-height: 1.2; text-align: center; letter-spacing: .01em; color: var(--q-ink); background: var(--q-fill); border: 1.5px solid var(--q-line); border-radius: .22em; box-shadow: 0 0 .7em color-mix(in srgb, var(--q-line) 40%, transparent); }
 
 
 
@@ -54,28 +53,27 @@
 .dg-line { border-radius: 999px; background: currentColor; }
 .dg-wedge { border-radius: 50%; background: currentColor; }
 .dg-fill { background: currentColor; }
-.dg-part { color: #174A78; }
-/* angles are deep purple wedges: well apart in hue from the sky-blue face and 4.4:1 against it, and clear of the
-   amber hint, the green unlock and the navy ink (no red anywhere). A right-angle square is the ink colour, so the
+.dg-part { color: #F2FCFF; }
+/* lines are near-white light on the blue glass triangles and the dark door; angles are lilac wedges, clear of the
+   amber hint, the green unlock and the white ink (no red anywhere). A right-angle square is the ink colour, so the
    two never read as one shape. */
-.dg-part.dg-wedge { color: #7B1FA2; }
-.dg-part.dg-fill { color: #174A78; }
-.dg-part[data-part="leader"] { color: #3E78A8; }
-.dg-region { background: #9FD6EE; }
+.dg-part.dg-wedge { color: #E3A2FF; }
+.dg-part.dg-fill { color: #F2FCFF; }
+.dg-part[data-part="leader"] { color: #9FE4FF; }
+.dg-region { background: #1F78C8; }
 /* letters and values on the domes and in the diagrams use Inter Bold: plain, even shapes (the display face's
    capitals carry spurs that read as serifs on single letters) */
-/* labels: solid cobalt words in a thin white stroke, 5:1 on the triangle and 6:1 on the door, so every value stands
-   out clearly from the door's pattern and the triangle's lines. The stroke is drawn on all eight sides with no blur
-   or offset: a stroke, not a shadow. */
-.dg-text { --stroke: #FFFFFF; font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: #0B3FA8;
+/* labels: white words in a thin dark navy stroke, so every value stands out on the blue glass and on the dark door
+   (its pattern dims under the question). The stroke is drawn on all eight sides with no blur or offset. */
+.dg-text { --stroke: #071840; font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: #FFFFFF;
   text-shadow: .06em 0 0 var(--stroke), -.06em 0 0 var(--stroke), 0 .06em 0 var(--stroke), 0 -.06em 0 var(--stroke), .043em .043em 0 var(--stroke), -.043em .043em 0 var(--stroke), .043em -.043em 0 var(--stroke), -.043em -.043em 0 var(--stroke); }
-.dg-mark.is-hint { color: #F59A23; }
-.dg-mark.is-ok { color: #22B26B; }
-.dg-mark.dg-text.is-ok { color: #1B9A5B; }
-.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #1E9E5E; }
+.dg-mark.is-hint { color: #FFB84D; }
+.dg-mark.is-ok { color: #46E890; }
+.dg-mark.dg-text.is-ok { color: #6BF5A8; }
+.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #46E890; box-shadow: 0 0 8px rgba(70, 232, 144, .8); }
 /* the answer values, on the button domes: bold white with a dark keyline so they read on cyan, amber or green */
 .switch__label { position: absolute; left: 50%; top: 50%; transform: none; line-height: 1; pointer-events: none; color: #FFFFFF !important; text-shadow: 1.5px 0 0 #0E3358, -1.5px 0 0 #0E3358, 0 1.5px 0 #0E3358, 0 -1.5px 0 #0E3358, 0 2px 3px rgba(8, 30, 60, .55) !important; }
-.gate-label { color: #123A63; text-shadow: 0 1px 0 rgba(255, 255, 255, .9); }
+.gate-label { color: #E8F9FF; text-shadow: 0 0 6px rgba(95, 232, 255, .5), 0 1px 2px rgba(0, 0, 0, .6); }
 /* the diagram is drawn straight on the panel: no card or box behind it */
 
 
@@ -100,5 +98,5 @@
    words are drawn over it. No separators between the three figures: the door's pattern runs behind them. */
 .dg-face { background: none; }
 /* in portrait the drawing sits above the door on its own backing: the triangle is painted (no block behind it) */
-.gate-panel.is-portrait .dg-face { background: #A9DDF5; }
+.gate-panel.is-portrait .dg-face { background: #1F78C8; }
 .gate-sep { display: none; }

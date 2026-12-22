@@ -39,7 +39,9 @@ export class Entrance {
   constructor(mats: Materials, s: number) {
     this.s = s
     this.group.position.z = -s
-    const stone = new THREE.MeshStandardMaterial({ color: '#8FA4B6', metalness: 0.3, roughness: 0.42 })
+    // dark glass-metal blocks, each lined with neon along its top edge (the game's futuristic doors)
+    const stone = new THREE.MeshStandardMaterial({ color: '#16295C', metalness: 0.45, roughness: 0.3, emissive: new THREE.Color('#0B1840'), emissiveIntensity: 0.7 })
+    const neon = new THREE.MeshBasicMaterial({ color: '#5FE8FF' })
     const edge = mats.byName('Edge')
     const block = (x0: number, x1: number, y0: number, y1: number): THREE.Mesh => {
       const g = prismGeometry([x0, y0, x1, y0, x1, y1, x0, y1], DEPTH, 0.06)
@@ -53,6 +55,13 @@ export class Entrance {
       const left = new THREE.Group(), right = new THREE.Group()
       left.add(block(-hw, seam - GAP / 2, y0, y1))
       right.add(block(seam + GAP / 2, hw, y0, y1))
+      for (const [grp, x0, x1] of [[left, -hw + 0.08, seam - GAP / 2 - 0.08], [right, seam + GAP / 2 + 0.08, hw - 0.08]] as [THREE.Group, number, number][]) {
+        const lg = new THREE.BoxGeometry(x1 - x0, 0.035, 0.02)
+        this.geos.push(lg)
+        const line = new THREE.Mesh(lg, neon)
+        line.position.set((x0 + x1) / 2, y1 - 0.07, DEPTH / 2 + 0.012)
+        grp.add(line)
+      }
       // a lit strip on each inner edge: the stepped seam reads as one interlocking line
       for (const [grp, x] of [[left, seam - GAP / 2 - 0.03], [right, seam + GAP / 2 + 0.03]] as [THREE.Group, number][]) {
         const sg = new THREE.BoxGeometry(0.05, y1 - y0 - 0.1, 0.02)

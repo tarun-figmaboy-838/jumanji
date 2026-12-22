@@ -172,11 +172,6 @@ export class Materials {
   readonly metal: THREE.MeshStandardMaterial
   readonly rail: THREE.MeshStandardMaterial
   readonly shadow: THREE.MeshBasicMaterial
-  /** the gate leaves' faces: pale glass the maths is drawn on */
-  readonly gateFace: THREE.MeshStandardMaterial
-  /** every other door piece, a step deeper, so the puzzle reads at a glance */
-  readonly gateFaceAlt: THREE.MeshStandardMaterial
-  readonly gateFaceMid: THREE.MeshStandardMaterial
 
   constructor() {
     this.shared = {
@@ -191,15 +186,12 @@ export class Materials {
     this.diskRing = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.55 })
     this.metal = new THREE.MeshStandardMaterial({ color: '#C9D8E6', metalness: 0.85, roughness: 0.22 })
     this.rail = new THREE.MeshStandardMaterial({ color: '#16385F', metalness: 0.55, roughness: 0.3 })
-    this.gateFace = new THREE.MeshStandardMaterial({ color: '#F2F8FC', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#E8F2F8'), emissiveIntensity: 0.5 })
-    this.gateFaceAlt = new THREE.MeshStandardMaterial({ color: '#C4DBEE', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#B6D0E6'), emissiveIntensity: 0.42 })
-    this.gateFaceMid = new THREE.MeshStandardMaterial({ color: '#E2EEF7', metalness: 0.05, roughness: 0.35, emissive: new THREE.Color('#D7E7F2'), emissiveIntensity: 0.46 })
     this.shadow = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, opacity: 0.55, color: '#0B2240' })
   }
 
   setEnv(env: THREE.Texture | null): void {
     this.env = env
-    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail, this.gateFace, this.gateFaceAlt, this.gateFaceMid]
+    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail]
     for (const m of all) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { (m as THREE.MeshStandardMaterial).envMap = env; m.needsUpdate = true }
   }
 

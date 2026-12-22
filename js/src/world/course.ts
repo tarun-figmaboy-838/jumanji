@@ -4,6 +4,7 @@
 // tinted monoliths rise out of the dark and hang high above, frames stand over the deck (some broken), light shafts
 // fall and mist drifts below: seen round the title, the practice and the finale, and past each gate's doorway. Everything is instanced or merged (a handful of draw calls) and follows the sky's colour script.
 import * as THREE from 'three'
+import { roomShade } from './realms.ts'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { RouteLayout } from '../core/route.ts'
 import type { Materials } from './materials.ts'
@@ -69,7 +70,7 @@ function buildTip(s0: number, s1: number, mats: Materials): THREE.Group {
 
 export class Scenery {
   readonly group = new THREE.Group()
-  private blockMat: THREE.MeshStandardMaterial
+  readonly blockMat: THREE.MeshStandardMaterial
   private stripMat: THREE.MeshStandardMaterial
   private shaftMat: THREE.ShaderMaterial
   private puffMat: THREE.ShaderMaterial
@@ -125,7 +126,8 @@ export class Scenery {
       const L = put(broken ? -broken * px / 2 : 0, top + 0.4, z, span, 0.8, 0.8)
       strip(L, 0, 0.5, 1, 0.03, 0.03, -0.5)
     }
-    this.blockMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0.15, roughness: 0.62 })
+    // dark glass blocks lined in neon (the rooms' material: the same grid of glowing lines)
+    this.blockMat = roomShade(new THREE.MeshStandardMaterial({ color: '#FFFFFF', metalness: 0.4, roughness: 0.3 }), 0.8, 1.1, 20)
     const box = new THREE.BoxGeometry(1, 1, 1)
     const bm = new THREE.InstancedMesh(box, this.blockMat, blocks.length)
     blocks.forEach((m, i) => { bm.setMatrixAt(i, m); bm.setColorAt(i, tints[i]) })
@@ -235,7 +237,7 @@ export class Scenery {
   /** follow the sky's colour script */
   update(sky: { solidColor: THREE.Color; glowColor: THREE.Color }, fog: THREE.Color): void {
     this.blockMat.color.copy(sky.solidColor)
-    this.blockMat.emissive.copy(sky.solidColor).multiplyScalar(0.3)
+    this.blockMat.emissive.copy(sky.solidColor).multiplyScalar(0.22)
     this.stripMat.emissive.copy(sky.glowColor)
     this.stripMat.color.copy(sky.glowColor)
     this.shaftMat.uniforms.uGlow.value.copy(sky.glowColor)

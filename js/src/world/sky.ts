@@ -11,17 +11,17 @@ export interface SkyPalette {
 // colour script: one tinted, foggy mood per stretch (intro + R1 deep teal, R2 ocean, R3 violet, R4 jade, R5 plum,
 // R6 amber dusk, R7 ember, finale gold). Horizon = fog, so distant blocks melt into the colour of the air.
 export const PALETTES: SkyPalette[] = [
-  // Run 2 is a dark night room lit by neon, Run 4 a white ice room (as Smash-style worlds vary); the rest are
-  // bright, saturated worlds: a deep gradient overhead, a glowing horizon, rooms in a clear mid tint of each world's
-  // colour (no pure red anywhere), far shapes softening into its haze
-  { top: '#3298B0', horizon: '#C7FAF8', below: '#8ADCE2', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#EEFCFB', cloudShade: '#90D6DD', fog: '#A3F1F3', hemiSky: '#F4FFFF', hemiGround: '#6FA7AF', key: '#FFFFFF', solid: '#7DE9F1', glow: '#34DBED' },
-  { top: '#060C2A', horizon: '#2E6BD6', below: '#0E1A46', sun: '#BFE9FF', sunGlow: 0.6, cloudLit: '#3E64B8', cloudShade: '#142456', fog: '#2E6BD6', hemiSky: '#6E92E8', hemiGround: '#0A1230', key: '#A9C4FF', solid: '#273C7E', glow: '#38E0FF' },
-  { top: '#5F47AE', horizon: '#DCCDFC', below: '#A993E8', sun: '#FFF6FF', sunGlow: 0.55, cloudLit: '#F3EEFF', cloudShade: '#A794E2', fog: '#BCA6F8', hemiSky: '#F8F4FF', hemiGround: '#7A6AA8', key: '#FFFFFF', solid: '#9F83F1', glow: '#A488F9' },
-  { top: '#8FB4C6', horizon: '#FFFFFF', below: '#E3ECF0', sun: '#FFFFFF', sunGlow: 0.5, cloudLit: '#FFFFFF', cloudShade: '#D3DFE5', fog: '#FFFFFF', hemiSky: '#FFFFFF', hemiGround: '#AFC0C8', key: '#FFFFFF', solid: '#E4ECEF', glow: '#5FD0E6' },
-  { top: '#AC3B77', horizon: '#FCCCE3', below: '#EE8FBC', sun: '#FFF6FA', sunGlow: 0.6, cloudLit: '#FFEFF6', cloudShade: '#E590B7', fog: '#F8A5CB', hemiSky: '#FFF4F9', hemiGround: '#A2607F', key: '#FFFFFF', solid: '#F181B3', glow: '#F87BC1' },
-  { top: '#B1611D', horizon: '#FCE3BE', below: '#F7BA70', sun: '#FFF3DC', sunGlow: 0.75, cloudLit: '#FFF3E0', cloudShade: '#EFB165', fog: '#F9CC8E', hemiSky: '#FFF8EC', hemiGround: '#A57446', key: '#FFF8EE', solid: '#EFB872', glow: '#F5A449' },
-  { top: '#3F7F2A', horizon: '#F0FBD0', below: '#C9E894', sun: '#FFFFF0', sunGlow: 0.75, cloudLit: '#F7FFE6', cloudShade: '#C3DE8E', fog: '#DDF2A8', hemiSky: '#FBFFF0', hemiGround: '#6E8F4A', key: '#FFFFF4', solid: '#B7E46A', glow: '#8EDB2E' },
-  { top: '#BE8421', horizon: '#FCECC3', below: '#F8D17E', sun: '#FFF8E2', sunGlow: 1.0, cloudLit: '#FFF7E4', cloudShade: '#F0C669', fog: '#FADD98', hemiSky: '#FFFBF0', hemiGround: '#A88A4E', key: '#FFF9EE', solid: '#F0CA78', glow: '#F5BB49' },
+  // a futuristic world: deep night-blue skies over a glowing neon horizon, dark glass-metal rooms lit by neon strips,
+  // each stage in a neon of its own (never red): cyan, electric blue, violet, jade, magenta, amber, lime, and gold
+  // for the finale. The fog is the horizon's glow, so every corridor melts into light far ahead
+  { top: '#06123A', horizon: '#3FB4F5', below: '#0A1D4E', sun: '#D8F6FF', sunGlow: 0.7, cloudLit: '#3E7FD2', cloudShade: '#0F2A62', fog: '#2C7AD6', hemiSky: '#8CC4FF', hemiGround: '#0A1838', key: '#CFEAFF', solid: '#1E3F8C', glow: '#45E6FF' },
+  { top: '#050A26', horizon: '#3A6CF0', below: '#0C1844', sun: '#C8DCFF', sunGlow: 0.6, cloudLit: '#3B5EC0', cloudShade: '#121F50', fog: '#3160D8', hemiSky: '#7E9CF4', hemiGround: '#0A1230', key: '#B4C8FF', solid: '#22357E', glow: '#5C8CFF' },
+  { top: '#120830', horizon: '#9468F4', below: '#1C0F48', sun: '#EEE2FF', sunGlow: 0.6, cloudLit: '#6A4ACB', cloudShade: '#22125A', fog: '#7650DC', hemiSky: '#BCA4FF', hemiGround: '#140A34', key: '#DCCCFF', solid: '#3A2A8E', glow: '#B88EFF' },
+  { top: '#03222A', horizon: '#2FE0BE', below: '#052E34', sun: '#DCFFF7', sunGlow: 0.6, cloudLit: '#25A893', cloudShade: '#0A3A40', fog: '#1EAA98', hemiSky: '#90F4E2', hemiGround: '#04201F', key: '#CCFFF5', solid: '#145A5E', glow: '#3DFFD4' },
+  { top: '#22062E', horizon: '#E054D2', below: '#2E0E44', sun: '#FFE4FA', sunGlow: 0.6, cloudLit: '#A83EA8', cloudShade: '#360E48', fog: '#B040B4', hemiSky: '#FFB0F2', hemiGround: '#200830', key: '#FFDDF8', solid: '#561E7C', glow: '#FF72EE' },
+  { top: '#1E1006', horizon: '#F7A23A', below: '#2E1A0C', sun: '#FFF2DC', sunGlow: 0.75, cloudLit: '#B86C2C', cloudShade: '#3A2012', fog: '#C47A2E', hemiSky: '#FFD4A4', hemiGround: '#221408', key: '#FFE8CC', solid: '#3C2C5C', glow: '#FFB64A' },
+  { top: '#071E0C', horizon: '#9AEA3C', below: '#0E2C10', sun: '#F4FFE0', sunGlow: 0.7, cloudLit: '#5EA42E', cloudShade: '#123A14', fog: '#5FA832', hemiSky: '#CFF7A0', hemiGround: '#0A200C', key: '#ECFFD4', solid: '#1C4C30', glow: '#BAFF4E' },
+  { top: '#1E1604', horizon: '#FFD24E', below: '#2C2208', sun: '#FFF8E0', sunGlow: 1.0, cloudLit: '#C49A2E', cloudShade: '#3A2C0C', fog: '#CFA236', hemiSky: '#FFE6A4', hemiGround: '#221A06', key: '#FFF2D0', solid: '#4E3E16', glow: '#FFDA5C' },
 ]
 
 const SKY_VERT = /* glsl */ `

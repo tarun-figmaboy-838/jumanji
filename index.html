@@ -24,15 +24,14 @@
 
   <!-- S01 title -->
   <section class="title" id="title" hidden>
-    <!-- the wordmark (rendered with Figma AI, assets/images/title.webp); its name comes from the locale. The light
-         sweep runs over the letters only (masked to the wordmark's outline, css/game.css) -->
-    <h1 class="title__logo" id="title-logo" role="img" data-i18n-aria-label="titleWord">
-      <img class="logo__img" src="assets/images/title.webp" alt="" draggable="false" />
-      <span class="logo__shine" aria-hidden="true"><span class="logo__sheen" id="logo-sheen"></span></span>
+    <!-- the wordmark: the game's name from the locale in neon type (vector, sharp at any size), a prism above it -->
+    <h1 class="title__logo" id="title-logo">
+      <svg class="logo__prism" viewBox="0 0 120 104" aria-hidden="true"><polygon points="60,6 114,98 6,98" /><polyline points="60,6 60,98" /></svg>
+      <span class="logo__word" data-i18n="titleWord"></span>
     </h1>
     <div class="title__actions">
-      <!-- one glossy gem play button (rendered with Figma AI, assets/images/play.webp) -->
-      <button class="btn btn--icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><span class="btn__pulse" aria-hidden="true"></span><img class="btn__icon" src="assets/images/play.webp" alt="" draggable="false" /></button>
+      <!-- one round neon play button, drawn in CSS and SVG -->
+      <button class="btn btn--icon btn--play" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><span class="btn__pulse" aria-hidden="true"></span><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="40,29 75,50 40,71" /></svg></button>
     </div>
   </section>
 
@@ -122,7 +121,7 @@
       <span class="final__facets" id="final-facets"></span>
       <span class="final__score"><span class="final__ball"></span><b id="final-balls">0</b></span>
     </div>
-    <button class="btn btn--icon" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"><img class="btn__icon" src="assets/images/play.webp" alt="" draggable="false" /></button>
+    <button class="btn btn--icon btn--play" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="40,29 75,50 40,71" /></svg></button>
   </section>
 
   <div class="panel-wrap" id="error-panel" hidden>

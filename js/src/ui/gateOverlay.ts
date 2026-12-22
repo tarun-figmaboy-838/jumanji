@@ -5,7 +5,7 @@
 // transparent round buttons (at least 48 CSS px) sit exactly over them. Diagrams are drawn with CSS (ui/diagram.ts),
 // their words by key, kept at 16 CSS px text or larger.
 // Marking animations (second hint and success) draw amber or green copies of the diagram's named parts.
-import type { GateData } from '../core/data.ts'
+import { PRAISE, type GateData } from '../core/data.ts'
 import { Diagram, type Prim } from './diagram.ts'
 import type { View } from '../world/view.ts'
 import type { GateModel } from '../world/gate.ts'
@@ -255,7 +255,7 @@ export class GateOverlay {
     const qLines = lines(this.q.textContent ?? '')
     let most = qLines
     if (g) {
-      const said = [...g.hints.map(h => T('tryAgainHint', { hint: T(h) })), T(g.success)]
+      const said = [...g.hints.map(h => T('tryAgainHint', { hint: T(h) })), ...PRAISE.map(p => T(p))]
       const need = Math.max(...said.map(s => wide(s, 0.9) / msgRoom(avail, qLines)))
       if (1 / need < msgLeast(px * 0.9)) for (const s of said) most = Math.max(most, lines(s, 0.9))
     }
@@ -395,7 +395,8 @@ export class GateOverlay {
   }
   private clearMarks(): void { for (const f of this.figs) f.clearMarks() }
 
-  /** the second hint's marking animation (repeated on later errors) */
+  /** the hint's marking animation on the diagram, on every wrong answer: it points at what to look at (never the
+   *  answer); each step starts on the word that names it when the hint is spoken */
   hintMarks(at: (word: string, nth?: number) => number | null = () => null): void {
     const g = this.gateIndex
     // each step starts on the word that names it (the spoken hint), else at its own fixed time

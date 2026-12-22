@@ -9,7 +9,7 @@ import { sweepBox, sweepSphere, type Box } from './collide.ts'
 
 export const BALL_R = 0.075
 export const LAUNCH_SPEED = 34
-export const GRAVITY = 5.5
+export const GRAVITY = 9.8 // Earth's, the same as the shards (5.5 made the balls float)
 export const MAX_FLIGHT = 1.8
 export const STEP = 1 / 120
 

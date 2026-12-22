@@ -9,8 +9,10 @@ export interface OptionRef { key: string; n?: number }
 export interface GateData {
   id: string; screen: number; slide: number; difficulty: 'easy' | 'medium' | 'hard'
   question: string; options: OptionRef[]; correctIndex: number; diagrams: string[]
-  hints: [string, string]; success: string
+  hints: [string, string]
 }
+/** a right answer is met with praise only, in turn (never the working) */
+export const PRAISE = ['fbWellDone', 'fbAmazing', 'fbGreatJob'] as const
 export type ObstacleKind = 'pane' | 'shutter' | 'rotor'
 export interface ObstacleData {
   kind: ObstacleKind; crossingSec: number; centerXM?: number; startDirection?: number; amplitudeM?: number
