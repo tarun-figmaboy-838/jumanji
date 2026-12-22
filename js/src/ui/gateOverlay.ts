@@ -39,7 +39,6 @@ export class GateOverlay {
   private gate: GateData | null = null
   private gateIndex = -1
   private demo = false
-  private compact = false
   private stacked = false
   private enabled = false
   /** answers already tried and wrong: they stay greyed and cannot be picked again */
@@ -138,8 +137,6 @@ export class GateOverlay {
     top = Math.max(top, right > toolsLeft ? hudBottom : st + 8)
     if (right - left < 200) { left = sl + 8; right = W - sr - 8 }
     const w = right - left, h = bottom - top
-    this.compact = h < 430
-    this.panel.classList.toggle('is-compact', this.compact)
     // the disks (already laid out at 25/50/75 % by GateModel.layoutDisks)
     const disks = model.disks.map(dk => { const c = view.project(_a.copy(dk.world)); const e = view.project(_b.copy(dk.world).setX(dk.world.x + dk.r)); return { x: c.x - left, y: c.y - top, r: Math.abs(e.x - c.x) } })
     const rPx = Math.max(...disks.map(k => k.r))
