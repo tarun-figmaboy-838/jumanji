@@ -26,7 +26,7 @@ export class AudioSys {
 
   /** start fetching the files (no context, no sound) */
   prefetch(): void {
-    for (const n of NAMES) if (!this.raw.has(n)) this.raw.set(n, fetch('assets/audio/' + n + '.wav').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null))
+    for (const n of NAMES) if (!this.raw.has(n)) this.raw.set(n, fetch('assets/audio/' + n + '.m4a').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null))
   }
   /** call from a user gesture: create/resume the context and decode everything */
   unlock(): Promise<void> {

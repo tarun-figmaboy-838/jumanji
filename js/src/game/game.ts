@@ -772,7 +772,7 @@ export class Game implements InputTarget {
     this.music.pedal(false)
     this.hud.runBar(false)
     const g = this.gen
-    // the run eases to rest (350 ms) and the screen glows red; the camera lifts out into the game view, and the result
+    // the run eases to rest (350 ms) and the screen edges shade deep navy; the camera lifts out into the game view, and the result
     // shows as it settles
     this.throwSide = Math.random() < 0.5 ? -1 : 1
     this.screens.failGlow(true)

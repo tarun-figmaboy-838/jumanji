@@ -91,7 +91,7 @@ export class Screens {
     $('btn-voice-toggle').setAttribute('aria-pressed', String(voice))
     $('btn-motion').setAttribute('aria-pressed', String(reduced))
   }
-  /** run failure: a red glow rises round the edges of the screen (and fades when the run restarts) */
+  /** run failure: a deep navy shade rises round the edges of the screen (and fades when the run restarts) */
   failGlow(on: boolean): void {
     const el = $('fail-glow')
     gsap.killTweensOf(el)

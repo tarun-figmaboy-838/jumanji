@@ -2,27 +2,13 @@
    buttons with a hard lip, solid cards for panels, no outlines or rings anywhere, no boxes behind the HUD. Motion: only transform and opacity are
    animated (GSAP in js/src/ui/motion.ts, CSS transitions for hover/press). The 3D course is the canvas behind. */
 :root {
-  --cobalt: #12345E;
-  --cobalt-2: #0B2240;
-  --ink: #0A1C33;
-  --glass: #39CADA;
-  --glass-2: #8BE6FF;
   --white: #F5FAFF;
-  --pearl: #F1F7FF;
-  --sky: #8ACFF4;
-  --coral: #FF775B;
-  --correct: #2BD68C;
-  --hint: #FFB547;
-  --danger: #FF6B57;
   --ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
-  --tap: 48px;
-  --line: rgba(255, 255, 255, .78);
-  --soft: rgba(255, 255, 255, .14);
   --shade: 0 1px 2px rgba(0, 0, 0, .45), 0 0 14px rgba(0, 0, 0, .25);
 }
 * { box-sizing: border-box; }
@@ -43,7 +29,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 /* keyboard focus lifts and brightens the key (no ring) */
 .btn:focus-visible, .tool:focus-visible, .boost:focus-visible { outline: none; transform: translateY(-2px); filter: drop-shadow(0 8px 12px rgba(0, 0, 0, .4)) brightness(1.12); }
 .btn--primary { color: #4a2600; }
-/* white words on the blue, green and red capsules: a dark outline round every letter keeps them readable */
+/* white words on the blue capsules: a dark outline round every letter keeps them readable */
 .btn--ghost, .btn--skip { color: #fff; text-shadow: 0 0 2px #1d1250, 0 0 2px #1d1250, 0 2px 0 #1d1250; }
 .btn--icon { width: clamp(92px, 15vh, 128px); height: clamp(92px, 15vh, 128px); min-width: 0; padding: 0; border-radius: 50%; background: transparent; box-shadow: none; filter: drop-shadow(0 6px 14px rgba(2, 12, 24, .45)) drop-shadow(0 0 22px rgba(255, 176, 60, .45)); }
 .btn--icon:hover { transform: scale(1.05); }
@@ -84,13 +70,13 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .runbar { width: 136px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .22); overflow: hidden; opacity: 0; transition: opacity .25s ease-out; }
 .runbar.is-on { opacity: 1; }
 .runbar i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
-/* the ball counter: a glossy jelly pill (gold, orange when low, red when empty) with a shine band, a chunky white
+/* the ball counter: a glossy jelly pill (gold, orange when low, slate when empty; never red) with a shine band, a chunky white
    count with an ink edge, and a glossy navy badge holding chrome marbles (1-5 for the volley size) */
 .ammo { position: relative; pointer-events: none; display: inline-flex; align-items: center; height: 56px; padding: 0 22px 0 66px; margin-left: 12px; border-radius: 999px; background: linear-gradient(180deg, #fff27a 0%, #ffd23f 42%, #ffb020 70%, #f08a12 100%); box-shadow: 0 5px 0 #12305a, 0 10px 18px rgba(0, 20, 60, .32), inset 0 -5px 0 rgba(200, 90, 0, .4); transition: opacity .2s ease-out; }
 .ammo::after { content: ''; position: absolute; left: 58px; right: 12px; top: 5px; height: 40%; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .85), rgba(255, 255, 255, .12)); pointer-events: none; }
 .ammo.is-dim { opacity: .55; }
 .ammo.is-low { background: linear-gradient(180deg, #ffc58a 0%, #ff9a4a 42%, #f2702a 72%, #d8501a 100%); box-shadow: 0 5px 0 #12305a, 0 10px 18px rgba(0, 20, 60, .32), inset 0 -5px 0 rgba(150, 40, 0, .4); }
-.ammo.is-empty { background: linear-gradient(180deg, #ff9a9a 0%, #ff5a5a 42%, #e2303a 72%, #b81c2c 100%); box-shadow: 0 5px 0 #12305a, 0 10px 18px rgba(0, 20, 60, .32), inset 0 -5px 0 rgba(110, 0, 20, .4); }
+.ammo.is-empty { background: linear-gradient(180deg, #d6dee8 0%, #a3b2c4 42%, #7d8fa6 72%, #5f7189 100%); box-shadow: 0 5px 0 #12305a, 0 10px 18px rgba(0, 20, 60, .32), inset 0 -5px 0 rgba(20, 36, 66, .4); }
 .ammo__disc { position: absolute; left: -12px; top: 50%; width: 70px; height: 70px; margin-top: -35px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3a78b8 0%, #1d4a80 48%, #0f2a50 100%); box-shadow: 0 5px 0 #08172e, 0 10px 18px rgba(0, 20, 60, .35), inset 0 -6px 0 rgba(0, 0, 0, .25); }
 .ammo__disc::after { content: ''; position: absolute; left: 14%; right: 14%; top: 7%; height: 38%; border-radius: 50% 50% 45% 45%; background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0)); pointer-events: none; }
 .ammo__disc i { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff 0 12%, #eef4f8 22%, #a9b8c6 55%, #5b6e82 82%, #34465a 100%); box-shadow: 0 2px 3px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s ease-out; }
@@ -146,6 +132,8 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .panel__stat { margin: 0; font-family: var(--display); font-size: 22px; letter-spacing: .08em; text-align: center; }
 .panel__stat--muted { font-size: 18px; opacity: .8; }
 .panel__note { margin: 2px 0 0; font-size: 16px; line-height: 1.4; opacity: .82; text-align: center; }
+/* the keyboard help means nothing on a touch screen: shown only where there is a fine pointer */
+@media (hover: none) and (pointer: coarse) { .panel__note[data-i18n="keysHelp"] { display: none; } }
 @media (max-height: 460px) { .panel { padding: 12px; gap: 8px; } .panel__title { font-size: 22px; margin-bottom: 4px; } .panel__row { grid-template-columns: repeat(3, 1fr); }
   .panel-wrap:not(.panel-wrap--band) .panel { width: min(92vw, 580px); }
   .panel__row .btn { --cap: 22px; height: 46px; min-width: 0; padding: 0 calc(var(--cap) + 2px) 3px; font-size: 15px; white-space: nowrap; } }
@@ -156,7 +144,12 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 @media (max-height: 460px) { .final { padding-bottom: calc(3vh + var(--safe-b)); } }
 /* ---------- loading / boot ---------- */
 .loading { position: fixed; left: 50%; bottom: 18vh; z-index: 60; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; font-family: var(--display); font-weight: 500; letter-spacing: .3em; text-transform: uppercase; font-size: 14px; transition: opacity .3s ease-out; }
-.loading__bar { width: 200px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .2); overflow: hidden; }
+.loading__bar { position: relative; width: 200px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .2); overflow: hidden; }
+/* while the game script downloads (before any progress), a soft light slides along the bar so it never looks stuck */
+.loading__bar::after { content: ''; position: absolute; left: 0; top: 0; width: 30%; height: 100%; background: rgba(255, 255, 255, .55); transform: translateX(-100%); animation: loading-slide 1.3s ease-in-out infinite; }
+@keyframes loading-slide { to { transform: translateX(340%); } }
+body:not(.is-booting) .loading__bar::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .loading__bar::after { animation: none; opacity: 0; } }
 .loading__bar i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .2s ease-out; }
 body:not(.is-booting) .loading { opacity: 0; pointer-events: none; }
 .resume-tap { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: rgba(3, 12, 16, .5); font-family: var(--display); font-size: 18px; font-weight: 500; letter-spacing: .3em; text-transform: uppercase; cursor: pointer; }
@@ -179,22 +172,20 @@ html.reduce-motion .vw.is-dim { transform: none; opacity: .3; }
 .dev__toggle { background: #E0458B; }
 .dev__list { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; max-height: 70vh; overflow: auto; }
 
-/* run failure: a red glow round the screen's edges, and the result as one band across the bottom; the scene stays
+/* run failure: a deep navy shade round the screen's edges (never red), and the result as one band across the bottom; the scene stays
    in view above it (no dim, no blur) */
-.fail-glow { position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; background: radial-gradient(farthest-corner at 50% 40%, rgba(230, 30, 54, 0) 30%, rgba(226, 28, 52, .3) 62%, rgba(196, 12, 40, .78) 100%); box-shadow: inset 0 0 140px 24px rgba(214, 20, 46, .55); }
-/* passing a portal: a soft white bloom from the middle of the screen */
+.fail-glow { position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; background: radial-gradient(farthest-corner at 50% 40%, rgba(12, 20, 64, 0) 30%, rgba(12, 20, 64, .32) 62%, rgba(6, 10, 40, .8) 100%); box-shadow: inset 0 0 140px 24px rgba(10, 16, 56, .55); }
 .ghost-hand { position: fixed; left: 0; top: 0; z-index: 35; width: 0; height: 0; pointer-events: none; }
 .ghost-hand[hidden] { display: none; }
 .ghost-hand__in { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transform-origin: 0 0; will-change: transform, opacity; }
 .ghost-hand__svg { position: absolute; left: -36px; top: -7px; width: 92px; height: 108px; overflow: visible; filter: drop-shadow(0 8px 8px rgba(6, 24, 48, .4)); }
 .panel-wrap--band { place-items: end stretch; padding: 0; background: transparent; backdrop-filter: none; }
-.panel-wrap--band .panel { border-radius: 0; width: 100%; max-width: none; max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px 40px; padding: 22px calc(40px + var(--safe-r)) calc(22px + var(--safe-b)) calc(40px + var(--safe-l)); box-sizing: border-box; background: linear-gradient(180deg, rgba(196, 22, 44, .9), rgba(150, 10, 32, .94)); box-shadow: 0 -1px 0 rgba(255, 160, 170, .35); }
+.panel-wrap--band .panel { border-radius: 0; width: 100%; max-width: none; max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px 40px; padding: 22px calc(40px + var(--safe-r)) calc(22px + var(--safe-b)) calc(40px + var(--safe-l)); box-sizing: border-box; background: linear-gradient(180deg, rgba(27, 58, 140, .94), rgba(14, 30, 84, .96)); /* deep navy, never red */ box-shadow: 0 -1px 0 rgba(255, 160, 170, .35); }
 .panel-wrap--band .panel__title { margin: 0; text-align: left; font-size: clamp(26px, 4vw, 44px); letter-spacing: .14em; text-indent: 0; }
 .band__stats { display: flex; flex-direction: column; gap: 2px; }
 .band__stats .panel__stat { text-align: left; font-size: 18px; }
 .band__stats .panel__stat--muted { font-size: 15px; }
 .band__actions { display: flex; align-items: center; }
-.panel-wrap--band .btn--primary { color: #8E0E26; }
 @media (max-width: 720px) {
   .panel-wrap--band .panel { grid-template-columns: 1fr; gap: 10px; padding: 18px calc(20px + var(--safe-r)) calc(20px + var(--safe-b)) calc(20px + var(--safe-l)); }
   .panel-wrap--band .panel__title, .band__stats .panel__stat { text-align: center; }
