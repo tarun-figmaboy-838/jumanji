@@ -49,6 +49,8 @@ const FAN = [0, 1.5, -1.5, 3, -3].map(a => (a * Math.PI) / 180)
 const MUZZLE = new THREE.Vector3(0.22, -0.24, -0.8)
 /** the success moment (the right-answer chime and confetti) plays out before the hold */
 const CONFIRM_SEC = 0.73
+/** the open-sky barrel roll: one full turn over about this long (s) at cruising speed */
+const ROLL_SEC = 7
 /** with narration off: how long the solved equation stays before the 500 ms hold */
 const SILENT_READ_SEC = 1.8
 /** the camera stops this far before a closed entrance until its pairs are clear */
@@ -1192,15 +1194,20 @@ export class Game implements InputTarget {
     return a * Math.sin((2 * Math.PI * t) / p + (k % 2 ? Math.PI : 0)) * env
   }
 
-  /** the open sky: the camera makes one slow, full 360 degree barrel roll through it, easing in from its first portal
-   *  wall and out by its last (3-9 s, by the stretch's length), so the horizon is level at both walls and at every
-   *  gate; every other run rolls the other way. Taps still aim true (they unproject through the rolled camera) */
+  /** the open sky: the camera makes one slow, full 360 degree barrel roll there, about ROLL_SEC long at cruising speed
+   *  (a short stretch lends it the rooms either side, through its portal walls), easing in and out, centred on the
+   *  stretch and clear of both gates, so the horizon is level at every gate; every other run rolls the other way.
+   *  Taps still aim true (they unproject through the rolled camera) */
   private skyRoll(): number {
     const run = this.route.runs[this.runIdx]
     if (!run || this.runT <= 0) return 0
     const sky = this.route.open.find(([a]) => a > run.gateS && a < run.nextGateS)
-    if (!sky || this.camS <= sky[0] || this.camS >= sky[1]) return 0
-    return (this.runIdx % 2 ? -1 : 1) * Math.PI * 2 * smooth((this.camS - sky[0]) / (sky[1] - sky[0]))
+    if (!sky) return 0
+    const minS = run.gateS + run.v, maxS = run.stopS - run.v * 1.5
+    const L = Math.min(maxS - minS, Math.max(sky[1] - sky[0], run.v * ROLL_SEC))
+    const a = Math.max(minS, Math.min(maxS - L, (sky[0] + sky[1]) / 2 - L / 2))
+    if (L <= 0 || this.camS <= a || this.camS >= a + L) return 0
+    return (this.runIdx % 2 ? -1 : 1) * Math.PI * 2 * smooth((this.camS - a) / L)
   }
 
   /** run failure: the game view. The camera swings up, back and out to one side round a point on the road ahead,

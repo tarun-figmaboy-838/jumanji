@@ -47,17 +47,8 @@ export interface Obstacle {
   absorb?(u: GlassUnit): boolean
   /** cut its glass to this prism outline */
   setShape?(kind: ShapeKind): void
-  /** it stands in the open sky with no deck under it: feet and ground shadows go, posts reach down into the drop */
+  /** it stands in the open sky with no deck under it: on a floating island of its own (ground shadows go) */
   openAir?(): void
-}
-
-/** a post that stood on the deck (bottom at y 0, top at `top`) now reaches down into the drop below; its box too */
-function postToDrop(post: THREE.Mesh, top: number, box: Box): void {
-  const DROP = 22
-  post.scale.y = (top + DROP) / top
-  post.position.y = (top - DROP) / 2
-  box.cy = (top - DROP) / 2
-  box.hv = (top + DROP) / 2
 }
 
 const SHEET_HALF = { x: 2.11, y: 1.28, z: 0.041 }
@@ -93,7 +84,7 @@ function shadowQuad(mats: Materials, w: number, d: number): THREE.Mesh {
  *  track's) over a tapered crystal keel that ends in a glowing point, so it reads as a floating piece of the course */
 const ISLAND = { w: 5.0, d: 1.5, t: 0.2, keel: 1.1 }
 let islandParts: { slab: THREE.BufferGeometry; keel: THREE.BufferGeometry; edge: THREE.BufferGeometry; tip: THREE.BufferGeometry } | null = null
-function floatingIsland(mats: Materials): THREE.Group {
+function floatingIsland(mats: Materials, w: number = ISLAND.w, d: number = ISLAND.d): THREE.Group {
   if (!islandParts) {
     // a square frustum turned to face the slab's sides, stretched to its outline, flat-shaded
     const keel = new THREE.CylinderGeometry(Math.SQRT2 / 2, 0.1, ISLAND.keel, 4, 1).rotateY(Math.PI / 4).toNonIndexed()
@@ -109,10 +100,15 @@ function floatingIsland(mats: Materials): THREE.Group {
   }
   const g = new THREE.Group()
   const accent = mats.byName('Accent')
-  g.add(new THREE.Mesh(islandParts.slab, mats.byName('Glacier')), new THREE.Mesh(islandParts.keel, mats.byName('Facet')))
+  // other sizes stretch the slab, keel and edges (not the tip)
+  const kx = w / ISLAND.w, kz = d / ISLAND.d
+  const slab = new THREE.Mesh(islandParts.slab, mats.byName('Glacier')), keel = new THREE.Mesh(islandParts.keel, mats.byName('Facet'))
+  slab.scale.set(kx, 1, kz); keel.scale.set(kx, 1, kz)
+  g.add(slab, keel)
   for (const sz of [-1, 1]) {
     const e = new THREE.Mesh(islandParts.edge, accent)
-    e.position.set(0, -0.03, sz * (ISLAND.d / 2 + 0.01))
+    e.position.set(0, -0.03, sz * (d / 2 + 0.01))
+    e.scale.x = kx
     g.add(e)
   }
   g.add(new THREE.Mesh(islandParts.tip, accent))
@@ -239,7 +235,8 @@ export class PaneObstacle implements Obstacle {
   x(): number { return this.curX }
   openAir(): void {
     // a standing pane keeps its feet and rides its own small island of deck, bobbing gently in the open; a hanging
-    // shutter's posts rise out of the drop
+    // shutter's gantry stands on a long island of its own, under both posts (posts dangling into the drop looked
+    // detached)
     if (this.kind === 'pane') {
       this.air = true
       const u = this.units[0]
@@ -248,7 +245,12 @@ export class PaneObstacle implements Obstacle {
       this.islandBox = axisBox(this.cx, -ISLAND.t / 2, -this.s, ISLAND.w / 2, ISLAND.t / 2, ISLAND.d / 2)
       this.solids.push(this.islandBox)
     }
-    for (const st of this.stands) { st.foot.visible = false; st.sh.visible = false; postToDrop(st.post, 3.24, st.box) }
+    if (this.stands.length) {
+      const w = 3.62 * 2 + 0.6, d = 0.9
+      this.group.add(floatingIsland(this.mats, w, d))
+      this.solids.push(axisBox(0, -ISLAND.t / 2, -this.s, w / 2, ISLAND.t / 2, d / 2))
+      for (const st of this.stands) st.sh.visible = false
+    }
   }
 
   /** cut the sheet to a prism: a thick bevelled crystal in that outline; feet go under its base, hangers on its top */
@@ -323,7 +325,7 @@ export class RotorObstacle implements Obstacle {
   /** machinery that turns with arm 0 (rotation = angle x ratio) */
   private gears: { m: THREE.Object3D; k: number }[] = []
 
-  constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials) {
+  constructor(readonly data: PlacedObstacle, gltf: GLTF, private mats: Materials) {
     this.id = data.id
     this.s = data.s
     this.hubX = data.hubXM ?? -2.45
@@ -392,10 +394,12 @@ export class RotorObstacle implements Obstacle {
   }
   x(): number { return this.hubX }
   openAir(): void {
-    // the wheel's post rises out of the drop behind it; no foot, no shadow
-    this.stand.foot.visible = false
+    // the wheel's post stands on a small island of its own behind it (a post into the drop looked detached)
     this.stand.sh.visible = false
-    postToDrop(this.stand.post, this.hubY + 0.1, this.postBox)
+    const isl = floatingIsland(this.mats, 1.3, 1.1)
+    isl.position.set(this.hubX, 0, -0.8)
+    this.group.add(isl)
+    this.solids.push(axisBox(this.hubX, -ISLAND.t / 2, -this.s + 0.8, 0.65, ISLAND.t / 2, 0.55))
   }
   /** each arm becomes a long prism crystal in this outline (the kit's rectangular trims go) */
   setShape(kind: ShapeKind): void {
