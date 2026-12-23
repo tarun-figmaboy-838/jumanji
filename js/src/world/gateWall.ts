@@ -411,11 +411,13 @@ export class GateWall {
         this.followers.push(e => { cw.position.y = 3.9 - e * 3.3 })
       }
     } else if (kind === 4) {
-      // the balance: a wheel in each jamb turns as the halves part
+      // the balance: a spoked steel wheel in each jamb turns as the halves part
       for (const sd of [-1, 1]) {
         const w = new THREE.Group()
-        w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.07, 24).rotateX(Math.PI / 2), steel))
-        w.add(new THREE.Mesh(merge([box(0.54, 0.05, 0.02, 0, 0, 0.045, '#FFFFFF'), box(0.05, 0.54, 0.02, 0, 0, 0.045, '#FFFFFF')]), glow))
+        w.add(new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), steel))
+        w.add(new THREE.Mesh(merge([0, 1, 2].map(i => box(0.52, 0.045, 0.03, 0, 0, 0, '#5C86B4').rotateZ(i * Math.PI / 3))), steel))
+        w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 16).rotateX(Math.PI / 2), steel))
+        w.add(new THREE.Mesh(new THREE.CircleGeometry(0.035, 16).translate(0, 0, 0.032), glow))
         w.position.set(sd * (WALL_HALF_W + 0.25), CY, JAMB_Z + 0.05)
         this.group.add(w)
         this.followers.push(e => { w.rotation.z = -sd * e * Math.PI * 2.2 })
@@ -427,12 +429,13 @@ export class GateWall {
       // the hinges' knuckles on both jambs
       this.group.add(new THREE.Mesh(merge([-1, 1].flatMap(sd => [0.7, 2.5, 4.3].map(y => box(0.14, 0.42, 0.12, sd * (WALL_HALF_W + 0.09), y, JAMB_Z + 0.06, '#2A4E78')))), steel))
     } else if (kind === 8) {
-      // eight lock pins, two across each joint, withdrawn in pairs at the unlatch
+      // eight steel lock pins, two across each joint out by the corners (clear of the drawing), withdrawn in pairs
       const C: V2 = [0, CY]
       for (const [ex, ey] of [[-X, 0], [X, 0], [-X, Y], [X, Y]] as V2[]) {
         const dx = ex - C[0], dy = ey - C[1]
-        for (const f of [0.32, 0.66]) {
-          const pin = new THREE.Mesh(merge([box(0.34, 0.08, 0.05, 0, 0, 0, '#9FE8FF')]), glow)
+        for (const f of [0.74, 0.9]) {
+          const pin = new THREE.Mesh(merge([box(0.3, 0.09, 0.05, 0, 0, 0, '#2A4E78')]), steel)
+          pin.add(new THREE.Mesh(merge([box(0.2, 0.025, 0.01, 0, 0, 0.03, '#FFFFFF')]), glow))
           pin.position.set(C[0] + dx * f, C[1] + dy * f, SLAB_D / 2 + 0.03)
           pin.rotation.z = Math.atan2(dy, dx) + Math.PI / 2
           this.group.add(pin)
