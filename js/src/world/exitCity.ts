@@ -2,8 +2,9 @@
 // collar with a lit inner edge (it hides the modules' cut ends and reads as the way out); seen from inside, the opening
 // glows with the daylight beyond (a veil of light that thins as the drone nears it, so the sky and the city open up)
 // and that light pools on the floor of the last stretch. Beyond it the drone comes out inside the crystal city, in the
-// open air: floating districts stand either side of it with their towers rising high over its eye, a skyline ring
-// beyond them, the far city spread to the haze and lower districts under it (built by the same hand as the title's
+// open air, on an avenue of floating districts lining the way ahead on both sides (their towers rising high over its
+// eye, converging on the capital at its end), more out to the sides, a skyline ring, the far city spread to the haze
+// and lower districts under it (built by the same hand as the title's
 // city, js/src/world/city.ts), traffic circling them (the nearest streams at the drone's own height), and deep under it all the title's own crystal world (sky, sun, aurora,
 // the faceted plain with its spires, js/src/world/crystalWorld.ts), lent by the facility while the drone is out here
 // and handed back after, centred under the mouth. Drawn only for the ending.
@@ -17,23 +18,27 @@ import { OUT_M, RISE_M } from '../core/ending.ts'
 import { merge, paint, profile, ring } from './tunnel.ts'
 
 /** where the districts stand, as seen from the mouth: each slot an arc (rad, either side of straight ahead), a reach
- *  (m), the top of its rock (m: the drone rests at about 3 m) and its central tower's height and its rock's radius (m).
- *  The drone comes out inside the city: the nearest pair stands at a wide screen's edges with its towers rising off the
- *  top of the frame, a pair nearer the middle keeps a phone's narrow view framed too, more stand out to the sides, a
- *  ring beyond carries the skyline over the horizon, the far city spreads to the haze, and lower districts under the
- *  drone's eye keep the depth below it */
+ *  (m), the top of its rock (m: the drone rests at about 3 m) and its landmark's height and its rock's radius (m).
+ *  The drone comes out inside the city, on an avenue: districts line the way ahead on both sides (about 40 m out
+ *  either side, converging on the capital at its end), their towers rising off the top of the frame near by, more
+ *  stand out to the sides, a skyline ring and the far city fill the horizon all round, and lower districts under the
+ *  drone's eye are the streets far below */
 const SLOTS: [number, number, number, number, number, number, number, number, number, number, number][] = [
   // count, arc from, arc to, reach from, reach to, rock top from, to, tower from, to, radius from, to
-  [1, -0.95, -0.62, 48, 70, -34, -26, 78, 96, 15, 19], [1, 0.62, 0.95, 52, 74, -34, -26, 78, 96, 15, 19],
-  [1, -0.46, -0.3, 92, 130, -38, -30, 70, 88, 13, 17], [1, 0.3, 0.46, 96, 135, -38, -30, 70, 88, 13, 17],
-  [2, -1.3, -0.95, 70, 140, -40, -30, 64, 84, 13, 17], [2, 0.95, 1.3, 70, 140, -40, -30, 64, 84, 13, 17],
-  [6, -0.9, 0.9, 170, 330, -50, -36, 56, 76, 11, 16],
-  [9, -1.1, 1.1, 340, 700, -62, -42, 52, 74, 10, 16],
-  [4, -0.75, 0.75, 80, 220, -86, -70, 30, 42, 9, 13], [2, -0.2, 0.2, 95, 170, -70, -60, 34, 44, 10, 13],
+  // the avenue, pair by pair, then the capital at its end
+  [1, -0.95, -0.62, 44, 62, -30, -22, 80, 98, 15, 18], [1, 0.62, 0.95, 46, 64, -30, -22, 80, 98, 15, 18],
+  [1, -0.42, -0.32, 95, 115, -32, -24, 74, 92, 14, 17], [1, 0.32, 0.42, 95, 115, -32, -24, 74, 92, 14, 17],
+  [1, -0.27, -0.2, 160, 185, -36, -28, 70, 88, 13, 16], [1, 0.2, 0.27, 160, 185, -36, -28, 70, 88, 13, 16],
+  [1, -0.19, -0.14, 235, 265, -40, -30, 66, 84, 13, 16], [1, 0.14, 0.19, 235, 265, -40, -30, 66, 84, 13, 16],
+  [1, -0.02, 0.02, 380, 400, -52, -48, 84, 92, 20, 22],
+  // out to the sides
+  [3, -1.35, -0.95, 60, 160, -40, -28, 64, 84, 13, 17], [3, 0.95, 1.35, 60, 160, -40, -28, 64, 84, 13, 17],
+  // the skyline ring and the far city to the haze
+  [10, -1.1, 1.1, 200, 380, -50, -36, 56, 80, 11, 16],
+  [14, -1.2, 1.2, 400, 760, -62, -42, 52, 78, 10, 16],
+  // the city under the drone
+  [8, -0.9, 0.9, 60, 240, -86, -62, 30, 46, 9, 13],
 ]
-/** the calm wedge straight ahead, behind the prize and the result (rad, m): kept clear of any district whose towers
- *  rise past the drone's eye (the low ones under it may stand there) */
-const CALM = { a: 0.22, d: 260 }
 /** the band round the drone's eye the traffic keeps out of (m), and how near its rest a stream may pass (m): a stream
  *  at eye height or close by shows as loose bars of light */
 const EYE_BAND = 7, TRAFFIC_CLEAR = 48
@@ -110,7 +115,7 @@ export class ExitCity {
     mouth.add(veil, pool)
     this.disposables.push(this.veil, veil.geometry, this.pool, poolTex, pool.geometry)
 
-    // ---- the floating districts round the drone (SLOTS): the wedge straight ahead is kept calm behind the prize
+    // ---- the floating districts round the drone (SLOTS): an avenue of them ahead, the city all round and under it
     const rnd = mulberry32(41)
     const city = new CityBuilder(rnd)
     const isles: Isle[] = []
@@ -119,8 +124,7 @@ export class ExitCity {
         const a = a0 + rnd() * (a1 - a0), d = d0 + rnd() * (d1 - d0)
         const x = Math.sin(a) * d, z = -mouthS - Math.cos(a) * d
         const R = r0 + rnd() * (r1 - r0)
-        if (Math.abs(a) < CALM.a && d < CALM.d && t1 + h1 > 0) continue
-        if (isles.some(o => Math.hypot(o.x - x, o.z - z) < o.R + R + 26)) continue
+        if (isles.some(o => Math.hypot(o.x - x, o.z - z) < o.R + R + 10)) continue
         const top = t0 + rnd() * (t1 - t0), spin = rnd() * Math.PI, H0 = h0 + rnd() * (h1 - h0)
         isles.push({ x, z, R, top, H0 })
         city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length, d > 300)
