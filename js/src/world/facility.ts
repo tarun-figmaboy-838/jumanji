@@ -112,6 +112,28 @@ function metal(color: string, rough: number, metalness: number, vertexColors = f
   return m
 }
 
+/** the title prism's halo: its colour (warm gold) and its size (in the prism's own units; the crystal spans ~19) */
+const HALO_GOLD = '#FFC63D', HALO_SIZE = 44
+/** the title prism's halo: a soft radial light, white-gold at its heart (hidden behind the crystal), a gold rim, then
+ *  gone (neutral here: tinted by HALO_GOLD) */
+function haloTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const g = c.getContext('2d')!
+  const r = g.createRadialGradient(128, 128, 0, 128, 128, 128)
+  r.addColorStop(0, 'rgba(255,255,255,1)')
+  r.addColorStop(0.3, 'rgba(255,255,255,0.9)')
+  r.addColorStop(0.4, 'rgba(255,255,255,0.62)')
+  r.addColorStop(0.52, 'rgba(255,255,255,0.3)')
+  r.addColorStop(0.66, 'rgba(255,255,255,0.1)')
+  r.addColorStop(0.82, 'rgba(255,255,255,0.025)')
+  r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r
+  g.fillRect(0, 0, 256, 256)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
 /** the chamber's glow far below: a soft radial light, cyan at its heart, violet, then gone */
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
@@ -598,22 +620,25 @@ export class Facility {
     this.near.add(monoMesh)
 
     // ---- the title prism: a large solid crystal suspended beside the facility, cut in bevelled facets. Each facet
-    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): deep sapphire to ice-white, with a
-    // light sweep across each facet (prismCrystal); its edges are cut in light
+    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): golden citrine, amber-gold to warm
+    // white, with a light sweep across each facet (prismCrystal), so the hero stands out from the blue world; its
+    // edges are cut in warm white-gold light
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
     const pg = prismGeometry(outline, 9, 1.15)
     const prismMat = prismCrystal()
     const body = new THREE.Mesh(pg, prismMat)
     const edgeGeo = new THREE.EdgesGeometry(pg, 12)
-    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 1, fog: false }))
+    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#FFF0C4', transparent: true, opacity: 1, fog: false }))
     this.prismSpin.add(body, edges)
     this.prismEdges = edges.material as THREE.LineBasicMaterial
-    // a minimal pulse of light round it: a soft halo behind the crystal breathing slowly with its edges (held at
-    // rest with reduced motion)
-    const haloTex = glowTexture()
-    this.prismHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: '#8FD0FF', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
-    this.prismHalo.scale.setScalar(34)
+    // a soft warm glow round it: a camera-facing halo of gold light (a radial gradient drawn here), hung behind the
+    // whole crystal (the group faces the lens, +z towards it) so it rims the silhouette and never veils a facet;
+    // it breathes slowly with the edges (held at rest with reduced motion)
+    const haloTex = haloTexture()
+    this.prismHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: HALO_GOLD, transparent: true, opacity: 0.8, depthWrite: false, fog: false }))
+    this.prismHalo.scale.setScalar(HALO_SIZE)
+    this.prismHalo.position.z = -10
     this.prismHalo.renderOrder = -1
     this.prism.add(this.prismHalo)
     this.disposables.push(pg, prismMat, edgeGeo, edges.material as THREE.Material, haloTex, this.prismHalo.material)
@@ -643,7 +668,7 @@ export class Facility {
     }
     // the prism's glow: one slow breath every 2.8 s
     const breath = reduced ? 0.5 : 0.5 - 0.5 * Math.cos((this.time * Math.PI * 2) / 2.8)
-    if (this.prismHalo) { this.prismHalo.material.opacity = 0.16 + 0.2 * breath; this.prismHalo.scale.setScalar(32 + 3 * breath) }
+    if (this.prismHalo) { this.prismHalo.material.opacity = 0.68 + 0.24 * breath; this.prismHalo.scale.setScalar(HALO_SIZE - 2 + 4 * breath) }
     if (this.prismEdges) this.prismEdges.opacity = 0.7 + 0.3 * breath
     if (!reduced) {
       this.reactorRings.forEach((r, i) => { r.rotation.y += dt * (0.25 + i * 0.12); r.rotation.x += dt * 0.08 * (i - 1) })

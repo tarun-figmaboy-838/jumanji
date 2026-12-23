@@ -237,9 +237,9 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
   vec4 a = textureLod(tex, uv + texel * vec2(-1.6, 1.6), ETCH_LOD);
   vec4 b = textureLod(tex, uv + texel * vec2(1.6, -1.6), ETCH_LOD);
   vec4 g = etchSoft(tex, uv, texel, 2.6 + uEtchBoost);
-  // the bed: a wide, soft darkening of the crystal that follows every mark's shape (never a box), so pale marks keep
+  // the bed: a faint, tight darkening of the crystal that follows every mark's shape (never a box), so pale marks keep
   // their contrast where the wall is bright; it comes and goes with its element
-  vec4 bd = etchSoft(tex, uv, texel, 4.4 + uEtchBoost);
+  vec4 bd = etchSoft(tex, uv, texel, 3.0 + uEtchBoost);
   // the nearest element, exact (see nearestIds), or -1 where the layer has none
   vec4 nn = textureLod(ids, uv, 0.0);
   float near = nn.g > 0.5 ? floor(nn.r * 63.75) : -1.0;
@@ -248,7 +248,7 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
     // faded out toward the layer's own edges (in texels), so it never shows a straight cut
     vec2 te = min(uv, 1.0 - uv) / texel;
     float edge = smoothstep(0.0, 14.0 * exp2(uEtchBoost), min(te.x, te.y));
-    col *= 1.0 - 0.36 * smoothstep(0.0, 0.32, bd.r) * etchLook(base, bid, 1.0).a * keep * edge;
+    col *= 1.0 - 0.16 * smoothstep(0.0, 0.32, bd.r) * etchLook(base, bid, 1.0).a * keep * edge; // faint and tight: a wide one reads as blur
   }
   if (max(max(s.r, g.r), max(a.r, b.r)) < 0.004 || keep <= 0.0) return;
   // which element a pixel belongs to, read where it is drawn most fully: on a line's soft edge the 8-bit id is too faint
@@ -268,8 +268,8 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
       float nid = mid;
       vec4 cn = etchLook(base, nid, mt);
       float line = etchState(base + nid, 0.75).b;
-      // words keep a fine shadow; a crystal line has almost none (it glows instead)
-      col *= 1.0 - mix(0.34, 0.1, line) * n.r * (1.0 - s.r) * cn.a * keep;
+      // words keep a fine shadow; a crystal rod is set in a crisp dark outline (its bevel's foot)
+      col *= 1.0 - mix(0.34, 0.5, line) * n.r * (1.0 - s.r) * cn.a * keep;
     }
     if (g.r > 0.004) {
       float gid = near >= 0.0 ? near : floor(g.b / g.r * 63.75);
@@ -278,7 +278,7 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
       // faded in smoothly from nothing (a threshold would follow the blurred layer's 8-bit steps as a jagged fringe)
       float sure = smoothstep(0.004, 0.07, g.r);
       // a neon crystal line lights the glass round it in its own colour: a tight glow and a wide soft one
-      col += cg.rgb * (min(1.0, g.r * 2.2) * 0.62 + min(1.0, bd.r * 1.8) * 0.22) * (1.0 - s.r) * cg.a * line * keep * sure;
+      col += cg.rgb * min(1.0, g.r * 2.2) * 0.06 * (1.0 - s.r) * cg.a * line * keep * sure; // a faint breath of light only: a halo would blur the cut
     }
   }
   if (s.r < 0.02) return;
@@ -289,12 +289,21 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
   float toL = clamp(s.r - a.r, 0.0, 1.0), awayL = clamp(s.r - b.r, 0.0, 1.0);
   vec3 mark;
   if (etchState(base + id, 0.75).b > 0.5) {
-    // a shiny crystal rod: a white-hot core, its colour saturated toward the edges, the facet toward the light
-    // glinting white and the far facet deeper
-    vec3 neon = min(c.rgb * 1.3, vec3(1.0));
-    mark = mix(neon, vec3(1.0), 0.5 * smoothstep(0.55, 1.0, s.r));
-    mark = mix(mark, vec3(1.0), toL * 0.55);
-    mark = mix(mark, neon * 0.8, awayL * 0.6);
+    // a cut crystal rod: a narrow white ridge down its middle and a bevelled facet either side, the one facing the
+    // key light (upper left) pale and bright, the other deep and saturated. Which way is across the rod comes from
+    // the layer itself, read either side of the pixel at about two thirds of the rod's half width
+    float d = 3.5 * exp2(uEtchBoost), lo = 0.6 + uEtchBoost;
+    float qR = textureLod(tex, uv + vec2(texel.x * d, 0.0), lo).r, qL = textureLod(tex, uv - vec2(texel.x * d, 0.0), lo).r;
+    float qU = textureLod(tex, uv + vec2(0.0, texel.y * d), lo).r, qD = textureLod(tex, uv - vec2(0.0, texel.y * d), lo).r;
+    vec2 gq = vec2(qR - qL, qU - qD);
+    float gl = length(gq);
+    float across = smoothstep(0.03, 0.22, gl);
+    float lit = gl > 1e-3 ? dot(-gq / gl, normalize(vec2(-0.6, 0.8))) : 0.0;
+    // the line's own hue, saturated (cubed), so a pale cyan side cuts as a clear blue crystal and an arc as violet
+    vec3 hue = min(c.rgb * c.rgb * c.rgb * 1.15, vec3(1.0));
+    vec3 facet = mix(hue * 0.62, mix(hue, vec3(1.0), 0.38), 0.5 + 0.5 * lit);
+    vec3 ridge = mix(hue, vec3(1.0), 0.86);
+    mark = mix(ridge, facet, across);
   } else {
     mark = c.rgb * (1.0 - 0.5 * toL) + vec3(1.0) * awayL * 0.3;
   }
@@ -311,10 +320,11 @@ void etchFrost(vec2 p, float keep, vec3 tint, inout vec3 col) {
   vec4 c = etchLook(${ETCH_IDS.toFixed(1)}, id, 0.0);
   float thin = etchState(${ETCH_IDS.toFixed(1)} + id, 0.75).b;
   // an angle's wedge: a soft fill in its own colour under the arc line
-  if (thin > 0.5) { col = mix(col, c.rgb, 0.3 * c.a * s.r * keep); return; }
+  if (thin > 0.5) { col = mix(col, c.rgb * c.rgb * 0.95, 0.55 * c.a * smoothstep(0.35, 0.65, s.r) * keep); return; } // a crisp-edged wedge
   float rim = clamp((1.0 - textureLod(uEtch2, uv, 3.0 + uEtchBoost).r) * 2.4, 0.0, 1.0) * s.r;
-  // a subtle inset: the crystal a little deeper inside the drawing (never a milky block), a fine lit bevel at its edge
-  vec3 pane = col * 0.8 + c.rgb * 0.04 + mix(c.rgb, vec3(1.0), 0.4) * rim * 0.2;
+  // a flat frosted crystal plate inside the drawing, a touch lighter than the wall (never a milky block), with a fine
+  // lit bevel just inside its edge
+  vec3 pane = col * 0.86 + mix(c.rgb, vec3(1.0), 0.5) * 0.07 + mix(c.rgb, vec3(1.0), 0.4) * rim * 0.2;
   col = mix(col, pane, c.a * s.r * keep);
 }
 // the proof drains out to the latches at both jambs: the engraving goes from the centre outward behind a bright front

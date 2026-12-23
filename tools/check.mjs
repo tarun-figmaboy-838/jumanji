@@ -9,7 +9,7 @@ const en = JSON.parse(read('locales/locales.json')).en
 const diagrams = JSON.parse(read('js/src/content/diagrams.json'))
 const say = o => en[o.key].replace('{n}', o.n)
 const { gates, runs, economy: e } = data
-assert.deepEqual(gates.map(g => say(g.options[g.correctIndex])), ['A', 'A', 'B', '70°', '27 cm', '30°', '10 cm', '12 cm'])
+assert.deepEqual(gates.map(g => say(g.options[g.correctIndex])), ['A', 'A', 'B', '70°', '27 cm', '10 cm', '12 cm', '30°'])
 assert.deepEqual(gates.map(g => g.difficulty), ['easy', 'easy', 'easy', 'medium', 'medium', 'hard', 'hard', 'hard'])
 assert.deepEqual(gates.map(g => g.screen), [5, 7, 9, 11, 13, 15, 17, 19])
 assert.deepEqual(runs.map(r => r.screen), [6, 8, 10, 12, 14, 16, 18])

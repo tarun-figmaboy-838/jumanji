@@ -129,7 +129,9 @@ export class EtchPainter {
       const S = (q: Pt): Pt => [m.ox + (q[0] - m.cx) * m.k, m.oy + (q[1] - m.cy) * m.k]
       const outline = fig.outline()
       if (fig.face && outline) { const i = next(fig.face, 'face'); fillPoly(c2, outline.map(S), i) }
-      for (const { prim, els } of fig.els) this.paintPrim(c1, c2, prim, els, S, m.k, false, next)
+      // angle arcs first, so the sides are cut over their ends and an arc never crosses a side
+      const arcsFirst = [...fig.els].sort((u, v) => Number(v.prim.t === 'arc') - Number(u.prim.t === 'arc'))
+      for (const { prim, els } of arcsFirst) this.paintPrim(c1, c2, prim, els, S, m.k, false, next)
       // a mark copied from a part: where it is hidden or not drawn in yet, that part shows
       for (const { prim, els } of fig.markParts) this.paintPrim(c1, c2, prim, els, S, m.k, true, next, fig.els.find(e => samePrim(e.prim, prim))?.els)
       fig.el.querySelectorAll<HTMLElement>('.dg-text').forEach(el => {
@@ -206,8 +208,13 @@ export class EtchPainter {
           c2.beginPath(); c2.moveTo(c[0], c[1]); c2.arc(c[0], c[1], r, a0, a1); c2.closePath(); c2.fill()
         }
         const i = next(els[0], 'arc', base?.[0])
-        c1.strokeStyle = idStyle(i, 0); c1.lineWidth = Math.max(3, 4.5 * k * 1.1) + (mark ? Math.max(2, 3 * k) : 0); c1.lineCap = 'round'
-        c1.beginPath(); c1.arc(c[0], c[1], r, a0, a1); c1.stroke()
+        const lw = Math.max(3, 4.5 * k * 1.1) + (mark ? Math.max(2, 3 * k) : 0)
+        // kept inside its angle: cut off square where it meets each side, never poking out past them
+        c1.save()
+        c1.beginPath(); c1.moveTo(c[0], c[1]); c1.arc(c[0], c[1], r + lw, a0, a1); c1.closePath(); c1.clip()
+        c1.strokeStyle = idStyle(i, 0); c1.lineWidth = lw; c1.lineCap = 'butt'
+        c1.beginPath(); c1.arc(c[0], c[1], r, a0 - 0.2, a1 + 0.2); c1.stroke()
+        c1.restore()
         break
       }
       case 'region': if (els[0]) fillPoly(c2, p.pts.map(S), next(els[0], 'fill', base?.[0])); break

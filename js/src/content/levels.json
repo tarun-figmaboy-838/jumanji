@@ -112,8 +112,8 @@
         ],
         [
           70,
-          30,
-          80
+          80,
+          30
         ]
       ],
       "working": [
@@ -234,42 +234,6 @@
       "screen": 15,
       "slide": 16,
       "difficulty": "hard",
-      "question": "g6Question",
-      "options": [
-        {
-          "key": "degValue",
-          "n": 30
-        },
-        {
-          "key": "degValue",
-          "n": 45
-        },
-        {
-          "key": "degValue",
-          "n": 60
-        }
-      ],
-      "correctIndex": 0,
-      "diagrams": [
-        "g06"
-      ],
-      "hints": [
-        "g6Hint1",
-        "g6Hint2"
-      ],
-      "working": [
-        "g6Work"
-      ],
-      "release": {
-        "dir": "up",
-        "sec": 1.4
-      }
-    },
-    {
-      "id": "G07",
-      "screen": 17,
-      "slide": 18,
-      "difficulty": "hard",
       "question": "g7Question",
       "options": [
         {
@@ -298,14 +262,14 @@
         "g7Work2"
       ],
       "release": {
-        "dir": "down",
-        "sec": 1.5
+        "dir": "up",
+        "sec": 1.4
       }
     },
     {
-      "id": "G08",
-      "screen": 19,
-      "slide": 20,
+      "id": "G07",
+      "screen": 17,
+      "slide": 18,
       "difficulty": "hard",
       "question": "g8Question",
       "options": [
@@ -333,6 +297,42 @@
       "working": [
         "g8Work1",
         "g8Work2"
+      ],
+      "release": {
+        "dir": "down",
+        "sec": 1.5
+      }
+    },
+    {
+      "id": "G08",
+      "screen": 19,
+      "slide": 20,
+      "difficulty": "hard",
+      "question": "g6Question",
+      "options": [
+        {
+          "key": "degValue",
+          "n": 30
+        },
+        {
+          "key": "degValue",
+          "n": 45
+        },
+        {
+          "key": "degValue",
+          "n": 60
+        }
+      ],
+      "correctIndex": 0,
+      "diagrams": [
+        "g06"
+      ],
+      "hints": [
+        "g6Hint1",
+        "g6Hint2"
+      ],
+      "working": [
+        "g6Work"
       ],
       "release": {
         "dir": "up",

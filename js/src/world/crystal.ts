@@ -97,24 +97,39 @@ export function solidCrystal(color: string, tint = 0.75, vertexColors = false): 
   return m
 }
 
-/** the title prism: the same solid crystal (never see-through), deep sapphire to ice-white facets from the matcap,
- *  with a soft light sweep across each facet (deeper at one corner, bright at the other): cut glass, not flat paint */
+/** the title prism: the same solid crystal (never see-through), in warm golden citrine so the hero stands out from the
+ *  blue world: rich amber-gold, bright gold and warm white facets (each facet's tone set by its own cut and by how it
+ *  turns to the lens, the brightest catching the Figma AI sphere's key light), with a soft light sweep across each
+ *  facet (deeper at one corner, bright at the other): cut gem, not flat paint */
 export function prismCrystal(): THREE.MeshMatcapMaterial {
   // no fog: the title's hero stands out crisp against the hazy city behind it, at any distance
   const m = new THREE.MeshMatcapMaterial({ color: '#FFFFFF', flatShading: true, fog: false })
   if (gem.on) m.matcap = gem.tex
   m.onBeforeCompile = sh => {
-    sh.vertexShader = 'varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;')
-    sh.fragmentShader = 'varying vec3 vObj;\n' + sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', `
-      float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
-      // three tones by the facet's light: deep sapphire, saturated sapphire, ice-white only on the brightest facets
-      // (strong contrast between the faces so the solid form reads at a glance)
-      vec3 deep = vec3(0.02, 0.07, 0.34), mid = vec3(0.1, 0.38, 0.98), ice = vec3(0.9, 0.97, 1.0);
-      vec3 col = mix(deep, mid, smoothstep(0.2, 0.6, mcL));
-      col = mix(col, ice, smoothstep(0.74, 0.98, mcL));
+    sh.vertexShader = 'varying vec3 vObj;\nvarying vec3 vObjN;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vObjN = objectNormal;')
+    sh.fragmentShader = 'varying vec3 vObj;\nvarying vec3 vObjN;\n' + sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', `
+      // the sphere's light, read once per facet (by its normal alone, from a soft mip) so a facet catches the key
+      // light whole, like a cut gem, and never shows the sphere's fringes as blotches
+      #ifdef USE_MATCAP
+        float mcL = dot(texture2D(matcap, normal.xy * 0.495 + 0.5, 1.5).rgb, vec3(0.299, 0.587, 0.114));
+      #else
+        float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
+      #endif
+      // three tones (linear): rich amber-gold, bright gold, warm white only where the sphere's key light catches a
+      // facet. A facet's tone: its own cut (its normal against a light fixed in the stone, so neighbouring facets never
+      // match) and how far it turns to the lens: strong contrast between the faces so the solid form reads at a
+      // glance; never orange-red
+      float cut = 0.5 + 0.5 * dot(normalize(vObjN), vec3(-0.45, 0.8, 0.4));
+      float face = clamp(dot(normal, viewDir), 0.0, 1.0);
+      float tone = smoothstep(0.2, 0.85, 0.6 * cut + 0.6 * face - 0.2);
+      vec3 deep = vec3(0.24, 0.085, 0.003), mid = vec3(1.0, 0.6, 0.045), ice = vec3(1.0, 0.94, 0.74);
       float sweep = smoothstep(-9.0, 9.0, vObj.x * 0.8 + vObj.y + vObj.z * 0.5);
-      vec3 outgoingLight = col * (0.68 + 0.5 * sweep) + vec3(0.4 * pow(mcL, 6.0) + 0.1 * pow(sweep, 6.0));`)
+      vec3 col = mix(deep, mid, tone) * (0.7 + 0.5 * sweep);
+      col = mix(col, ice, max(smoothstep(0.55, 0.9, mcL) * smoothstep(0.15, 0.5, face), 0.5 * tone * smoothstep(0.88, 1.0, sweep)));
+      vec3 outgoingLight = col + vec3(1.0, 0.9, 0.66) * (0.3 * pow(mcL, 4.0) + 0.16 * pow(sweep, 8.0));`)
   }
-  m.customProgramCacheKey = () => 'prismCrystal'
+  m.customProgramCacheKey = () => 'prismCrystal:gold'
   return m
 }
