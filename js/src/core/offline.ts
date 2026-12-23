@@ -4,7 +4,7 @@
 
 declare global { interface Window { PRISM_FILES?: Record<string, string> } }
 
-const TYPES: Record<string, string> = { glb: 'model/gltf-binary', m4a: 'audio/mp4' }
+const TYPES: Record<string, string> = { glb: 'model/gltf-binary', m4a: 'audio/mp4', webp: 'image/webp' }
 
 /** load the packed files; false if they are missing */
 export function loadOfflineFiles(): Promise<boolean> {

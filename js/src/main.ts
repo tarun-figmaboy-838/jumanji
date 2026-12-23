@@ -1,6 +1,7 @@
 // Boot: words first (I18n), then WebGL, then the kit's models, then the title. One requestAnimationFrame loop.
 import { View } from './world/view.ts'
 import { loadKit, type Kit } from './world/assets.ts'
+import { loadCrystal } from './world/crystal.ts'
 import { Game } from './game/game.ts'
 import { Screens } from './ui/screens.ts'
 import { loadOfflineFiles } from './core/offline.ts'
@@ -24,7 +25,7 @@ async function boot(): Promise<void> {
   // reserves too few lines). Never more than 2 s, and a face that fails to load only falls back.
   const faces = ['500', '700'].map(w => `${w} 1em 'Space Grotesk'`).concat(['400', '600', '700'].map(w => `${w} 1em Inter`))
   const fonts = Promise.race([Promise.all(faces.map(f => document.fonts?.load(f))).catch(() => null), new Promise(r => setTimeout(r, 2000))])
-  try { [kit] = await Promise.all([loadKit(k => screens.loading(k)), fonts]) } catch (e) { console.error(e); fatal('loadTitle', 'loadFailed'); return }
+  try { [kit] = await Promise.all([loadKit(k => screens.loading(k)), fonts, loadCrystal()]) } catch (e) { console.error(e); fatal('loadTitle', 'loadFailed'); return }
   let game: Game
   try { game = new Game(view, kit) } catch (e) { console.error(e); fatal('webglTitle', 'loadFailed'); return }
   game.audio.prefetch()

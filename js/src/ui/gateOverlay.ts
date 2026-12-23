@@ -20,7 +20,9 @@ import { gsap, d, DUR, EASE, Motion } from './motion.ts'
 import * as THREE from 'three'
 import { safeInsets } from './safe.ts'
 import { WALL_HALF_W } from '../core/route.ts'
-import { SOCKET_D } from '../world/gateWall.ts'
+import { SOCKET_D, KEY_R, gateEtch } from '../world/gateWall.ts'
+import { EtchPainter } from './etchPainter.ts'
+import type { WallMap } from '../world/etch.ts'
 
 const HINT = 'is-hint'
 const OK = 'is-ok'
@@ -40,7 +42,6 @@ export class GateOverlay {
   private measure!: HTMLElement
   /** which of the top line's two layers is showing */
   private showing: 'q' | 'msg' = 'q'
-  private view: View | null = null
   private wall: GateWall | null = null
   private figRow!: HTMLElement
   private cells: HTMLElement[] = []
@@ -51,6 +52,13 @@ export class GateOverlay {
   /** portrait with three fields: they stack in rows (fitFigures sizes the rows) */
   private stacked = false
   private timelines: (gsap.core.Timeline | gsap.core.Tween)[] = []
+  /** the words and the drawings are engraved in the wall from this layout (the HTML stays as the accessible copy and
+   *  the answer buttons' hit areas, but is not drawn) */
+  private painter = new EtchPainter()
+  private etchMap: WallMap | null = null
+  private etchPpm = 1
+  private textRect: [number, number, number, number] = [0, 0, 0, 0]
+  private figRect: [number, number, number, number] = [0, 0, 0, 0]
   private gate: GateData | null = null
   private gateIndex = -1
   private enabled = false
@@ -64,7 +72,7 @@ export class GateOverlay {
     this.gate = gate
     this.gateIndex = index
     const p = document.createElement('div')
-    p.className = 'gate-panel' + (gate ? '' : ' gate-panel--demo')
+    p.className = 'gate-panel is-etched' + (gate ? '' : ' gate-panel--demo')
     p.innerHTML = `<h2 class="gate-q gate-top"><span class="gate-q__text"></span></h2>
       <p class="gate-msg gate-top" aria-live="polite"><span class="gate-msg__text"></span></p>
       <p class="gate-measure gate-top" aria-hidden="true"></p>
@@ -111,6 +119,12 @@ export class GateOverlay {
       this.texts.push(label)
       this.keys.push(b.querySelector<HTMLElement>('.switch__key')!)
       b.addEventListener('click', e => { e.preventDefault(); if (this.canPick(i)) this.onPick?.(i) })
+      // the wall's key under the pointer (or with the focus) lifts and brightens
+      const hover = (on: boolean) => this.wall?.hoverKey(i, on && this.canPick(i))
+      b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hover(true) })
+      b.addEventListener('pointerleave', () => hover(false))
+      b.addEventListener('focus', () => hover(b.matches(':focus-visible')))
+      b.addEventListener('blur', () => hover(false))
       swRow.appendChild(b)
       this.switches.push(b)
     })
@@ -118,13 +132,14 @@ export class GateOverlay {
     gsap.set(p, { opacity: 0 })
     this.root.appendChild(p)
     this.root.hidden = false
+    this.painter.attach(p)
   }
 
   /** lay the words and buttons out from the wall's projection, put the sockets under the buttons and set the
    *  drawing's triangles into the wall */
   layout(view: View, wall: GateWall): void {
     if (!this.mounted) return
-    this.view = view; this.wall = wall
+    this.wall = wall
     const W = view.width, H = view.height
     const ins = safeInsets()
     view.camera.updateMatrixWorld()
@@ -166,9 +181,11 @@ export class GateOverlay {
     const stack = three && portrait
     this.stacked = stack
     this.cells.forEach((c, i) => {
-      const cw = stack ? Math.min(ww - 64, 360) : three ? ww * 0.24 : Math.min(ww * (portrait ? 0.96 : 0.82), figH * 2.4)
+      // side by side, the three fields stand a little wider apart than the keys (30 % of the wall either side of the
+      // middle), so each drawing can be larger and still sit over its own key
+      const cw = stack ? Math.min(ww - 64, 360) : three ? ww * 0.29 : Math.min(ww * (portrait ? 0.96 : 0.82), figH * 2.4)
       const ch = stack ? figH / 3 : figH
-      c.style.left = (three && !stack ? col(i - 1) : x0 + ww / 2) - cw / 2 + 14 * +stack + 'px'
+      c.style.left = (three && !stack ? x0 + ww * (0.5 + 0.3 * (i - 1)) : x0 + ww / 2) - cw / 2 + 14 * +stack + 'px'
       c.style.top = (stack ? i * ch : 0) + 'px'
       c.style.width = cw + 'px'
       c.style.height = ch + 'px'
@@ -189,16 +206,35 @@ export class GateOverlay {
       fs = Math.max(16, Math.floor((fs * kd * 0.72) / widest))
       for (const b of this.switches) b.style.fontSize = fs + 'px'
     }
+    // the same words on the wall's keys: the value as large on screen as on the button, inside 74 % of the cap
+    const capPx = 2 * KEY_R * ppm * ks
+    const wNow = Math.max(1, ...this.texts.map(t => t.offsetWidth))
+    let ratio = fs / capPx
+    if (wNow > capPx * 0.74) ratio *= (capPx * 0.74) / wNow
+    const numEl = this.switches[0]?.querySelector<HTMLElement>('.switch__num')
+    wall.setKeyFaces(this.switches.map(b => {
+      const u = b.querySelector<HTMLElement>('.switch__unit')!
+      return { num: b.querySelector<HTMLElement>('.switch__num')!.textContent ?? '', unit: u.hidden ? '' : u.textContent ?? '' }
+    }), ratio, numEl ? getComputedStyle(numEl).fontFamily : 'sans-serif')
     // the sockets: the key row unprojected onto the plane the shots aim at (keyWorld's), so each aim point sits
     // exactly behind its button whatever the screen
     const kz = wall.keyWorld(0, _c).z
     const xs = [-1, 0, 1].map(k => view.unprojectToZ(col(k), sy, kz, _c).x)
     const wy = view.unprojectToZ(W / 2, sy, kz, _c).y
     wall.setSockets(xs, wy - wall.offset, ks)
-    // the reading window behind the top line, the drawing and the keys, in wall metres: everything the player reads
-    // sits on clean crystal, and the pattern shows only round the edges
-    const tl = view.unprojectToZ(x0 + ww * 0.12, q0 - 10, z, _c).clone(), br = view.unprojectToZ(x1 - ww * 0.12, sy + bd / 2 + 8, z, _d)
-    wall.setTextZone(Math.min(tl.x, br.x), Math.min(tl.y, br.y), Math.max(tl.x, br.x), Math.max(tl.y, br.y))
+    // the engraving: screen to wall (the camera looks square at the wall, so the map is a scale and an offset), and the
+    // wall's rectangles for the top line and the drawings
+    const fz = wall.faceZ
+    const A = view.unprojectToZ(x0, q0, fz, _c).clone(), B = view.unprojectToZ(x1, sy, fz, _d)
+    const ax = (B.x - A.x) / Math.max(1, x1 - x0), bx = A.x - ax * x0
+    const ay = (B.y - A.y) / Math.max(1, sy - q0), by = A.y - ay * q0
+    this.etchMap = { ax, bx, ay, by }
+    this.etchPpm = 1 / Math.max(1e-6, Math.abs(ax))
+    const wxOf = (v: number) => ax * v + bx, wyOf = (v: number) => ay * v + by
+    this.textRect = [wxOf(x0), wyOf(q0 + lineH + 10), wxOf(x1), wyOf(q0 - 10)]
+    this.figRect = [wxOf(x0 - 4), wyOf(figTop + figH + 8), wxOf(x1 + 4), wyOf(figTop - 8)]
+    wall.etchOn = 1
+    this.painter.invalidate()
     requestAnimationFrame(() => { if (this.mounted) this.fitFigures() })
   }
   /** the height of the tallest thing the top line will show at this width: the question, each "Try again." with its
@@ -242,13 +278,15 @@ export class GateOverlay {
       this.figs.forEach((f, i) => { const b = boxes[i]; f.setCrop({ x: b.x + b.w / 2 - Wd / 2, y: b.y + b.h - Hd, w: Wd, h: Hd }) })
     }
     this.figs.forEach((f, i) => { const c = this.cells[i]; if (c?.clientWidth) f.fit(c.clientWidth, c.clientHeight) })
-    const view = this.view, wall = this.wall
-    if (!view || !wall) return
-    const z = -wall.s + 0.16
-    wall.setInlays(this.figs.map(f => (f.outlineScreen() ?? []).map(([x, y]) => {
-      const p = view.unprojectToZ(x, y, z, _c)
-      return { x: p.x, y: p.y - wall.offset }
-    })))
+    this.painter.invalidate()
+  }
+  /** once a frame while mounted: the engraving follows the layout (a bake when it changed) and its live state */
+  etchFrame(): void {
+    if (!this.mounted || !this.wall || !this.etchMap) return
+    this.painter.frame(gateEtch(), {
+      panel: this.panel, q: this.q, msg: this.msg, showing: this.showing, figs: this.figs, cells: this.cells, stacked: this.stacked,
+      map: this.etchMap, ppm: this.etchPpm, textRect: this.textRect, figRect: this.figRect,
+    })
   }
 
   /** the panel fades up, the drawings draw themselves in, the choices settle */
@@ -267,7 +305,8 @@ export class GateOverlay {
   }
   enable(on: boolean): void {
     this.enabled = on
-    this.switches.forEach((b, i) => { b.disabled = !on || this.ruledOut.has(i) })
+    this.switches.forEach((b, i) => { b.disabled = !on || this.ruledOut.has(i); if (!on) this.wall?.hoverKey(i, false) })
+    this.wall?.setKeysLive(on, Motion.reduced)
   }
   get isEnabled(): boolean { return this.enabled }
   canPick(i: number): boolean { return this.enabled && !this.ruledOut.has(i) && i >= 0 && i < this.switches.length }
@@ -443,14 +482,10 @@ export class GateOverlay {
     }
   }
 
-  /** the words leave the wall (160 ms) before it releases */
+  /** the answers lock before the wall releases (the engraving then drains out to the latches with the release) */
   retract(): Promise<void> {
     this.enable(false)
-    return new Promise(res => {
-      const tl = gsap.timeline({ onComplete: res })
-      tl.to(this.panel, { opacity: 0, duration: d(0.16), ease: EASE.IN })
-      this.timelines.push(tl)
-    })
+    return new Promise(res => { this.timelines.push(gsap.delayedCall(d(0.16), res)) })
   }
   unmount(): void {
     for (const t of this.timelines) t.kill()
@@ -463,7 +498,10 @@ export class GateOverlay {
     this.ruledOut.clear()
     this.mounted = false
     this.gate = null
-    this.view = null; this.wall?.setInlays([]); this.wall = null
+    this.painter.detach()
+    if (this.wall) { this.wall.etchOn = 0; gateEtch().clear() }
+    this.etchMap = null
+    this.wall = null
   }
   /** the demo: the middle button reads "pressed" */
   pressVisual(i: number): void {

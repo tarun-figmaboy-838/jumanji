@@ -61,7 +61,7 @@ window.I18N_DATA = {
   "g1DiagC": "Left 4 cm, right 5 cm, base 6 cm",
   "g2DiagA": "Lower left 50°, top 80°, lower right 50°",
   "g2DiagB": "Lower left 40°, top 80°, lower right 60°",
-  "g2DiagC": "Lower left 70°, top 30°, lower right 80°",
+  "g2DiagC": "Left point 30°, upper right 80°, lower right 70°",
   "g3Diag": "Top side A and vertical right side C meet at a square corner. B is the slanted side.",
   "g4Diag": "Equal slopes. The apex is 40°. x is the left base angle.",
   "g5Diag": "The three sides have matching ticks. The left side is 9 cm.",

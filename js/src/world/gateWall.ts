@@ -1,37 +1,45 @@
-// A question gate: a living wall of cut crystal that seals the tunnel from the floor to the roof between two fixed
-// jambs and a header, held by two latches at mid height. There is no door: the wall itself is built of crystal tiles
-// (instanced: one draw per material), each gate in its own colour and its own tile shape (squares, triangles,
-// diamonds or hexagons), and when it is solved the wall comes apart in its own choreography (rows flipping, a
-// centre-out scatter, a chevron split, a diagonal cascade, a split into the jambs, an iris, a spiral, falling
-// dominoes, a collapse into the prism, columns rising) and its tiles dissolve into light.
-// The face is one continuous crystal across the tiles (one wall-local coordinate system, metres from the wall's
-// bottom centre, drives the reading window, the sockets and the inlays). It is kept simple: only the tiles show, each
-// with its own slight shade and glint, its chamfer lit from above and a dark seam round it, a soft light held in the
-// core and a slow sheen. Behind the question and the drawing it opens a clean, deep reading window: no seams, no
-// glints, so the words and the shapes never merge with the wall (it dissolves as the words leave). The round answer
-// keys are drawn on the wall in HTML; the drawing's triangles are frosted crystal panes set flush into the wall, the
-// drawn lines cut into it.
+// A question gate: one continuous slab of cut crystal that seals the tunnel from the floor to the roof between two
+// fixed jambs and a header, held by two latches at mid height. Closed, it is a single piece: no tiles, no seams and no
+// reading panel. The question, the drawing's lines, labels and areas are engraved in its face (js/src/world/etch.ts,
+// mirrored from the accessible layout by js/src/ui/etchPainter.ts), and the three answer keys sit in round recesses
+// cut into it: physical keys with their value on the cap (the number big, the unit under it), idle cyan, wrong amber
+// and sunk, right mint and standing forward, the others navy.
+// Each wall opens with its own mechanism, the joints between its parts invisible until the release lights them:
+//   demo and entrance: the slab lifts into the header
+//   G01  a three-point lift: lugs and cables at the top, guide rails in the jambs, counterweights falling as it rises
+//   G02  a mirror slide: two leaves part at the centre into pockets in the jambs
+//   G03  a diagonal release along the triangle's long side: the two halves shear apart along the cut
+//   G04  a balanced split: the upper and lower halves part to the header and the floor, wheels turning in the jambs
+//   G05  three vertical leaves rise one after another, 140 ms apart
+//   G06  a top hinge: the slab swings up and away, 90 degrees
+//   G07  twin leaves swing away on vertical hinges in the jambs
+//   G08  a diamond vault: eight lock pins in four pairs withdraw, four triangles move out from the centre
 // Release runs as separate, cancellable phases on the game clock:
-//   withdraw (the sockets clear, 160 ms) -> trace (the light runs into both latches, 200 ms) -> unlatch (140 ms)
-//   -> move (the tiles leave in the gate's choreography, staggered, in the brief's time; each eases in and out,
-//      brightens and shrinks to nothing, so the opening ends clear and never rebounds)
-// Clearance is measured from every tile still standing against the drone's swept corridor.
+//   withdraw (the keys sink back into their recesses, 160 ms) -> trace (the engraving drains out to both latches
+//   behind a bright front, 250 ms) -> unlatch (the joints light, the latches and pins withdraw, 180 ms) -> move (the
+//   parts travel in the brief's time: a measured start, a cruise and an active brake to rest, never a rebound)
+// Clearance is measured from every part's box against the drone's swept corridor.
 import * as THREE from 'three'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { axisBox, type Box } from '../game/collide.ts'
 import { EYE, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, WALL_H } from '../core/route.ts'
 import type { Materials } from './materials.ts'
-import { COL } from './palette.ts'
 import { box, merge } from './tunnel.ts'
 import { machineKit } from './obstacles.ts'
+import { Etch, ETCH_GLSL, makeCanvas } from './etch.ts'
+import { crystal, capArt } from './crystal.ts'
 
 /** the wall's face reaches 0.15 m under each jamb */
 const FACE_HALF = WALL_HALF_W + 0.15
 const SLAB_D = 0.3
+/** just in front of the face (the keys and the aim plane) */
 const FACE_Z = SLAB_D / 2 + 0.004
 const JAMB_Z = 0.42
 const LATCH_Y = 2.4
 const CLEAR_MARGIN = 0.12
+/** the face's centre height */
+const CY = 2.5
+const X = FACE_HALF, Y = WALL_H
 
 /** each wall's crystal: its body colour and its light (demo, G01-G08, the entrance). No red, pink, amber or mint:
  *  those belong to the feedback */
@@ -48,243 +56,252 @@ const HUES: [string, string][] = [
   ['#14325A', '#65E8FF'], // the entrance
 ]
 
-type Shape = 'rect' | 'tri' | 'hex' | 'diamond'
-/** each wall's tiles: shape and size (rect: columns x rows; tri: side; hex: circumradius; diamond: side) */
-const TILES: { shape: Shape; a: number; b?: number }[] = [
-  { shape: 'rect', a: 6, b: 4 },   // demo: rows flip up and away
-  { shape: 'tri', a: 1.0 },        // G01: triangles turn and scatter from the centre
-  { shape: 'diamond', a: 0.78 },   // G02: a chevron split, up and out
-  { shape: 'rect', a: 10, b: 6 },  // G03: a diagonal cascade
-  { shape: 'hex', a: 0.55 },       // G04: the wall splits into both jambs
-  { shape: 'tri', a: 1.15 },       // G05: an iris from the centre
-  { shape: 'tri', a: 0.9 },        // G06: a spiral
-  { shape: 'rect', a: 9, b: 6 },   // G07: dominoes fall back
-  { shape: 'hex', a: 0.62 },       // G08: everything gathers into the prism
-  { shape: 'rect', a: 10, b: 1 },  // the entrance: columns rise
-]
-/** the drawing's centre on the wall (wall-local metres) */
-const CENTRE = new THREE.Vector2(0, 2.3)
+type V2 = [number, number]
+/** one moving part: its outline (wall-local metres), the point it turns about, when it starts (s) and its pose at
+ *  eased progress e: offset x, y, z and turn x, y, z (radians) about the pivot */
+interface LeafDef { poly: V2[]; pivot?: [number, number, number]; delay?: number; pose: (e: number) => number[] }
 
+const RECT: V2[] = [[-X, 0], [X, 0], [X, Y], [-X, Y]]
+const LIFT = Y + 0.45
+const lift = (): LeafDef => ({ poly: RECT, pose: e => [0, e * LIFT, 0, 0, 0, 0] })
+
+/** each mechanism's parts and the joints between them (lit at the release) */
+function mechanism(kind: number): { leaves: LeafDef[]; seams: [V2, V2][] } {
+  switch (kind) {
+    case 2: { // mirror slide into the jambs' pockets
+      const d = X + 0.12
+      return {
+        leaves: [
+          { poly: [[-X, 0], [0, 0], [0, Y], [-X, Y]], pose: e => [-e * d, 0, 0, 0, 0, 0] },
+          { poly: [[0, 0], [X, 0], [X, Y], [0, Y]], pose: e => [e * d, 0, 0, 0, 0, 0] },
+        ],
+        seams: [[[0, 0], [0, Y]]],
+      }
+    }
+    case 3: { // the diagonal release, along the drawing's long side (it falls to the right at about 31 degrees)
+      const a = Math.atan2(-206, 344), ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux
+      const yl = CY - X * (uy / ux), yr = CY + X * (uy / ux)
+      const D = 5.4, gap = (e: number) => Math.min(1, e * 6) * 0.05
+      return {
+        leaves: [
+          { poly: [[-X, yl], [X, yr], [X, Y], [-X, Y]], pose: e => [-ux * D * e + nx * gap(e), -uy * D * e + ny * gap(e), 0, 0, 0, 0] },
+          { poly: [[-X, 0], [X, 0], [X, yr], [-X, yl]], pose: e => [ux * D * e - nx * gap(e), uy * D * e - ny * gap(e), 0, 0, 0, 0] },
+        ],
+        seams: [[[-X, yl], [X, yr]]],
+      }
+    }
+    case 4: // balanced: the halves part to the header and the floor
+      return {
+        leaves: [
+          { poly: [[-X, CY], [X, CY], [X, Y], [-X, Y]], pose: e => [0, e * (Y - CY + 0.45), 0, 0, 0, 0] },
+          { poly: [[-X, 0], [X, 0], [X, CY], [-X, CY]], pose: e => [0, -e * (CY + 0.25), 0, 0, 0, 0] },
+        ],
+        seams: [[[-X, CY], [X, CY]]],
+      }
+    case 5: { // three vertical leaves, 140 ms apart
+      const c = X / 3
+      return {
+        leaves: [[-X, -c], [-c, c], [c, X]].map(([a, b], i) => ({ poly: [[a, 0], [b, 0], [b, Y], [a, Y]] as V2[], delay: i * 0.14, pose: (e: number) => [0, e * LIFT, 0, 0, 0, 0] })),
+        seams: [[[-c, 0], [-c, Y]], [[c, 0], [c, Y]]],
+      }
+    }
+    case 6: // the top hinge: up and away
+      return { leaves: [{ poly: RECT, pivot: [0, Y, -SLAB_D / 2], pose: e => [0, 0, 0, (e * Math.PI) / 2, 0, 0] }], seams: [] }
+    case 7: // twin leaves swing away on hinges in the jambs
+      return {
+        leaves: [
+          { poly: [[-X, 0], [0, 0], [0, Y], [-X, Y]], pivot: [-X, 0, -SLAB_D / 2], pose: e => [0, 0, 0, 0, (e * Math.PI) / 2, 0] },
+          { poly: [[0, 0], [X, 0], [X, Y], [0, Y]], pivot: [X, 0, -SLAB_D / 2], pose: e => [0, 0, 0, 0, (-e * Math.PI) / 2, 0] },
+        ],
+        seams: [[[0, 0], [0, Y]]],
+      }
+    case 8: { // the diamond vault: four triangles from the centre outward (top and bottom first)
+      const C: V2 = [0, CY]
+      return {
+        leaves: [
+          { poly: [[-X, Y], C, [X, Y]], pose: e => [0, e * (Y - CY + 0.5), 0, 0, 0, 0] },
+          { poly: [[-X, 0], [X, 0], C], pose: e => [0, -e * (CY + 0.3), 0, 0, 0, 0] },
+          { poly: [[-X, 0], C, [-X, Y]], delay: 0.1, pose: e => [-e * (X + 0.4), 0, 0, 0, 0, 0] },
+          { poly: [[X, 0], [X, Y], C], delay: 0.1, pose: e => [e * (X + 0.4), 0, 0, 0, 0, 0] },
+        ],
+        seams: [[C, [-X, 0]], [C, [X, 0]], [C, [-X, Y]], [C, [X, Y]]],
+      }
+    }
+    default: return { leaves: [lift()], seams: [] } // demo, G01 and the entrance lift
+  }
+}
+
+const MAX_SEAMS = 4
 const VERT = /* glsl */ `
-attribute vec3 aHome;
-attribute float aGlow;
 varying vec2 vP;
-varying vec2 vLoc;
 varying vec3 vWorld;
 varying vec3 vN;
-varying float vGlow;
-varying float vTile;
+varying float vFront;
 #include <fog_pars_vertex>
 ${BEND_GLSL}
 void main() {
-  // the face is drawn in wall coordinates from each tile's closed place, so it stays one crystal across the tiles
-  float c = cos(aHome.z), s = sin(aHome.z);
-  vLoc = position.xy;
-  vP = aHome.xy + vec2(c * position.x - s * position.y, s * position.x + c * position.y);
-  vec4 w = bendWorld(modelMatrix * instanceMatrix * vec4(position, 1.0));
+  // every part is built in the closed wall's coordinates, so the face stays one crystal across them
+  vP = position.xy;
+  vFront = step(0.0, normal.z);
+  vec4 w = bendWorld(modelMatrix * vec4(position, 1.0));
   vWorld = w.xyz;
-  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-  vGlow = aGlow;
-  vTile = fract(sin(dot(aHome.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  vN = normalize(mat3(modelMatrix) * normal);
   vec4 mvPosition = viewMatrix * w;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`
 const FRAG = /* glsl */ `
-uniform float uShape;
-uniform vec2 uTs;
 uniform vec3 uBase;
 uniform vec3 uLine;
-uniform vec3 uGlow;
 uniform vec3 uRefl;
 uniform float uLight;
 uniform float uTrace;
 uniform float uDone;
 uniform float uTime;
-uniform float uWin;
-uniform vec4 uText;
+uniform float uJoint;
+uniform vec4 uSeam[${MAX_SEAMS}];
+uniform vec4 uKey[3];
+uniform float uKeyR;
 uniform vec2 uSize;
 uniform float uLatchY;
+uniform sampler2D uCrystal;
+uniform float uCrystalOn;
 varying vec2 vP;
-varying vec2 vLoc;
 varying vec3 vWorld;
 varying vec3 vN;
-varying float vGlow;
-varying float vTile;
+varying float vFront;
 #include <fog_pars_fragment>
-float line(float d, float w) { float aa = fwidth(d) * 0.9 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
-// signed distance to an equilateral triangle of circumradius r (point up), negative inside
-float sdTri(vec2 p, float r) {
-  const float k = 1.7320508;
-  p.x = abs(p.x) - r * 0.8660254;
-  p.y = p.y + r * 0.5;
-  if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
-  p.x -= clamp(p.x, -r * 1.7320508, 0.0);
-  return -length(p) * sign(p.y);
+${ETCH_GLSL}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
-// distance from a point on a tile (its own coordinates) in to the tile's edge
-float tileEdge(vec2 q) {
-  if (uShape < 0.5) return min(uTs.x * 0.5 - abs(q.x), uTs.y * 0.5 - abs(q.y));
-  if (uShape < 1.5) return -sdTri(q, uTs.x);
-  vec2 a = abs(q);
-  return uTs.x * 0.8660254 - max(a.x, 0.5 * a.x + 0.8660254 * a.y);
-}
+float segD(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0); return length(p - a - ab * t); }
 void main() {
   vec2 p = vP;
-  float cell = vTile;
-  float inside = step(abs(p.x), uSize.x - 0.2) * step(0.18, p.y) * step(p.y, uSize.y - 0.18);
-  float bx = abs(abs(p.x) - (uSize.x - 0.2));
-  float by = min(abs(p.y - 0.18), abs(p.y - (uSize.y - 0.18)));
-  float border = max(line(bx, 0.016) * step(0.18, p.y) * step(p.y, uSize.y - 0.18), line(by, 0.016) * step(abs(p.x), uSize.x - 0.2));
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 N = normalize(vN);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  // facets: each tile tilts a little its own way, with its own slight shade and glint
-  float h2 = fract(cell * 7.13 + 0.31), h3 = fract(cell * 3.71 + 0.57);
-  vec3 fn = normalize(N + vec3(cell - 0.5, h2 - 0.5, 0.0) * 0.6);
-  float spec = pow(max(dot(reflect(-V, fn), normalize(vec3(0.25, 0.75, 0.6))), 0.0), 24.0);
-  float facet = 0.88 + 0.24 * h3;
-  float up = smoothstep(0.0, uSize.y, p.y);
-  // the body, deeper at the foot, with light held in its core
-  vec2 cq = (p - vec2(0.0, 2.7)) / vec2(3.4, 2.6);
-  float core = exp(-dot(cq, cq));
-  vec3 col = uBase * facet * (0.72 + 0.5 * up) + uLine * (0.045 + 0.04 * h2) + mix(uBase, uLine, 0.5) * core * 0.22;
-  // each tile's chamfer: a dark seam and an edge lit from above
-  float e = tileEdge(vLoc);
-  float seam = 1.0 - smoothstep(0.0, 0.01, e);
-  float bev = 1.0 - smoothstep(0.01, 0.05, e);
-  vec2 g = vec2(dFdx(e), dFdy(e));
-  float lg = dot(-g / (length(g) + 1e-6), vec2(-0.5, 0.866));
-  col += mix(uLine, vec3(1.0), 0.5) * bev * max(0.0, 0.1 + 0.22 * lg);
-  col *= 1.0 - 0.55 * seam;
-  // a glint per tile and a slow sheen across the wall
-  col += vec3(0.78, 0.93, 1.0) * spec * 0.22 * inside;
-  float sw = exp(-pow((p.x * 0.55 + p.y - mod(uTime * 1.2, 18.0) + 5.0) / 0.5, 2.0));
-  col += mix(uLine, vec3(1.0), 0.3) * sw * 0.1 * inside;
-  col += uRefl * (0.03 + 0.2 * fres);
-  // the reveal: tiles light from the centre out to both jambs; solved, the wall brightens
-  float front = uLight * (uSize.x + 0.6) - abs(p.x) - cell * 0.5;
-  float lit = smoothstep(0.0, 0.25, front) * step(0.001, uLight);
-  col += uGlow * (lit * 0.06 + uDone * 0.1) + uGlow * bev * (lit * 0.12 + uDone * 0.2);
-  // the reading window behind the question and the drawing: clean and deep, no seams or glints
-  vec2 tc = clamp(p, uText.xy, uText.zw);
-  float tz = (1.0 - smoothstep(0.05, 0.55, length(p - tc))) * inside * uWin;
-  vec3 win = uBase * (0.46 + 0.14 * up) + uLine * 0.012 + uRefl * 0.03;
-  col = mix(col, win, tz);
-  col += uLine * border * 0.75;
-  // the trace: a bright line runs out to both latches
-  float tr = uTrace * (uSize.x - 0.1);
-  float trace = step(0.001, uTrace) * exp(-pow((p.y - uLatchY) / 0.035, 2.0)) * step(abs(p.x), tr) * (0.6 + 0.4 * exp(-pow((abs(p.x) - tr) / 0.12, 2.0)));
-  col += vec3(0.95, 1.0, 1.0) * trace;
-  // a tile on its way out turns to light
-  col = mix(col, mix(uLine, vec3(1.0), 0.35) * 0.75, vGlow * 0.6);
+  float ndv = max(dot(N, V), 0.0);
+  float fres = pow(1.0 - ndv, 3.0);
+  float up = smoothstep(-0.3, uSize.y, p.y);
+  vec3 col;
+  if (vFront < 0.5) {
+    // the back: the deep body, catching only the sky
+    col = uBase * (0.42 + 0.3 * up) + uRefl * (0.04 + 0.25 * fres);
+  } else {
+    // the body: the generated crystal seen at two depths (the deeper layer shifts with the view, as refraction would),
+    // tinted in the wall's own colour: its shadows in the body colour, its light in the wall's light, its sparkles white
+    vec2 cq = (p - vec2(0.0, 2.7)) / vec2(4.0, 3.1);
+    float core = exp(-dot(cq, cq));
+    vec2 par = V.xy / max(V.z, 0.35);
+    vec2 cuv = vec2(p.x / (2.0 * uSize.x) + 0.5, p.y / uSize.y);
+    float lumS = texture2D(uCrystal, cuv).r;
+    float lumD = texture2D(uCrystal, cuv * 0.92 + 0.04 - par * 0.035).r;
+    float lum = mix(0.36 + 0.18 * up + 0.12 * core, lumD * 0.62 + lumS * 0.38, uCrystalOn);
+    // calmer behind the words and the drawing (the middle of the face), full depth toward the edges
+    float calm = smoothstep(0.0, 1.0, core) * uCrystalOn;
+    lum = mix(lum, 0.33 + 0.34 * lum, calm * 0.55);
+    col = uBase * (0.12 + 1.35 * smoothstep(0.02, 0.62, lum)) + uLine * pow(lum, 2.4) * 0.6 + vec3(1.0) * pow(max(lumS - 0.72, 0.0) / 0.28, 3.0) * 0.32 * (1.0 - calm * 0.7) * uCrystalOn;
+    col *= 0.88 + 0.12 * up;
+    // the polish: a reflected light strip across the face that slides as the view moves, the sky at grazing angles,
+    // a key-light highlight and a slow sheen
+    vec3 R = reflect(-V, N);
+    col += vec3(0.75, 0.92, 1.0) * (exp(-pow((R.y - 0.3) / 0.06, 2.0)) * 0.07 + smoothstep(0.35, 0.9, R.y) * 0.05);
+    col += uRefl * (0.02 + 0.28 * fres);
+    col += vec3(0.85, 0.95, 1.0) * pow(max(dot(R, normalize(vec3(-0.35, 0.8, 0.5))), 0.0), 40.0) * 0.14;
+    float sw = exp(-pow((p.x * 0.5 + p.y - mod(uTime * 1.1, 20.0) + 6.0) / 0.7, 2.0));
+    col += mix(uLine, vec3(1.0), 0.3) * sw * 0.04;
+    // the edges where the face meets the jambs, the header and the floor: shadowed toward them, then a fine lit bevel
+    float edge = min(uSize.x - abs(p.x), min(p.y, uSize.y - p.y));
+    col *= 0.78 + 0.22 * smoothstep(0.0, 1.1, edge);
+    col += mix(uLine, vec3(1.0), 0.45) * (1.0 - smoothstep(0.0, 0.045, edge)) * 0.3;
+    // revealed and solved: the whole crystal brightens a little in its own light
+    col += uLine * (uLight * 0.025 + uDone * 0.05);
+    // the drain's front sweeping out to the jambs
+    if (uDrain > 0.0 && uDrain < 1.0) col += mix(uLine, vec3(1.0), 0.5) * exp(-pow((abs(p.x) - uDrain * (uSize.x + 0.5) - 0.12) / 0.1, 2.0)) * 0.22;
+    // the engraving: words and lines cut into the face, the drawing's areas frosted
+    etchAll(p, uSize.x, uLine, col);
+    // the key recesses: a dark gap round each key, its upper wall in shade, its lower lip catching the light
+    for (int i = 0; i < 3; i++) {
+      vec4 k = uKey[i];
+      if (k.w <= 0.0) continue;
+      vec2 q = p - k.xy;
+      float d = length(q), r0 = uKeyR * k.z, r1 = (uKeyR + 0.05) * k.z;
+      float ring = smoothstep(r0 - 0.006, r0, d) * (1.0 - smoothstep(r1 - 0.006, r1, d));
+      float hole = 1.0 - smoothstep(r0 - 0.006, r0, d);
+      float lit = clamp(-q.y / max(d, 1e-4), 0.0, 1.0);
+      vec3 gap = uBase * 0.16 + uLine * 0.05 * lit;
+      col = mix(col, gap, (ring + hole * 0.9) * k.w);
+      float lip = exp(-pow((d - r1) / 0.008, 2.0)) * (0.35 + 0.65 * lit);
+      col += mix(uLine, vec3(1.0), 0.5) * lip * 0.3 * k.w;
+    }
+    // the trace: a bright line runs out to both latches
+    float tr = uTrace * (uSize.x - 0.1);
+    float trace = step(0.001, uTrace) * exp(-pow((p.y - uLatchY) / 0.03, 2.0)) * step(abs(p.x), tr) * (0.55 + 0.45 * exp(-pow((abs(p.x) - tr) / 0.12, 2.0)));
+    col += vec3(0.95, 1.0, 1.0) * trace;
+  }
+  // the joints, lit only for the release
+  if (uJoint > 0.0) {
+    float j = 1e3;
+    for (int i = 0; i < ${MAX_SEAMS}; i++) { vec4 s = uSeam[i]; if (s.x > 90.0) continue; j = min(j, segD(p, s.xy, s.zw)); }
+    float aa = fwidth(j) + 1e-4;
+    col += mix(uLine, vec3(1.0), 0.6) * uJoint * ((1.0 - smoothstep(0.006, 0.006 + aa, j)) * 0.9 + exp(-j / 0.05) * 0.35);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`
 
-/** the key: a round button big enough for "27 cm" on its face (metres, before the layout's scale) */
+/** the key: a round cap big enough for "27 cm" (metres, before the layout's scale) */
 export const KEY_R = 0.25
-/** the room a key takes on the wall (its diameter with its margin) */
+/** the room a key takes on the wall (its recess with its margin) */
 export const SOCKET_D = 2 * (KEY_R + 0.07)
-function disc(r: number): THREE.Shape {
-  const s = new THREE.Shape()
-  s.absarc(0, 0, r, 0, Math.PI * 2, false)
-  return s
-}
-function slabOf(shape: THREE.Shape, depth: number, bevel = 0): THREE.BufferGeometry {
-  const g = new THREE.ExtrudeGeometry(shape, { depth, curveSegments: 12, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 })
-  return g.translate(0, 0, -depth / 2)
-}
 
 export type GatePhase = 'closed' | 'withdraw' | 'trace' | 'unlatch' | 'move' | 'open'
-/** a key's place on the wall (the key is drawn there in HTML; the 3D key stays hidden as the aim's target) */
-export interface Socket { group: THREE.Group; key: THREE.Mesh; dip: number; dipT: number; state: 'idle' | 'wrong' | 'right' | 'out' }
-
-/** a tile: its closed place and turn (wall-local), its normalised delay in the opening, and its row and column */
-interface Tile { x: number; y: number; rot: number; d: number; col: number; row: number }
-
-/** the tiles of a wall, covering the face (they may run on under the jambs, the header and the floor, where the
- *  shell hides them); with the tile geometry (its front cap is the face) and the size the face shader needs */
-function buildTiles(kind: number): { tiles: Tile[]; geo: THREE.BufferGeometry; mats: number[]; shape: number; ts: [number, number]; r: number } {
-  const spec = TILES[kind] ?? TILES[0]
-  const tiles: Tile[] = []
-  const X = FACE_HALF, Y = WALL_H
-  let geo: THREE.BufferGeometry, mats: number[], shape = 0, ts: [number, number] = [1, 1], r = 1
-  if (spec.shape === 'rect') {
-    const cols = spec.a, rows = spec.b ?? 1, tw = (2 * X) / cols, th = Y / rows
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) tiles.push({ x: -X + tw * (i + 0.5), y: th * (j + 0.5), rot: 0, d: 0, col: i, row: j })
-    geo = new THREE.BoxGeometry(tw, th, SLAB_D)
-    mats = [0, 0, 0, 0, 1, 2]
-    ts = [tw, th]; r = Math.hypot(tw, th) / 2
-  } else if (spec.shape === 'diamond') {
-    const s = spec.a, dg = s * Math.SQRT2
-    for (let j = -1; j * dg / 2 <= Y + dg; j++) for (let i = -Math.ceil(X / dg) - 1; i * dg <= X + dg; i++) {
-      const x = i * dg + (j % 2 ? dg / 2 : 0), y = (j * dg) / 2
-      if (Math.abs(x) - dg / 2 < X && y + dg / 2 > 0 && y - dg / 2 < Y) tiles.push({ x, y, rot: Math.PI / 4, d: 0, col: i, row: j })
-    }
-    geo = new THREE.BoxGeometry(s, s, SLAB_D)
-    mats = [0, 0, 0, 0, 1, 2]
-    ts = [s, s]; r = dg / 2
-  } else if (spec.shape === 'tri') {
-    const a = spec.a, h = (a * Math.sqrt(3)) / 2, rc = a / Math.sqrt(3)
-    for (let j = 0; j * h < Y; j++) for (let i = -Math.ceil((2 * X) / a) - 1; (i * a) / 2 <= X + a; i++) {
-      const upT = (i + j) % 2 === 0
-      const x = (i * a) / 2, y = j * h + (upT ? h / 3 : (2 * h) / 3)
-      if (Math.abs(x) - a / 2 < X) tiles.push({ x, y, rot: upT ? 0 : Math.PI, d: 0, col: i, row: j })
-    }
-    // a three-sided prism: its axis on z, one corner up; the caps are the face and the back
-    geo = new THREE.CylinderGeometry(rc, rc, SLAB_D, 3).rotateX(Math.PI / 2).rotateZ(Math.PI)
-    mats = [0, 1, 2]
-    shape = 1; ts = [rc, 0]; r = rc
-  } else {
-    const rc = spec.a, w = Math.sqrt(3) * rc, h = 1.5 * rc
-    for (let j = -1; j * h < Y + rc; j++) for (let i = -Math.ceil(X / w) - 1; i * w <= X + w; i++) {
-      const x = i * w + (j % 2 ? w / 2 : 0), y = j * h + rc * 0.5
-      if (Math.abs(x) - w / 2 < X && y + rc > 0 && y - rc < Y) tiles.push({ x, y, rot: 0, d: 0, col: i, row: j })
-    }
-    geo = new THREE.CylinderGeometry(rc, rc, SLAB_D, 6).rotateX(Math.PI / 2)
-    mats = [0, 1, 2]
-    shape = 2; ts = [rc, 0]; r = rc
-  }
-  // the order in which they leave: each wall its own (normalised to 0..1)
-  const rmax = Math.hypot(X, Y)
-  for (const t of tiles) {
-    const ax = Math.abs(t.x) / X, ty = t.y / Y, rr = Math.hypot(t.x - CENTRE.x, t.y - CENTRE.y) / rmax
-    const ang = (Math.atan2(t.y - CENTRE.y, t.x - CENTRE.x) + Math.PI) / (2 * Math.PI)
-    t.d = [1 - ty, ax, ax * 0.4 + (1 - ty) * 0.6, (t.x / X + 1) / 2 + (1 - ty), 1 - ax + ty * 0.3, rr, ang * 0.6 + rr * 0.4, (t.x / X + 1) / 2 * 0.75 + (1 - ty) * 0.25, 1 - rr, (t.col % 2) * 0.5 + ax][kind] ?? ax
-  }
-  const ds = tiles.map(t => t.d), lo = Math.min(...ds), hi = Math.max(...ds)
-  for (const t of tiles) t.d = hi > lo ? (t.d - lo) / (hi - lo) : 0
-  // the geometry's material groups: the sides (0), the face (1) and the back (2)
-  geo.groups.forEach((g, i) => { g.materialIndex = mats[i] ?? 0 })
-  return { tiles, geo, mats, shape, ts, r }
+export type KeyState = 'idle' | 'wrong' | 'right' | 'out'
+/** a key in its recess: its body and cap, how far it stands out (now and wanted), its press and its words */
+interface Key { group: THREE.Group; body: THREE.Mesh; cap: THREE.Mesh; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; z: number; dipT: number; state: KeyState; num: string; unit: string; fs: number; family: string; sc: number; hover: number; hoverT: number }
+/** the keys' colours by state (the same as css/gate.css) */
+const KEY_LOOK: Record<KeyState, { top: string; bottom: string; edge: string; word: string; unit: string; body: string }> = {
+  idle: { top: '#84EDFF', bottom: '#1CAFE2', edge: '#CFF8FF', word: '#04182E', unit: 'rgba(4,24,46,.74)', body: '#1CAFE2' },
+  wrong: { top: '#FFDA94', bottom: '#F4A73B', edge: '#FFEFD0', word: '#3A2300', unit: 'rgba(58,35,0,.74)', body: '#E0952C' },
+  right: { top: '#A8FFDC', bottom: '#2CD498', edge: '#E0FFF1', word: '#03301E', unit: 'rgba(3,48,30,.74)', body: '#25BE88' },
+  out: { top: '#4A6E9E', bottom: '#2A4A76', edge: 'rgba(160,210,255,.38)', word: '#EAF4FF', unit: 'rgba(234,244,255,.72)', body: '#1B3A60' },
 }
+/** how far a key's cap stands proud of the face (m; just enough to stand on it, so the keys face straight out and
+ *  never show a side) and its size in each state: wrong sinks flush and shrinks, right grows */
+const KEY_Z: Record<KeyState, number> = { idle: 0.012, wrong: 0.001, right: 0.02, out: 0.006 }
+const KEY_SCALE: Record<KeyState, number> = { idle: 1, wrong: 0.92, right: 1.08, out: 0.96 }
+const KEY_HIDDEN_Z = -0.08
 
-const easeInOut = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2)
-const smooth01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3()
+/** one wall's moving part: the pivot it turns about and its mesh (built in the closed wall's coordinates) */
+interface Leaf { def: LeafDef; pivot: THREE.Group; mesh: THREE.Mesh; home: THREE.Vector3 }
+
+/** the engraving every wall shares (only one gate is up at a time) */
+let shared: Etch | null = null
+export function gateEtch(): Etch { return (shared ??= new Etch()) }
+
+const _b = new THREE.Box3()
 
 export class GateWall {
   readonly group = new THREE.Group()
-  /** the wall and everything set into it (tiles, sockets, inlays) */
+  /** the closed slab and the parts it opens into */
   readonly slab = new THREE.Group()
-  /** the crystal tiles (one instanced mesh: sides, face and back) */
-  readonly face: THREE.InstancedMesh
   readonly faceMat: THREE.ShaderMaterial
-  readonly sockets: Socket[] = []
-  private tiles: Tile[]
-  private tileR: number
-  private glow: THREE.InstancedBufferAttribute
-  /** each tile's centre (wall-local) and scale as last posed, for the clearance check */
-  private centres: Float32Array
-  private scales: Float32Array
+  private whole: THREE.Mesh
+  private leaves: Leaf[] = []
+  private keys: Key[] = []
   private latches: THREE.Mesh[] = []
+  private pins: THREE.Mesh[] = []
+  /** parts that follow the opening (counterweights, wheels): posed from the progress */
+  private followers: ((e: number) => void)[] = []
   private slabSolid: Box
+  private corridor: THREE.Box3
   phase: GatePhase = 'closed'
   private phaseT = 0
-  private dir: 1 | -1
   private sec: number
   /** how far the opening has run (0 closed .. 1 open) */
   private progress = 0
@@ -293,7 +310,10 @@ export class GateWall {
   private time = 0
   private latchIn = 1
   private latchTarget = 1
+  private keysOn = false
   private resolve: (() => void) | null = null
+  private reduced = false
+  private maxDelay = 0
   /** sound and light hooks for each phase as it starts */
   onPhase: ((p: GatePhase) => void) | null = null
 
@@ -302,7 +322,6 @@ export class GateWall {
   readonly sockets3: boolean
   constructor(mats: Materials, s: number, kind: number, release: { dir: 'up' | 'down'; sec: number }, sockets3 = true) {
     this.s = s; this.kind = kind; this.sockets3 = sockets3
-    this.dir = release.dir === 'up' ? 1 : -1
     this.sec = release.sec
     const kit = machineKit(mats)
     const [baseHex, lineHex] = HUES[kind] ?? HUES[0]
@@ -325,95 +344,229 @@ export class GateWall {
       this.group.add(latch)
       this.latches.push(latch)
     }
-    // ---- the crystal tiles
-    this.group.add(this.slab)
-    const built = buildTiles(kind)
-    this.tiles = built.tiles
-    this.tileR = built.r
+    // ---- the crystal: one face material for the slab and its parts, their cut sides lit in the wall's colour
+    const etch = gateEtch()
+    const mech = mechanism(kind)
+    const seams = Array.from({ length: MAX_SEAMS }, (_, i) => { const s2 = mech.seams[i]; return s2 ? new THREE.Vector4(s2[0][0], s2[0][1], s2[1][0], s2[1][1]) : new THREE.Vector4(99, 99, 99, 99) })
     this.faceMat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, fog: true,
       uniforms: {
-        ...THREE.UniformsLib.fog, ...bendUniforms(),
-        uShape: { value: built.shape }, uTs: { value: new THREE.Vector2(...built.ts) },
-        uBase: { value: base }, uLine: { value: light }, uGlow: { value: light.clone() }, uRefl: { value: mats.shared.uSkyTop.value },
-        uLight: { value: 0 }, uTrace: { value: 0 }, uDone: { value: 0 }, uTime: { value: (kind * 3.7) % 18 }, uWin: { value: 1 },
-        uText: { value: new THREE.Vector4(9, 9, 9, 9) }, uSize: { value: new THREE.Vector2(WALL_HALF_W, WALL_H) }, uLatchY: { value: LATCH_Y },
+        ...THREE.UniformsLib.fog, ...bendUniforms(), ...etch.uniforms,
+        uEtchOn: { value: 0 }, uDrain: { value: 0 },
+        uBase: { value: base }, uLine: { value: light }, uRefl: { value: mats.shared.uSkyTop.value },
+        uLight: { value: 0 }, uTrace: { value: 0 }, uDone: { value: 0 }, uTime: { value: (kind * 3.7) % 20 }, uJoint: { value: 0 },
+        uSeam: { value: seams }, uKey: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uKeyR: { value: KEY_R },
+        uSize: { value: new THREE.Vector2(FACE_HALF, WALL_H) }, uLatchY: { value: LATCH_Y },
+        uCrystal: { value: crystal.tex }, uCrystalOn: crystal.on,
       },
     })
-    // the tiles' cut sides catch the light in the wall's colour; their backs are its deep body
-    const sideMat = mats.std({ color: light, emissive: light, emissiveIntensity: 0.35, metalness: 0.2, roughness: 0.16, flatShading: true })
-    const backMat = mats.std({ color: base, emissive: base, emissiveIntensity: 0.5, metalness: 0.3, roughness: 0.3 })
-    const n = this.tiles.length
-    const home = new Float32Array(n * 3)
-    this.tiles.forEach((t, i) => { home[i * 3] = t.x; home[i * 3 + 1] = t.y; home[i * 3 + 2] = t.rot })
-    built.geo.setAttribute('aHome', new THREE.InstancedBufferAttribute(home, 3))
-    this.glow = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)
-    this.glow.setUsage(THREE.DynamicDrawUsage)
-    built.geo.setAttribute('aGlow', this.glow)
-    this.face = new THREE.InstancedMesh(built.geo, [sideMat, this.faceMat, backMat], n)
-    this.face.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    this.face.frustumCulled = false
-    this.centres = new Float32Array(n * 3)
-    this.scales = new Float32Array(n)
-    this.slab.add(this.face)
-    this.inlayMat = mats.std({ color: base.clone().lerp(light, 0.3), metalness: 0.1, roughness: 0.38, emissive: base.clone().lerp(light, 0.16).multiplyScalar(0.75), emissiveIntensity: 1, flatShading: true })
-    // ---- the three key places (laid out later from the screen layout); the keys are drawn there in HTML
-    // (js/src/ui/gateOverlay.ts): bright, exact and readable, with no 3D rim round them
-    if (sockets3) for (let i = 0; i < 3; i++) {
-      const g = new THREE.Group()
-      const key = new THREE.Mesh(slabOf(disc(KEY_R), 0.08, 0.016), mats.std({ color: COL.cyan }))
-      key.position.z = 0.05
-      key.visible = false
-      g.add(key)
-      g.position.set((i - 1) * 1.65, 0.5, FACE_Z + 0.02)
-      this.slab.add(g)
-      this.sockets.push({ group: g, key, dip: 0, dipT: 0, state: 'idle' })
+    const sideMat = mats.std({ color: light, emissive: light, emissiveIntensity: 0.3, metalness: 0.2, roughness: 0.14 })
+    const extrude = (poly: V2[]) => {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(poly.map(([a, b]) => new THREE.Vector2(a, b))), { depth: SLAB_D, bevelEnabled: false, curveSegments: 1 })
+      return g.translate(0, 0, -SLAB_D / 2)
     }
+    this.group.add(this.slab)
+    this.whole = new THREE.Mesh(extrude(RECT), [this.faceMat, sideMat])
+    this.whole.frustumCulled = false
+    this.slab.add(this.whole)
+    for (const def of mech.leaves) {
+      const pivot = new THREE.Group()
+      const home = new THREE.Vector3(...(def.pivot ?? [0, 0, 0]))
+      pivot.position.copy(home)
+      const mesh = new THREE.Mesh(extrude(def.poly), [this.faceMat, sideMat])
+      mesh.position.copy(home).negate()
+      mesh.frustumCulled = false
+      pivot.add(mesh)
+      pivot.visible = false
+      this.slab.add(pivot)
+      this.leaves.push({ def, pivot, mesh, home })
+      this.maxDelay = Math.max(this.maxDelay, def.delay ?? 0)
+    }
+    this.fittings(kind, kit, light, mats)
+    // ---- the three keys in their recesses (placed later from the screen layout)
+    if (sockets3) for (let i = 0; i < 3; i++) this.keys.push(this.makeKey(mats))
     this.slabSolid = axisBox(0, WALL_H / 2, -s, FACE_HALF, WALL_H / 2, SLAB_D / 2)
+    this.corridor = new THREE.Box3(new THREE.Vector3(-PLAYER_R - CLEAR_MARGIN, EYE - PLAYER_R - CLEAR_MARGIN, -s - 2), new THREE.Vector3(PLAYER_R + CLEAR_MARGIN, EYE + PLAYER_R + CLEAR_MARGIN, -s + 2))
     this.setClosed()
   }
 
+  /** each mechanism's visible hardware: lugs, cables, rails and counterweights (G01), wheels (G04), hinge knuckles
+   *  (G06, G07) and the vault's lock pins (G08) */
+  private fittings(kind: number, kit: ReturnType<typeof machineKit>, light: THREE.Color, mats: Materials): void {
+    const glow = new THREE.MeshBasicMaterial({ color: light.clone().lerp(new THREE.Color('#FFFFFF'), 0.35) })
+    const steel = mats.std({ color: '#2A4E78', metalness: 0.7, roughness: 0.3 })
+    if (kind === 1) {
+      // three lift lugs and their cables ride with the slab; rails guide it; counterweights fall as it rises
+      const lugs = [-2.3, 0, 2.3].flatMap(x => [box(0.36, 0.24, 0.1, x, Y - 0.24, SLAB_D / 2 + 0.05, '#2A4E78'), box(0.05, 3.2, 0.05, x, Y + 1.5, SLAB_D / 2 + 0.05, '#9FB8D0')])
+      const lugMesh = new THREE.Mesh(merge(lugs), steel)
+      this.leaves[0]?.mesh.add(lugMesh)
+      const glowLugs = new THREE.Mesh(merge([-2.3, 0, 2.3].map(x => box(0.26, 0.04, 0.02, x, Y - 0.2, SLAB_D / 2 + 0.105, '#FFFFFF'))), glow)
+      this.leaves[0]?.mesh.add(glowLugs)
+      const rails = new THREE.Mesh(merge([-1, 1].map(sd => box(0.07, TUNNEL_H - 0.5, 0.06, sd * (WALL_HALF_W + 0.03), TUNNEL_H / 2 - 0.15, JAMB_Z + 0.03, '#FFFFFF'))), kit.frame)
+      this.group.add(rails)
+      for (const sd of [-1, 1]) {
+        const cw = new THREE.Mesh(merge([box(0.28, 0.72, 0.12, 0, 0, 0, '#2A4E78'), box(0.2, 0.04, 0.02, 0, 0.2, 0.07, '#FFFFFF')]), steel)
+        cw.position.set(sd * (WALL_HALF_W + 0.28), 3.9, JAMB_Z + 0.07)
+        this.group.add(cw)
+        this.followers.push(e => { cw.position.y = 3.9 - e * 3.3 })
+      }
+    } else if (kind === 4) {
+      // the balance: a wheel in each jamb turns as the halves part
+      for (const sd of [-1, 1]) {
+        const w = new THREE.Group()
+        w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.07, 24).rotateX(Math.PI / 2), steel))
+        w.add(new THREE.Mesh(merge([box(0.54, 0.05, 0.02, 0, 0, 0.045, '#FFFFFF'), box(0.05, 0.54, 0.02, 0, 0, 0.045, '#FFFFFF')]), glow))
+        w.position.set(sd * (WALL_HALF_W + 0.25), CY, JAMB_Z + 0.05)
+        this.group.add(w)
+        this.followers.push(e => { w.rotation.z = -sd * e * Math.PI * 2.2 })
+      }
+    } else if (kind === 6) {
+      // the hinge's knuckles under the header
+      this.group.add(new THREE.Mesh(merge([-2.4, 0, 2.4].map(x => box(0.5, 0.16, 0.2, x, Y - 0.12, -SLAB_D / 2 - 0.02, '#2A4E78'))), steel))
+    } else if (kind === 7) {
+      // the hinges' knuckles on both jambs
+      this.group.add(new THREE.Mesh(merge([-1, 1].flatMap(sd => [0.7, 2.5, 4.3].map(y => box(0.14, 0.42, 0.12, sd * (WALL_HALF_W + 0.09), y, JAMB_Z + 0.06, '#2A4E78')))), steel))
+    } else if (kind === 8) {
+      // eight lock pins, two across each joint, withdrawn in pairs at the unlatch
+      const C: V2 = [0, CY]
+      for (const [ex, ey] of [[-X, 0], [X, 0], [-X, Y], [X, Y]] as V2[]) {
+        const dx = ex - C[0], dy = ey - C[1]
+        for (const f of [0.32, 0.66]) {
+          const pin = new THREE.Mesh(merge([box(0.34, 0.08, 0.05, 0, 0, 0, '#9FE8FF')]), glow)
+          pin.position.set(C[0] + dx * f, C[1] + dy * f, SLAB_D / 2 + 0.03)
+          pin.rotation.z = Math.atan2(dy, dx) + Math.PI / 2
+          this.group.add(pin)
+          this.pins.push(pin)
+        }
+      }
+    }
+  }
+
+  private makeKey(mats: Materials): Key {
+    const group = new THREE.Group()
+    const canvas = makeCanvas(256, 256)
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 4
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(KEY_R, KEY_R, 0.14, 40, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.07), mats.std({ color: KEY_LOOK.idle.body, metalness: 0.25, roughness: 0.22 }))
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(KEY_R, 48), new THREE.MeshBasicMaterial({ map: tex }))
+    group.add(body, cap)
+    group.position.set(0, 0.5, SLAB_D / 2)
+    group.visible = false
+    this.slab.add(group)
+    const k: Key = { group, body, cap, canvas, tex, z: KEY_HIDDEN_Z, dipT: 0, state: 'idle', num: '', unit: '', fs: 0.36, family: 'sans-serif', sc: 1, hover: 0, hoverT: 0 }
+    this.poseKey(k)
+    return k
+  }
+  /** a key's cap: the glassy disc of css/gate.css (a vertical gradient, a sheen on its upper half, a fine edge) with
+   *  its value on top and its unit under it */
+  private paintKey(k: Key): void {
+    const c = k.canvas.getContext('2d')!, L = KEY_LOOK[k.state]
+    c.clearRect(0, 0, 256, 256)
+    if (capArt()) this.paintCap(c, L)
+    else this.paintPlainCap(c, L)
+    this.paintWords(c, k, L)
+    k.tex.needsUpdate = true
+    ;(k.body.material as THREE.MeshStandardMaterial).color.set(L.body).multiplyScalar(0.55)
+  }
+  /** the generated cap shaded in the state's colours: its gradient times the cap's light, its brightest gloss white */
+  private paintCap(c: CanvasRenderingContext2D, L: (typeof KEY_LOOK)[KeyState]): void {
+    const S = 256, img = c.createImageData(S, S), d = img.data, art = capArt()!
+    const top = new THREE.Color(L.top), bot = new THREE.Color(L.bottom)
+    for (let y = 0; y < S; y++) {
+      const v = y / (S - 1)
+      const br = (top.r + (bot.r - top.r) * v) * 255, bg = (top.g + (bot.g - top.g) * v) * 255, bb = (top.b + (bot.b - top.b) * v) * 255
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x, l = art.l[i]
+        const shade = 0.42 + 0.68 * l, spec = Math.max(0, (l - 0.9) / 0.1) ** 2 * 120
+        d[i * 4] = Math.min(255, br * shade + spec); d[i * 4 + 1] = Math.min(255, bg * shade + spec); d[i * 4 + 2] = Math.min(255, bb * shade + spec)
+        d[i * 4 + 3] = art.a[i] * 255
+      }
+    }
+    c.putImageData(img, 0, 0)
+  }
+  private paintPlainCap(c: CanvasRenderingContext2D, L: (typeof KEY_LOOK)[KeyState]): void {
+    const S = 256, r = S / 2
+    const g = c.createLinearGradient(0, 0, 0, S)
+    g.addColorStop(0, L.top); g.addColorStop(1, L.bottom)
+    c.fillStyle = g
+    c.beginPath(); c.arc(r, r, r, 0, Math.PI * 2); c.fill()
+    const sh = c.createLinearGradient(0, 0, 0, S * 0.5)
+    sh.addColorStop(0, 'rgba(255,255,255,.26)'); sh.addColorStop(1, 'rgba(255,255,255,0)')
+    c.fillStyle = sh
+    c.beginPath(); c.arc(r, r, r - 2, 0, Math.PI * 2); c.fill()
+    c.strokeStyle = L.edge; c.lineWidth = 6
+    c.beginPath(); c.arc(r, r, r - 3, 0, Math.PI * 2); c.stroke()
+  }
+  /** the value big on top, its unit under it, pressed into the cap: a fine light edge under each letter */
+  private paintWords(c: CanvasRenderingContext2D, k: Key, L: (typeof KEY_LOOK)[KeyState]): void {
+    const S = 256, r = S / 2, fs = k.fs * S * 1.04
+    c.textAlign = 'center'; c.textBaseline = 'middle'
+    const word = (t: string, size: number, y: number, col: string) => {
+      c.font = `800 ${size.toFixed(1)}px ${k.family}`
+      c.fillStyle = 'rgba(255,255,255,.45)'
+      c.fillText(t, r, y + size * 0.05)
+      c.fillStyle = col
+      c.fillText(t, r, y)
+    }
+    if (k.unit) {
+      const us = Math.max(fs * 0.48, S * 0.13)
+      word(k.num, fs, r - us * 0.5, L.word)
+      word(k.unit, us, r + fs * 0.5, L.unit)
+    } else word(k.num, fs, r + fs * 0.04, L.word)
+  }
+  private poseKey(k: Key, i = 0): void {
+    const dip = k.dipT > 0 ? Math.sin((k.dipT / 0.24) * Math.PI) : 0
+    // live: an idle key breathes (each a little after the one before); under the pointer it lifts and brightens
+    const live = this.keysLive && k.state === 'idle' && !this.reducedKeys
+    const breathe = live ? 1 + 0.03 * Math.sin(this.time * 3.6 - i * 0.7) : 1
+    k.group.position.z = SLAB_D / 2 + k.z + k.hover * 0.01 - dip * 0.012
+    k.group.scale.setScalar(this.keyScale * k.sc * breathe * (1 + k.hover * 0.05) * (1 - dip * 0.06))
+    ;(k.cap.material as THREE.MeshBasicMaterial).color.setScalar(1 + k.hover * 0.14 + (live ? 0.04 * Math.sin(this.time * 3.6 - i * 0.7) : 0))
+    k.group.visible = k.z > KEY_HIDDEN_Z + 0.01
+  }
+  private keysLive = false
+  private reducedKeys = false
+  private keyScale = 1
+  /** the keys answer now (they breathe while they wait); reduced motion keeps them still */
+  setKeysLive(on: boolean, reduced: boolean): void { this.keysLive = on; this.reducedKeys = reduced }
+  /** the pointer (or focus) is over key i */
+  hoverKey(i: number, on: boolean): void { const k = this.keys[i]; if (k) k.hoverT = on ? 1 : 0 }
+
   // ------------------------------------------------------------------ layout and states
-  /** the reading window (wall-local metres) behind the question and the drawing */
-  setTextZone(x0: number, y0: number, x1: number, y1: number): void { this.faceMat.uniforms.uText.value.set(x0, y0, x1, y1) }
-  /** put the sockets at wall-local x positions, height y (metres), scaled down where the columns are close (portrait) */
+  /** the face's plane (world z) */
+  get faceZ(): number { return -this.s + SLAB_D / 2 }
+  /** the engraving's switch and the drain's progress (the overlay turns it on while its words are up) */
+  set etchOn(v: number) { this.faceMat.uniforms.uEtchOn.value = v }
+  get etchOn(): number { return this.faceMat.uniforms.uEtchOn.value }
+  /** each key's words (from the layout): the value, its unit, the value's size as a share of the key's width and the
+   *  font family */
+  setKeyFaces(faces: { num: string; unit: string }[], fs: number, family: string): void {
+    this.keys.forEach((k, i) => { const f = faces[i]; if (!f) return; k.num = f.num; k.unit = f.unit; k.fs = fs; k.family = family; this.paintKey(k) })
+  }
+  /** put the keys at wall-local x positions, height y (metres), scaled down where the columns are close (portrait) */
   setSockets(xs: number[], y: number, scale = 1): void {
-    this.sockets.forEach((k, i) => { k.group.position.set(xs[i] ?? 0, y, FACE_Z + 0.02); k.group.scale.setScalar(scale) })
-  }
-  showSockets(on: boolean): void {
-    this.socketsOn = on
-    for (const k of this.sockets) k.group.visible = on
-    for (const m of this.inlays) m.visible = on
-  }
-  private socketsOn = false
-  private inlays: THREE.Mesh[] = []
-  private inlayMat: THREE.MeshStandardMaterial
-  /** the drawing's triangles as crystal plates set into the wall (wall-local metres, from the screen layout): each
-   *  plate's face is the triangle itself, 12 mm proud of the wall, with a 30 mm bevel round it */
-  setInlays(polys: { x: number; y: number }[][]): void {
-    for (const m of this.inlays) { m.geometry.dispose(); m.removeFromParent() }
-    this.inlays = polys.filter(p => p.length >= 3).map(p => {
-      const sh = new THREE.Shape(p.map(q => new THREE.Vector2(q.x, q.y)))
-      // a frosted pane set flush into the wall: 3 mm proud, a fine bevel round it
-      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.018, bevelSegments: 1, curveSegments: 1 })
-      const m = new THREE.Mesh(g, this.inlayMat)
-      m.position.z = FACE_Z + 0.003 - 0.016
-      m.visible = this.socketsOn
-      this.slab.add(m)
-      return m
+    this.keyScale = scale
+    this.keys.forEach((k, i) => {
+      k.group.position.x = xs[i] ?? 0; k.group.position.y = y
+      ;(this.faceMat.uniforms.uKey.value as THREE.Vector4[])[i].set(xs[i] ?? 0, y, scale, this.keysOn ? 1 : 0)
     })
   }
-  keyWorld(i: number, out: THREE.Vector3): THREE.Vector3 { return out.set(this.sockets[i].group.position.x, this.sockets[i].group.position.y, -this.s + FACE_Z + 0.1) }
-  /** a key dips in and back out (pressed) */
-  press(i: number): void { const k = this.sockets[i]; if (k) { k.dipT = 0.24 } }
-  setKey(i: number, state: Socket['state']): void {
-    const k = this.sockets[i]
-    if (!k) return
-    k.state = state
-    k.dip = state === 'wrong' ? -0.07 : state === 'out' ? -0.04 : state === 'right' ? 0.035 : 0
+  showSockets(on: boolean): void {
+    this.keysOn = on
+    ;(this.faceMat.uniforms.uKey.value as THREE.Vector4[]).forEach((v, i) => { v.w = on && this.keys[i] ? 1 : 0 })
   }
-  resetKeys(): void { for (let i = 0; i < this.sockets.length; i++) this.setKey(i, 'idle') }
-  /** cells light from the centre out to the jambs (0..1) */
+  keyWorld(i: number, out: THREE.Vector3): THREE.Vector3 { const k = this.keys[i]; return out.set(k ? k.group.position.x : (i - 1) * 1.65, k ? k.group.position.y : 0.5, -this.s + FACE_Z + 0.1) }
+  /** a key dips in and back out (pressed) */
+  press(i: number): void { const k = this.keys[i]; if (k) k.dipT = 0.24 }
+  setKey(i: number, state: KeyState): void {
+    const k = this.keys[i]
+    if (!k || k.state === state) return
+    k.state = state
+    this.paintKey(k)
+  }
+  resetKeys(): void { for (const k of this.keys) { k.state = 'idle'; if (k.num) this.paintKey(k) } }
+  /** the crystal brightens a little as it is revealed (0..1) */
   set light(v: number) { this.faceMat.uniforms.uLight.value = v }
   get light(): number { return this.faceMat.uniforms.uLight.value }
   /** the latches engage as the drone comes to rest (a small, quick movement) */
@@ -421,34 +574,36 @@ export class GateWall {
 
   setClosed(): void {
     this.phase = 'closed'; this.phaseT = 0; this.progress = 0; this.latchIn = 1; this.latchTarget = 1
-    this.faceMat.uniforms.uLight.value = 0; this.faceMat.uniforms.uTrace.value = 0; this.faceMat.uniforms.uDone.value = 0
-    this.faceMat.uniforms.uWin.value = 1
+    const u = this.faceMat.uniforms
+    u.uLight.value = 0; u.uTrace.value = 0; u.uDone.value = 0; u.uJoint.value = 0; u.uDrain.value = 0; u.uEtchOn.value = 0
     this.resetKeys()
     this.showSockets(false)
+    for (const k of this.keys) { k.z = KEY_HIDDEN_Z; k.sc = 1; k.hover = k.hoverT = 0; this.poseKey(k) }
+    this.keysLive = false
     this.resolve = null
-    this.face.visible = true
     this.pose()
   }
   setOpen(): void {
     this.phase = 'open'; this.phaseT = 0; this.progress = 1; this.latchIn = 0; this.latchTarget = 0
-    this.faceMat.uniforms.uTrace.value = 0; this.faceMat.uniforms.uWin.value = 0
+    const u = this.faceMat.uniforms
+    u.uTrace.value = 0; u.uJoint.value = 0; u.uEtchOn.value = 0
     this.showSockets(false)
+    for (const k of this.keys) { k.z = KEY_HIDDEN_Z; this.poseKey(k) }
     this.resolve?.(); this.resolve = null
     this.pose()
   }
   get isOpen(): boolean { return this.phase === 'open' }
   openAmount(): number { return this.progress }
-  /** solid while the tiles still stand in the opening (the first 30 % of their way) */
+  /** solid while the parts still stand in the opening (the first 30 % of their way) */
   get solids(): Box[] { return this.phase === 'open' || (this.phase === 'move' && this.progress >= 0.3) ? [] : [this.slabSolid] }
 
-  /** start the release; resolves when every tile has gone */
+  /** start the release; resolves when every part has reached its rest */
   release(reduced: boolean): Promise<void> {
     if (this.phase !== 'closed') return Promise.resolve()
     this.reduced = reduced
     this.enter('withdraw')
     return new Promise(res => { this.resolve = res })
   }
-  private reduced = false
   /** stop wherever it is (start over, a jump): the next state is set by the caller */
   cancel(): void { this.resolve = null }
 
@@ -459,106 +614,76 @@ export class GateWall {
   update(h: number): void {
     this.phaseT += h
     this.time += h
-    this.faceMat.uniforms.uTime.value = ((this.kind * 3.7) % 18) + this.time
+    const u = this.faceMat.uniforms
+    u.uTime.value = ((this.kind * 3.7) % 20) + this.time
     const t = this.phaseT
-    // the reading window dissolves back into the crystal as the words leave (it would ride away on the tiles)
-    const win = this.faceMat.uniforms.uWin
-    if (this.phase !== 'closed') win.value = Math.max(0, win.value - h / 0.3)
     switch (this.phase) {
       case 'withdraw':
         if (t >= 0.16) { this.showSockets(false); this.enter('trace') }
         break
       case 'trace':
-        this.faceMat.uniforms.uTrace.value = Math.min(1, t / 0.2)
-        if (t >= 0.2) { this.latchTarget = 0; this.enter('unlatch') }
+        // the engraving drains out to both latches behind a bright front, the trace running with it
+        u.uDrain.value = Math.min(1, t / 0.25)
+        u.uTrace.value = Math.min(1, t / 0.25)
+        if (t >= 0.25) { u.uEtchOn.value = 0; this.latchTarget = 0; this.enter('unlatch') }
         break
       case 'unlatch':
-        if (t >= 0.14) { this.faceMat.uniforms.uTrace.value = 0; this.enter('move') }
+        u.uJoint.value = Math.min(1, t / 0.1)
+        this.pins.forEach((p, i) => { const k = Math.min(1, Math.max(0, (t - (i >> 1) * 0.03) / 0.09)); p.scale.set(1 - k, 1, 1); p.visible = k < 1 })
+        if (t >= 0.18) { u.uTrace.value = 0; this.enter('move') }
         break
       case 'move': {
         this.progress = Math.min(1, t / this.moveSec())
+        u.uJoint.value = Math.max(0, 1 - this.progress / 0.3)
         if (this.progress >= 1) { this.progress = 1; this.enter('open'); const r = this.resolve; this.resolve = null; r?.() }
         break
       }
       default: break
     }
-    // the latches slide (no rebound)
-    this.latchIn += Math.sign(this.latchTarget - this.latchIn) * Math.min(Math.abs(this.latchTarget - this.latchIn), h / 0.12)
-    for (const k of this.sockets) if (k.dipT > 0) k.dipT = Math.max(0, k.dipT - h)
-    if (this.phase === 'move' || this.phase === 'open' || this.posedAt !== this.progress) this.pose()
-    else this.poseLatches()
-  }
-  private posedAt = -1
-
-  private poseLatches(): void {
-    this.latches.forEach((l, i) => { const sd = i ? 1 : -1; l.position.x = sd * (WALL_HALF_W + 0.05 + (1 - this.latchIn) * 0.3) })
-  }
-  /** every tile at the opening's progress, in this wall's choreography */
-  private pose(): void {
-    this.poseLatches()
-    this.posedAt = this.progress
-    const x = this.progress
-    if (x >= 1) { this.face.visible = false; this.scales.fill(0); return }
-    this.face.visible = true
-    const mv = this.reduced ? 0 : 1, dir = this.dir, kind = this.kind
-    const spec = TILES[kind] ?? TILES[0]
-    const th = spec.shape === 'rect' ? WALL_H / (spec.b ?? 1) : 0.8
-    const g = this.glow.array as Float32Array
-    this.tiles.forEach((t, i) => {
-      const u = Math.min(1, Math.max(0, (x - 0.5 * t.d) / 0.5))
-      const e = easeInOut(u)
-      const sx = t.x < 0 ? -1 : 1
-      let dx = 0, dy = 0, dz = 0, rx = 0, ry = 0, rz = 0
-      if (u > 0) switch (kind) {
-        case 0: rx = -e * Math.PI; dy = dir * e * 1.1; dz = -e * 0.6; break // rows flip, top first
-        case 1: ry = sx * e * Math.PI * 0.5; rz = sx * e * 0.8; dx = sx * e * 2.4; dy = dir * e * 0.6; dz = -e * 1.2; break // centre-out scatter
-        case 2: dx = sx * e * 1.7; dy = dir * e * 2.0; rz = -sx * e * 1.3; dz = -e * 0.4; break // chevron split
-        case 3: rx = dir * e * Math.PI * 0.5; ry = e * 0.6; dy = dir * e * 2.1; dz = -e * 0.8; break // diagonal cascade
-        case 4: dx = sx * e * 3.8; ry = sx * e * 0.9; dy = dir * e * 0.3; break // split into both jambs
-        case 5: { // an iris from the centre
-          const vx = t.x - CENTRE.x, vy = t.y - CENTRE.y, l = Math.hypot(vx, vy) || 1
-          dx = (vx / l) * e * 2.6; dy = (vy / l) * e * 2.6; rz = e * Math.PI * 0.8; dz = -e * 0.5; break
-        }
-        case 6: { // a spiral
-          const vx = t.x - CENTRE.x, vy = t.y - CENTRE.y, a = Math.atan2(vy, vx) + dir * e * 1.6, rr = Math.hypot(vx, vy) + e * 2.2
-          dx = CENTRE.x + Math.cos(a) * rr - t.x; dy = CENTRE.y + Math.sin(a) * rr - t.y; rz = dir * e * 1.6; dz = -e * 0.6; break
-        }
-        case 7: { // dominoes fall back, then sink away
-          const th2 = -e * Math.PI * 0.48, hh = th / 2
-          rx = th2; dy = -hh + hh * Math.cos(th2) + dir * smooth01(0.5, 1, u) * 1.2; dz = hh * Math.sin(th2) - e * 0.3; break
-        }
-        case 8: { // everything gathers into the prism at the centre
-          const vx = t.x - CENTRE.x, vy = t.y - CENTRE.y
-          dx = -vx * e * 0.92; dy = -vy * e * 0.92; dz = -e * 0.9; rz = e * 2.2; break
-        }
-        default: dy = e * (TUNNEL_H + 0.3); break // the entrance: columns rise
-      }
-      const sc = kind === 8 ? 1 - smooth01(0.25, 1, u) : 1 - smooth01(0.6, 1, u)
-      _e.set(rx * mv, ry * mv, t.rot + rz * mv)
-      _q.setFromEuler(_e)
-      _v.set(t.x + dx * mv, t.y + dy * mv, dz * mv)
-      _s.setScalar(Math.max(1e-4, sc))
-      _m.compose(_v, _q, _s)
-      this.face.setMatrixAt(i, _m)
-      this.centres[i * 3] = _v.x; this.centres[i * 3 + 1] = _v.y; this.centres[i * 3 + 2] = _v.z
-      this.scales[i] = sc
-      g[i] = u > 0 ? smooth01(0, 0.3, u) * (0.55 + 0.45 * smooth01(0.4, 1, u)) : 0
+    // the keys rise into place, sink back and dip when pressed
+    this.keys.forEach((k, i) => {
+      if (k.dipT > 0) k.dipT = Math.max(0, k.dipT - h)
+      const want = this.keysOn ? KEY_Z[k.state] : KEY_HIDDEN_Z
+      k.z += Math.sign(want - k.z) * Math.min(Math.abs(want - k.z), h * (this.keysOn ? 0.35 : 1.0))
+      // the state's size and the hover ease in (160 ms), never overshooting
+      k.sc += (KEY_SCALE[k.state] - k.sc) * Math.min(1, h / 0.08)
+      const hv = this.keysLive && k.state === 'idle' ? k.hoverT : 0
+      k.hover += (hv - k.hover) * Math.min(1, h / 0.06)
+      this.poseKey(k, i)
     })
-    this.face.instanceMatrix.needsUpdate = true
-    this.glow.needsUpdate = true
+    // the latches slide (no rebound)
+    this.latchIn += Math.sign(this.latchTarget - this.latchIn) * Math.min(Math.abs(this.latchTarget - this.latchIn), h / 0.18)
+    this.pose()
   }
 
-  /** is every tile still standing, and every latch, clear of the drone's corridor through this gate (with margin)? */
-  verifyClear(): boolean {
-    const corridor = new THREE.Box3(new THREE.Vector3(-PLAYER_R - CLEAR_MARGIN, EYE - PLAYER_R - CLEAR_MARGIN, -this.s - 2), new THREE.Vector3(PLAYER_R + CLEAR_MARGIN, EYE + PLAYER_R + CLEAR_MARGIN, -this.s + 2))
-    if (this.face.visible) for (let i = 0; i < this.tiles.length; i++) {
-      const sc = this.scales[i]
-      if (sc < 0.02) continue
-      _c.set(this.centres[i * 3], this.centres[i * 3 + 1], this.centres[i * 3 + 2] - this.s)
-      if (corridor.distanceToPoint(_c) < this.tileR * sc + SLAB_D / 2) return false
+  /** the slab while it is whole; its parts, each in its own pose, once they move */
+  private pose(): void {
+    this.latches.forEach((l, i) => { const sd = i ? 1 : -1; l.position.x = sd * (WALL_HALF_W + 0.05 + (1 - this.latchIn) * 0.3) })
+    if (this.phase === 'closed') this.pins.forEach(p => { p.scale.set(1, 1, 1); p.visible = true })
+    else if (this.phase === 'move' || this.phase === 'open') this.pins.forEach(p => { p.visible = false })
+    const moving = this.phase === 'move' || this.phase === 'open'
+    this.whole.visible = !moving
+    const total = this.moveSec(), run = Math.max(0.3, total - this.maxDelay)
+    let eMax = 0
+    for (const L of this.leaves) {
+      L.pivot.visible = moving
+      if (!moving) continue
+      const local = this.progress >= 1 ? 1 : Math.min(1, Math.max(0, (this.progress * total - (L.def.delay ?? 0)) / run))
+      const e = profileAt(local)
+      eMax = Math.max(eMax, e)
+      const [dx, dy, dz, rx, ry, rz] = L.def.pose(e)
+      L.pivot.position.set(L.home.x + dx, L.home.y + dy, L.home.z + dz)
+      L.pivot.rotation.set(rx, ry, rz)
     }
+    for (const f of this.followers) f(moving ? eMax : 0)
+  }
+
+  /** is every part, latch and pin clear of the drone's corridor through this gate (with margin)? */
+  verifyClear(): boolean {
     this.group.updateMatrixWorld(true)
-    for (const p of this.latches) if (new THREE.Box3().setFromObject(p).intersectsBox(corridor)) return false
+    if (this.whole.visible && _b.setFromObject(this.whole).intersectsBox(this.corridor)) return false
+    for (const L of this.leaves) if (L.pivot.visible && _b.setFromObject(L.mesh).intersectsBox(this.corridor)) return false
+    for (const p of this.latches) if (_b.setFromObject(p).intersectsBox(this.corridor)) return false
     return true
   }
 }

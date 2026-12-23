@@ -13,7 +13,7 @@ import { BENDS } from './bend.ts'
 const DEG = Math.PI / 180
 /** the band the portrait gate lens frames: from this far under the floor (room for the feedback line) to above the
  *  wall's top (metres) */
-const FIT_LO = -0.5, FIT_TOP = 0.15
+const FIT_LO = -0.22, FIT_TOP = 0.08
 
 export class View {
   readonly renderer: THREE.WebGLRenderer
@@ -66,14 +66,16 @@ export class View {
     return Math.min(80, (2 * Math.atan(Math.tan((fov / 2) * DEG) * (1.2 / a))) / DEG)
   }
   runFov(): number { return this.flightFov ?? this.widen(55) }
-  /** the gate fit: the wall at 89 % of the width; where that would show more than the wall's height band (portrait),
-   *  the lens frames the band instead, its centre shifted up by `shift` (a fraction of the half-height) */
+  /** the gate fit, the camera level and square to the wall: on a landscape screen the whole face shows, its width
+   *  (at 89 % of the screen at most) and its height band both; on a portrait screen the band fills the height and the
+   *  wall runs off both sides. The lens is shifted up by `shift` (a fraction of the half-height) to centre the band,
+   *  so the camera never pitches and the face stays square on screen */
   gateLens(): { fov: number; shift: number } {
     const tanW = WALL_HALF_W / 0.89 / GATE_STOP / this.aspect
     const lo = FIT_LO, hi = WALL_H + FIT_TOP
     const tanH = (hi - lo) / 2 / GATE_STOP
-    if (tanW <= tanH) return { fov: Math.max(34, (2 * Math.atan(tanW)) / DEG), shift: 0 }
-    return { fov: (2 * Math.atan(tanH)) / DEG, shift: ((hi + lo) / 2 - EYE) / GATE_STOP / tanH }
+    const tan = this.aspect >= 1 ? Math.max(tanW, tanH) : tanH
+    return { fov: (2 * Math.atan(tan)) / DEG, shift: ((hi + lo) / 2 - EYE) / GATE_STOP / tan }
   }
   private shift = 0
   updateFov(): void {

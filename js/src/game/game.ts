@@ -1141,6 +1141,7 @@ export class Game implements InputTarget {
       if (n >= 48) this.acc = 0
       this.update(dt)
     }
+    this.overlay.etchFrame()
     this.view.render()
   }
 

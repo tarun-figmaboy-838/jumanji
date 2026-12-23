@@ -5,6 +5,7 @@
 // reflected light that end beneath their sources. Supports have bevels and contact shadows.
 // Everything is instanced (about a dozen draw calls for the whole tunnel); colours come per module from its zone.
 import * as THREE from 'three'
+import { crystal } from './crystal.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
 import { ZONES, zoneAt } from './palette.ts'
@@ -165,16 +166,26 @@ function graphiteModule(d: number): THREE.BufferGeometry {
   parts.push(box(1.1, 0.1, L, 0, H + 0.38, zc, '#040A16'))
   return merge(parts)
 }
-/** the glazed back of each bay: crystal panels facing the corridor, 4 m tall, the facets about 2 m wide */
+/** the glazed back of each bay: one slab of the gates' crystal facing the corridor, 4 m tall, the bay's length */
 function glazingModule(d: number): THREE.BufferGeometry {
   const L = MODULE - RIB_D - 0.05
   return merge([-1, 1].map(sd => {
     const p = new THREE.PlaneGeometry(L, 4.0)
-    const uv = p.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (L / 2))
     p.rotateY(-sd * Math.PI / 2).translate(sd * (TUNNEL_HALF_W + d - 0.008), 2.4, -MODULE / 2)
     return p
   }))
+}
+/** the ceiling: lit crystal panels facing down on both sides of the roof's central channel, and on the chamfers
+ *  where the walls meet the roof (behind their light bars) */
+function ceilingModule(): THREE.BufferGeometry {
+  const L = MODULE - RIB_D - 0.05, w = TUNNEL_HALF_W - CHAMFER - 0.55, c = CHAMFER
+  const parts = [-1, 1].map(sd => new THREE.PlaneGeometry(w, L).rotateX(Math.PI / 2).translate(sd * (0.55 + w / 2), TUNNEL_H - 0.004, -MODULE / 2))
+  for (const sd of [-1, 1]) {
+    const k = 0.006 * Math.SQRT1_2
+    parts.push(new THREE.PlaneGeometry(c * Math.SQRT2, L).rotateX(Math.PI / 2).rotateZ((-sd * Math.PI) / 4)
+      .translate(sd * (TUNNEL_HALF_W - c / 2) - sd * k, TUNNEL_H - c / 2 - k, -MODULE / 2))
+  }
+  return merge(parts)
 }
 /** fixtures in the zone's light colour: the chamfer light bars, the waist-high rails and the floor's edge lines */
 function fixtureModule(): THREE.BufferGeometry {
@@ -186,6 +197,8 @@ function fixtureModule(): THREE.BufferGeometry {
     parts.push(box(0.05, 0.05, MODULE - RIB_D - 0.1, sd * (W - 0.06), 0.95, zc, '#FFFFFF', 0, 0.75))
     parts.push(box(0.09, 0.03, MODULE - RIB_D - 0.1, sd * (W - 0.12), 0.015, zc, '#FFFFFF'))
   }
+  // a light line down the middle of the roof's channel
+  parts.push(box(0.16, 0.03, MODULE - 1.0, 0, H + 0.3, zc, '#FFFFFF'))
   return merge(parts)
 }
 /** bay light in the zone's second colour: a tall strip in deep bays, a long low line in shallow ones */
@@ -243,15 +256,19 @@ export class Tunnel {
     const floor = mats.std({ color: '#3A6AAE', map: floorTex, roughness: 0.3, metalness: 0.3, emissive: new THREE.Color('#0C2448'), emissiveIntensity: 1, envMapIntensity: 1.6 })
     const stroke = new THREE.MeshBasicMaterial({ map: strokeTex, transparent: true, opacity: 0.5, depthWrite: false, fog: true })
     const ribGlass = zoneGlow(mats.std({ color: '#FFFFFF', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.74, emissive: new THREE.Color('#FFFFFF'), envMapIntensity: 1.4 }), 0.42, 1.25)
-    const glazing = zoneGlow(mats.std({ color: '#0B1F3C', roughness: 0.22, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalTex }), 1.5, 0.35)
+    // the bay glazing and the ceiling: the gates' crystal (Figma AI, js/src/world/crystal.ts) lit in each zone's colour
+    const crystalMap = crystal.on.value ? crystal.tex : crystalTex
+    const glazing = zoneGlow(mats.std({ color: '#0B1F3C', roughness: 0.22, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalMap }), 1.25, 0.35)
+    const ceiling = zoneGlow(mats.std({ color: '#081A33', roughness: 0.3, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalMap }), 0.95, 0.2)
     const shadow = new THREE.MeshBasicMaterial({ map: shadowTex, color: '#000612', transparent: true, opacity: 0.65, depthWrite: false })
-    this.disposables.push(graphite, fixture, floor, stroke, ribGlass, glazing, shadow, floorTex, strokeTex, shadowTex, crystalTex)
+    this.disposables.push(graphite, fixture, floor, stroke, ribGlass, glazing, ceiling, shadow, floorTex, strokeTex, shadowTex, crystalTex)
     const even = this.moduleS.filter((_, i) => i % 2 === 0), odd = this.moduleS.filter((_, i) => i % 2 === 1)
     const mid = (f: (s: number, o: THREE.Color) => THREE.Color) => (s: number, o: THREE.Color) => f(s + MODULE / 2, o)
     inst(graphiteModule(0.62), graphite, even, null)
     inst(graphiteModule(0.14), graphite, odd, null)
     inst(glazingModule(0.62), glazing, even, mid((s, o) => colorAt(s, 'rib', o)))
     inst(glazingModule(0.14), glazing, odd, mid((s, o) => colorAt(s, 'rib', o).multiplyScalar(0.8)))
+    inst(ceilingModule(), ceiling, this.moduleS, mid((s, o) => colorAt(s, 'rib', o)))
     inst(fixtureModule(), fixture, this.moduleS, mid((s, o) => colorAt(s, 'light', o)))
     inst(bayLightModule(0.62), fixture, even, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.9)))
     inst(bayLightModule(0.14), fixture, odd, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.8)))

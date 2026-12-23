@@ -6,6 +6,11 @@
    on the wall's face, whose pattern drops to low contrast behind them. Question 22 px or larger, option words 16 px or
    larger. No tick or cross icons, rings or glows: states change the key's colour and depth. */
 .gate-ui { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
+/* engraved: the words, the drawings and the keys are cut into the wall itself (js/src/world/etch.ts mirrors this
+   layout into the crystal; the keys are real keys in recesses). This HTML stays laid out for screen readers, focus and
+   the buttons' hit areas, but is not drawn: no panel, no box and no text over the wall */
+.gate-panel.is-etched .gate-top, .gate-panel.is-etched .gate-fig { clip-path: inset(0 0 100% 0); }
+.gate-panel.is-etched .switch__key { opacity: 0; }
 .gate-panel { position: absolute; inset: 0; color: var(--white); font-family: var(--ui); opacity: 0; }
 .gate-panel > * { position: absolute; margin: 0; }
 
@@ -71,7 +76,7 @@ html.reduce-motion .switch { transition: none; }
 .dg-region { background: rgba(21, 79, 145, .6); }
 /* pale crystal lines cut into the wall; angles in violet; a right-angle square in the line colour (never the same as an angle) */
 .dg-part { color: #E2F9FF; }
-.dg-part.dg-wedge { color: #A99DFF; }
+.dg-part.dg-wedge { color: #D8D0FF; }
 .dg-part.dg-fill { color: #E2F9FF; }
 .dg-part[data-part="leader"] { color: #9FE4FF; }
 /* the triangle's face is the crystal pane set into the wall (js/src/world/gateWall.ts): over it only the light of a
