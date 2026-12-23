@@ -12,7 +12,7 @@ import { mulberry32 } from '../game/fracture.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
 import { PLAIN_CENTRE, endingSun, type CrystalWorld } from './crystalWorld.ts'
 import { solidCrystal } from './crystal.ts'
-import { EYE } from '../core/route.ts'
+import { EYE, FLOOR_Y } from '../core/route.ts'
 import { OUT_M, RISE_M } from '../core/ending.ts'
 import { merge, paint, profile, ring } from './tunnel.ts'
 
@@ -64,17 +64,26 @@ export class ExitCity {
     this.mouthS = mouthS
     this.group.visible = false
     const g = this.group
-    // ---- the mouth's collar: solid crystal round the opening (just inside the tunnel's own section, so it laps the
-    // walls' and bays' cut ends), a lit edge round the opening on both faces, and a threshold lip across the floor
-    const collarMat = solidCrystal('#3E6FE0', 0.7)
-    const collar = new THREE.Mesh(ring(-0.32, 1.35, 1.4, 0.08).translate(0, 0, -mouthS + 0.25), collarMat)
+    // the mouth's pieces are drawn in the tunnel's own frame (its floor at FLOOR_Y, as Tunnel's group stands), so the
+    // collar sits on the tunnel's floor and no band of open air shows under it
+    const mouth = new THREE.Group()
+    mouth.position.y = FLOOR_Y
+    g.add(mouth)
+    // ---- the mouth's collar, built into the tunnel like its last rib: a slim crystal lip round the opening (as deep
+    // as the ribs stand in, its floor run under the floor plate so no sill crosses the floor), dark backing in the
+    // walls' own tone closing the bays' cut ends (read as the bays' end walls, not a plate stuck on), and one fine lit
+    // edge round the opening on each face, like every rib's
+    const collarMat = solidCrystal('#3E6FE0', 0.7), backMat = solidCrystal('#14284C', 0.45)
+    const zc = -mouthS + 0.45
+    const collar = new THREE.Mesh(ring(-0.2, 0.04, 1.0, 0.04, true).translate(0, 0, zc), collarMat)
+    const back = new THREE.Mesh(ring(0.02, 0.72, 0.9, 0, true).translate(0, 0, zc - 0.05), backMat)
     const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
     const edges = new THREE.Mesh(merge([
-      paint(ring(-0.35, -0.3, 0.04).translate(0, 0, -mouthS + 0.25 + 0.72), '#65E8FF', 0.85),
-      paint(ring(-0.35, -0.3, 0.04).translate(0, 0, -mouthS + 0.25 - 0.72), '#9FEFFF'),
-      paint(ring(1.3, 1.42, 0.05).translate(0, 0, -mouthS + 0.25 - 0.72), '#65E8FF', 0.8),
+      paint(ring(-0.215, -0.17, 0.02, 0, true).translate(0, 0, zc + 0.51), '#65E8FF', 0.9),
+      paint(ring(-0.215, -0.17, 0.02, 0, true).translate(0, 0, zc - 0.51), '#9FEFFF'),
     ]), edgeMat)
-    g.add(collar, edges)
+    mouth.add(collar, back, edges)
+    this.disposables.push(backMat, back.geometry)
     this.disposables.push(collarMat, collar.geometry, edgeMat, edges.geometry)
     // ---- the daylight in the opening, seen from inside: white-hot at its heart, cyan toward the frame, added over the
     // sky beyond (so the world shows through it), and its pool on the floor, brightest at the mouth
@@ -91,14 +100,14 @@ export class ExitCity {
           gl_FragColor = vec4(col * uAmt, 1.0);
         }`,
     })
-    const veil = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(profile(-0.3))), this.veil)
-    veil.position.z = -mouthS + 0.25
+    const veil = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(profile(-0.2, 0.2))), this.veil)
+    veil.position.z = -mouthS + 0.45
     veil.renderOrder = 8
     const poolTex = poolTexture()
     this.pool = new THREE.MeshBasicMaterial({ map: poolTex, color: '#BFE8FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(halfW * 2, POOL_M).rotateX(-Math.PI / 2).translate(0, floorY + 0.02, -mouthS + 0.9 + POOL_M / 2), this.pool)
     pool.renderOrder = 1
-    g.add(veil, pool)
+    mouth.add(veil, pool)
     this.disposables.push(this.veil, veil.geometry, this.pool, poolTex, pool.geometry)
 
     // ---- the floating districts round the drone (SLOTS): the wedge straight ahead is kept calm behind the prize

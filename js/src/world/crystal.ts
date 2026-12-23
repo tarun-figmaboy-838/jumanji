@@ -116,6 +116,14 @@ export function realCrystal(color = '#8A9CC0', vertexColors = false, glow = 0.1)
   return m
 }
 
+/** the citadel's gold (the entrance gate's trims and the city's cornices, domes' lanterns and crowns): polished warm
+ *  gold in the studio light, lit a little from within so it stays gold (never copper) in the blue light */
+export function realGold(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: '#FFD27A', roughness: 0.28, metalness: 0.9, emissive: '#B07A1E', emissiveIntensity: 0.5, envMapIntensity: 1.2, fog: true })
+  if (studio.on) m.envMap = studio.tex
+  return m
+}
+
 /** the title prism: the same solid crystal (never see-through), in neon pink so the hero stands out from the
  *  blue world: deep magenta, hot neon pink and pink-white facets (each facet's tone set by its own cut and by how it
  *  turns to the lens, the brightest catching the Figma AI sphere's key light), with a soft light sweep across each

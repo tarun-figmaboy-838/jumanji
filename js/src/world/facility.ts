@@ -15,7 +15,7 @@ import type { Materials } from './materials.ts'
 import { COL, ZONES } from './palette.ts'
 import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
 import { prismGeometry } from './shapes.ts'
-import { studio, solidCrystal, prismCrystal, realCrystal } from './crystal.ts'
+import { studio, solidCrystal, prismCrystal, realCrystal, realGold } from './crystal.ts'
 import { CrystalWorld, GROUND_Y } from './crystalWorld.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
 
@@ -644,8 +644,7 @@ export class Facility {
     this.near.add(new THREE.Mesh(merge(plaza), frameMat), new THREE.Mesh(merge(plazaLight), lightMat))
     const monoMat = realCrystal(undefined, true)
     // the gate's gold: polished, warm, lit a little from within so it stays gold (never copper) in the blue light
-    const goldMat = metal('#FFD27A', 0.28, 0.9)
-    goldMat.emissive.set('#B07A1E'); goldMat.emissiveIntensity = 0.5; goldMat.envMapIntensity = 1.2
+    const goldMat = realGold()
     this.disposables.push(monoMat, goldMat)
     this.near.add(new THREE.Mesh(merge(mono), monoMat), new THREE.Mesh(merge(gold.map(g => paint(g, '#FFFFFF'))), goldMat))
     // ---- the whole site stands with the real tunnel's floor (route.ts: the drone floats on the section's centre
