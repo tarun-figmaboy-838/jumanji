@@ -44,27 +44,32 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .btn__icon { width: 1.1em; height: 1.1em; display: block; fill: currentColor; }
 .btn--skip { position: fixed; right: calc(var(--m) + var(--safe-r)); bottom: calc(var(--m) + var(--safe-b)); z-index: 30; min-width: 0; min-height: 48px; padding: 0 20px; font-size: 16px; font-weight: 600; }
 
-/* ---------- S01 title: the wordmark, its line, one large Play (the 3D prism is behind) ---------- */
+/* ---------- S01 title: the wordmark, one large Play (the 3D prism is behind) ---------- */
 .title { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; pointer-events: none; padding: calc(9vh + var(--safe-t)) 16px calc(9vh + var(--safe-b)); }
-.title__logo { position: relative; margin: 0; overflow: hidden; padding: 0 .2em; line-height: 1; }
-.logo__word { display: block; font-family: var(--display); font-weight: 700; font-size: clamp(44px, 8.4vw, 112px); letter-spacing: .14em; text-indent: .14em; text-transform: uppercase; white-space: nowrap; color: var(--white); text-shadow: 0 2px 0 rgba(6, 19, 41, .6), 0 0 22px rgba(101, 232, 255, .35); }
+/* a dark band behind the wordmark and a softer one under Play: the words never sit on a lit tunnel, the hall shows
+   clearly between them */
+.title::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 80% 30% at 50% calc(9vh + 2.6em), rgba(3, 10, 24, .86) 0%, rgba(3, 10, 24, .62) 50%, rgba(3, 10, 24, 0) 100%),
+    linear-gradient(180deg, rgba(3, 10, 24, .5) 0%, rgba(3, 10, 24, 0) 32%, rgba(3, 10, 24, 0) 66%, rgba(3, 10, 24, .62) 100%); }
+/* the padding holds the letters' outline and drop, so nothing is clipped by the sweep's overflow box */
+.title__logo { position: relative; margin: 0; overflow: hidden; padding: .1em .3em .38em; line-height: 1; }
+/* solid white capitals with a navy outline and a short blue drop: readable over any part of the hall */
+.logo__word { display: block; font-family: var(--display); font-weight: 700; font-size: clamp(42px, 8.4vw, 112px); letter-spacing: .12em; text-indent: .12em; text-transform: uppercase; white-space: nowrap; color: var(--white); -webkit-text-stroke: .07em #06152E; paint-order: stroke fill; text-shadow: 0 .045em 0 #1C5FAE, 0 .09em 0 #0A2A55, 0 .14em .16em rgba(0, 4, 14, .75); }
 /* one light sweep across the wordmark as the title appears */
-.logo__sweep { position: absolute; top: -10%; bottom: -10%; left: 0; width: 22%; background: linear-gradient(100deg, rgba(241, 250, 255, 0) 0%, rgba(241, 250, 255, .75) 50%, rgba(241, 250, 255, 0) 100%); mix-blend-mode: overlay; transform: translateX(-140%) skewX(-18deg); opacity: 0; pointer-events: none; }
+.logo__sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 22%; background: linear-gradient(100deg, rgba(241, 250, 255, 0) 0%, rgba(241, 250, 255, .75) 50%, rgba(241, 250, 255, 0) 100%); mix-blend-mode: overlay; transform: translateX(-140%) skewX(-18deg); opacity: 0; pointer-events: none; }
 .title__actions { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: auto; }
 .btn--play { min-height: 64px; min-width: 216px; padding: 0 40px; font-family: var(--display); font-size: 24px; letter-spacing: .06em; text-transform: uppercase; }
-/* the title's Play: one round button with only the play mark (its name is read out from btnPlay) */
-.btn--play-icon { width: 104px; height: 104px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; }
-.btn--play-icon .btn__icon { width: 44px; height: 44px; margin-left: 7px; stroke: currentColor; stroke-width: 6; }
+/* the title's Play: one round crystal key with only the play mark (art made with Figma AI; its name is read out
+   from btnPlay) */
+.btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 10px 12px rgba(0, 5, 18, .6)); }
 @media (max-height: 460px) {
   .title { padding-top: calc(4vh + var(--safe-t)); padding-bottom: calc(5vh + var(--safe-b)); }
-  .logo__word { font-size: clamp(36px, 7vw, 72px); }
+  .logo__word { font-size: clamp(34px, 7vw, 72px); }
   .btn--play { min-height: 56px; }
-  .btn--play-icon { width: 88px; height: 88px; }
-  .btn--play-icon .btn__icon { width: 38px; height: 38px; }
+  .btn--play-icon { width: 92px; height: 92px; }
 }
 
-/* ---------- S02: eight facets light, then empty, and fold into the progress display ---------- */
-.mission-facets { position: fixed; left: 50%; top: 40%; z-index: 15; display: flex; gap: clamp(10px, 2vw, 20px); transform: translate(-50%, -50%); pointer-events: none; }
+/* ---------- the progress facets (read by screen readers only; see hud.ts) ---------- */
 .facet { display: block; width: 20px; height: 20px; transform: rotate(45deg); border-radius: 2px; border: 1.5px solid rgba(101, 232, 255, .8); background: rgba(6, 19, 41, .7); }
 .facet.is-lit { background: var(--cyan); border-color: #C8F7FF; }
 .facet.is-on { background: var(--mint); border-color: #CFFFEA; }
@@ -131,6 +136,10 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 /* voice captions (readable with the voice off): a band at the lower edge */
 .caption { position: fixed; left: 0; right: 0; bottom: 0; z-index: 27; padding: 30px calc(16px + var(--safe-r)) calc(var(--m) + var(--safe-b)) calc(16px + var(--safe-l)); text-align: center; background: linear-gradient(180deg, rgba(4, 12, 28, 0) 0%, rgba(4, 12, 28, .8) 50%, rgba(4, 12, 28, .92) 100%); color: var(--white); font-family: var(--ui); font-size: clamp(17px, 2.2vw, 21px); font-weight: 600; line-height: 1.4; opacity: 0; pointer-events: none; }
 .caption > span { display: inline-block; max-width: min(92vw, 820px); }
+/* while Skip intro shows in the lower right corner, the line keeps clear of it: above it on narrow screens, with
+   equal margins either side of it on wide ones */
+@media (max-width: 900px) { body.has-skip .caption, body.has-skip .hint-line { padding-bottom: calc(var(--m) + 62px + var(--safe-b)); } }
+@media (min-width: 901px) { body.has-skip .caption, body.has-skip .hint-line { padding-left: calc(var(--m) + 150px + var(--safe-l)); padding-right: calc(var(--m) + 150px + var(--safe-r)); } }
 
 .fx-layer { position: fixed; inset: 0; z-index: 23; pointer-events: none; overflow: hidden; }
 .fx-plus { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: 26px; color: var(--white); text-shadow: var(--shade); white-space: nowrap; will-change: transform, opacity; }
@@ -173,20 +182,19 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 }
 
 /* ---------- S20: the result under the prism ---------- */
-/* the result: the title and its line high over the exit (reference I3), the stars, facets and Play again low */
+/* the result: the title and its line high over the exit (reference I3), the stars, the balls kept and Play again low */
 .final { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: calc(11vh + var(--safe-t)) 16px calc(6vh + var(--safe-b)); pointer-events: none; background: linear-gradient(180deg, rgba(4, 12, 28, .72) 0%, rgba(4, 12, 28, 0) 34%, rgba(4, 12, 28, 0) 56%, rgba(4, 12, 28, .86) 100%); }
 .final__sub { margin-bottom: auto !important; }
 .final .btn { pointer-events: auto; }
-.final__title { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(32px, 5vw, 56px); letter-spacing: .14em; text-indent: .14em; text-transform: uppercase; color: var(--white); text-shadow: 0 0 20px rgba(101, 232, 255, .35); opacity: 0; }
+/* Play again keeps its place while it waits, so the stars and the score do not jump up when it appears */
+.final #btn-again[hidden] { display: inline-flex; visibility: hidden; }
+.final__title { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(32px, 5vw, 56px); letter-spacing: .12em; text-indent: .12em; text-transform: uppercase; color: var(--white); -webkit-text-stroke: .07em #06152E; paint-order: stroke fill; text-shadow: 0 .045em 0 #1C5FAE, 0 .09em 0 #0A2A55, 0 .14em .16em rgba(0, 4, 14, .75); opacity: 0; }
 .final__sub { margin: 0; font-family: var(--ui); font-weight: 600; font-size: clamp(17px, 2vw, 21px); color: var(--ink-soft); opacity: 0; }
 .final__stars { display: flex; align-items: flex-end; gap: 14px; opacity: 0; }
 .final__stars i { width: 48px; height: 48px; background: rgba(20, 45, 71, .9); clip-path: polygon(50% 0%, 61.8% 35.4%, 100% 35.4%, 69.1% 57.3%, 80.9% 94.4%, 50% 72.4%, 19.1% 94.4%, 30.9% 57.3%, 0% 35.4%, 38.2% 35.4%); }
 .final__stars i:nth-child(2) { width: 60px; height: 60px; margin-bottom: 8px; }
 .final__stars i.is-on { background: var(--mint); }
 .final__row { display: flex; align-items: center; gap: 22px; opacity: 0; }
-.final__facets { display: flex; gap: 10px; }
-.final__facets i { width: 16px; height: 16px; border-radius: 2px; transform: rotate(45deg); background: var(--cyan); }
-.final__facets i.is-gold { background: var(--mint); }
 .final__score { display: flex; align-items: center; gap: 10px; }
 .final__ball { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FFFFFF, #C9D6E2 45%, #6E8296 100%); }
 .final__score b { font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--white); min-width: 2ch; }

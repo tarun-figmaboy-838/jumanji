@@ -105,6 +105,9 @@ export class Game implements InputTarget {
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
   readonly hud = new Hud()
   readonly overlay = new GateOverlay()
+  /** the title prism's place in the first frame of the flight, and the lens's up there (relayout moves it on short screens) */
+  private prismHome = new THREE.Vector3()
+  private prismUp = new THREE.Vector3(0, 1, 0)
   readonly screens = new Screens()
   readonly audio = new AudioSys()
   readonly music: Music
@@ -252,11 +255,13 @@ export class Game implements InputTarget {
     const basis = new THREE.Matrix4().lookAt(p0, l0, new THREE.Vector3(0, 1, 0))
     const camUp = new THREE.Vector3().setFromMatrixColumn(basis, 1)
     this.facility.prism.position.copy(p0).addScaledVector(l0.sub(p0).normalize(), 44).addScaledVector(camUp, -2.4)
+    this.prismHome.copy(this.facility.prism.position); this.prismUp.copy(camUp)
     this.facility.prism.up.copy(camUp)
     this.facility.prism.lookAt(p0)
     this.input = new Input(view.renderer.domElement, this)
     this.applyPrefs()
     view.onResize = () => this.relayout()
+    this.relayout()
     document.fonts?.addEventListener?.('loadingdone', () => this.relayout())
     this.wireUi()
     this.resetWorld()
@@ -421,19 +426,16 @@ export class Game implements InputTarget {
     const done = new Promise<void>(res => { this.move = { kind: 'flight', t: this.flightT, res } })
     // the soundtrack builds as the drone comes down
     void this.untilFlight(reduced ? 0.5 : 3).then(() => { if (g === this.gen) this.music.setMode('intro', reduced ? 1 : 3) })
-    // ---- S02: the mission line, eight facets light, empty and fade
-    void this.untilFlight(at.m).then(async () => {
+    // ---- S02: the mission line, spoken and captioned (no row of facets: progress is never shown as diamonds)
+    void this.untilFlight(at.m).then(() => {
       if (g !== this.gen) return
       this.music.missionPulse()
       this.hud.visible(true)
       this.hud.gateMode(false)
       this.hud.ammoMode('off')
       this.hud.setProgress(0)
-      this.hud.progressVisible(false)
-      const said = this.voice.say('s02Mission')
-      await this.screens.mission(); if (g !== this.gen) return
       this.hud.progressVisible(true)
-      await said
+      void this.voice.say('s02Mission')
     })
     // ---- the entrance unlocks as the drone pushes in (free: no question, no sockets)
     void this.untilFlight(at.u).then(() => { if (g === this.gen) void this.entrance.release(reduced) })
@@ -508,7 +510,6 @@ export class Game implements InputTarget {
     this.voice.cancel()
     this.overlay.unmount()
     this.screens.killAll()
-    document.getElementById('mission-facets')!.hidden = true
     this.screens.showSkip(false)
     this.practiceWaiting = false
     this.hand.stop()
@@ -906,7 +907,6 @@ export class Game implements InputTarget {
     const stars = first === 8 ? 3 : first >= 5 ? 2 : 1
     await this.wait(0.9); if (g !== this.gen) return
     await this.screens.finalResult(this.reserve.balls, this.firstTry, stars, {
-      onFacet: (i, gold) => this.audio.synth('gem', { k: gold ? i + 2 : i, gain: 0.6 }),
       onTick: () => this.audio.synth('tick', { gain: 0.5 }),
       onTotal: () => this.audio.synth('right'),
       onStar: (i, on) => { if (on) this.audio.synth('star', { k: i }) },
@@ -1424,6 +1424,10 @@ export class Game implements InputTarget {
   }
 
   relayout(): void {
+    // the title prism shrinks on a short screen and rises a little, so it stays clear of the wordmark and Play key
+    const k = Math.min(1, Math.max(0.72, this.view.height / 560))
+    this.facility.prism.scale.setScalar(k)
+    this.facility.prism.position.copy(this.prismHome).addScaledVector(this.prismUp, (1 - k) * 10)
     if (!this.overlay.mounted) return
     const w = this.curGate >= 0 ? this.gates[this.curGate] : this.demoGate
     this.placeCamera()

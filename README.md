@@ -24,8 +24,8 @@ Controls:
 ## What is in the game
 
 - **20 screens, one continuous camera.**
-  - S01 title: the facility seen from high above, a solid triangular crystal prism turning full circle in the first frame (still with reduced motion), the PRISM BREAK wordmark (Space Grotesk) with one light sweep and a large round Play button that shows only the play mark (screen readers hear "Play").
-  - S02 mission: one 15 s drone flight (Catmull-Rom path sampled by arc length, a monotone time curve, damped quaternion targeting, bank at most 3°): aerial over the facility (0-3 s), a 35° orbit (3-6 s), down between the glass monoliths and lit frames (6-9 s), the entrance's scale and its crystal columns rising away (9-12 s), through it, settling at 1.7 m with a 55° view (12-15 s). The eight facets light, then empty and fade. Skip intro reaches the warm-up.
+  - S01 title: the facility seen from high above, a solid triangular crystal prism rolling full circle about its own axis in the first frame (still with reduced motion), the PRISM BREAK wordmark (Space Grotesk, white with a navy outline and a short blue drop, over a dark band) with one light sweep, and a large round crystal Play key that shows only the play mark (art made with Figma AI, `assets/images/play-button.webp`; screen readers hear "Play").
+  - S02 mission: one 15 s drone flight (Catmull-Rom path sampled by arc length, a monotone time curve, damped quaternion targeting, bank at most 3°): aerial over the facility (0-3 s), a 35° orbit (3-6 s), down between the glass monoliths and lit frames (6-9 s), the entrance's scale and its crystal columns rising away (9-12 s), through it, settling at 1.7 m with a 55° view (12-15 s). The mission line is spoken and captioned (no row of facets). Skip intro reaches the warm-up.
   - S03 practice pane: "Tap a glass barrier to smash it." A drawn hand taps once if you wait.
   - S04 demo gate: the hand presses the centre switch, its press sends one free shot, the wall's rows flip up and away. No progress.
   - Warm-up: four free glass targets on the way to Gate 1.

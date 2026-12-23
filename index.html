@@ -21,19 +21,16 @@
   <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
   <div class="reticle" id="reticle" aria-hidden="true" hidden></div>
 
-  <!-- S01 title: the 3D prism hangs in the facility behind; the wordmark, the line under it and one large Play -->
+  <!-- S01 title: the 3D prism turns in the facility behind; the wordmark over a dark band, one round crystal Play key -->
   <section class="title" id="title" hidden>
     <h1 class="title__logo" id="title-logo">
       <span class="logo__word" data-i18n="titleWord"></span>
       <span class="logo__sweep" id="title-sweep" aria-hidden="true"></span>
     </h1>
     <div class="title__actions">
-      <button class="btn btn--play btn--play-icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="34,22 80,50 34,78" stroke-linejoin="round" /></svg></button>
+      <button class="btn btn--play btn--play-icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"></button>
     </div>
   </section>
-
-  <!-- S02 the eight facets: they light, empty and fade (eight gates still to unlock) -->
-  <div class="mission-facets" id="mission-facets" aria-hidden="true"></div>
 
   <!-- heads-up display -->
   <!-- heads-up display: balls top left, the run bar in the centre, Pause in its own corner (the progress and the run
@@ -123,10 +120,10 @@
     <p class="final__sub" id="final-sub" data-i18n="allGatesUnlocked"></p>
     <div class="final__stars" id="final-stars" role="img"><i></i><i></i><i></i></div>
     <div class="final__row" id="final-row">
-      <span class="final__facets" id="final-facets" role="img"></span>
+      <span class="final__facets sr-only" id="final-facets" role="img"></span>
       <span class="final__score"><span class="final__ball" aria-hidden="true"></span><b id="final-balls" aria-hidden="true">0</b><span class="sr-only" id="final-balls-sr"></span></span>
     </div>
-    <button class="btn btn--play" id="btn-again" type="button" hidden><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="34,22 80,50 34,78" /></svg><span data-i18n="btnPlayAgain"></span></button>
+    <button class="btn btn--play btn--play-icon" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"></button>
   </section>
 
   <div class="panel-wrap" id="error-panel" hidden>

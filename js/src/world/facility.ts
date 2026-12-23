@@ -1,7 +1,7 @@
 // The facility hall: what the opening flight reveals from above, then flies down into. A massive enclosed hall (walls
 // with light columns, a trussed ceiling far above), the glass tunnel network laid out in four long rows joined by
 // U-turns and side connectors, the eight gate housings along it and the bright exit dome at its end, machine
-// installations with slow moving parts, lit pathways on the floor, and the approach plaza in front of the main
+// installations, lit pathways on the floor, and the approach plaza in front of the main
 // entrance: tall glass monoliths and illuminated frames the drone passes between, and the entrance facade itself.
 // It is a lightweight stand-in (merged boxes, a few instanced parts, nothing breakable): drawn only for the title and
 // the opening flight, never during play. The first straight of its tunnel shell wraps the real tunnel exactly.
@@ -65,7 +65,6 @@ export class Facility {
   /** the plaza and the facade near the entrance: kept a little longer than the rest as the drone flies in */
   readonly near = new THREE.Group()
   readonly gatesAt: THREE.Vector3[] = []
-  private spinners: THREE.Object3D[] = []
   private pulses: { m: THREE.InstancedMesh; path: THREE.Vector2[]; len: number[]; total: number; n: number; speed: number }[] = []
   private disposables: { dispose(): void }[] = []
   private time = 0
@@ -110,7 +109,9 @@ export class Facility {
       // the first straight wraps the real tunnel: its inside is never seen (the real tunnel is inside it)
       const w = near ? W + 0.2 : W
       for (const sd of [-1, 1]) shell.push(place(box(0.5, H - FLOOR_Y, L + 0.1, sd * (w - 0.25), (H + FLOOR_Y) / 2, 0, '#132A46')))
-      shell.push(place(box(w * 2, 0.4, L + 0.1, 0, FLOOR_Y + 0.2, 0, '#0B1830')))
+      // (the first straight has no floor of its own: the real tunnel's floor plates lie exactly at its top, y = 0,
+      // and two coplanar floors flicker in blocks as the drone flies in)
+      if (!near) shell.push(place(box(w * 2, 0.4, L + 0.1, 0, FLOOR_Y + 0.2, 0, '#0B1830')))
       roofs.push(place(box(w * 2 - 0.4, 0.3, L + 0.05, 0, H, 0, '#FFFFFF')))
       spine.push(place(box(0.5, 0.12, L, 0, H + 0.2, 0, COL.cyan, 0, 0.9)))
       for (const sd of [-1, 1]) spine.push(place(box(0.14, 0.12, L, sd * (w - 0.6), H + 0.18, 0, COL.violet, 0, 0.6)))
@@ -167,33 +168,24 @@ export class Facility {
       shell.push(box(4.2, 4.2, ROWS.gap - W * 2 - 1, x, 2.1 + FLOOR_Y, z, '#132A46'))
       spine.push(box(0.3, 0.1, ROWS.gap - W * 2 - 1, x, 4.45 + FLOOR_Y, z, COL.cyan, 0, 0.7))
     }
-    // ---- installations: tanks, machine blocks and towers, with slow spinning rings
+    // ---- installations: a few tanks, machine blocks and low towers between the rows, kept sparse and plain so the
+    // network reads clearly from above (no lit rings: from high up they read as stray circles)
     const inst: THREE.BufferGeometry[] = [], instLight: THREE.BufferGeometry[] = []
-    const ringMat = new THREE.MeshBasicMaterial({ color: COL.cyan, fog: true })
-    this.disposables.push(ringMat)
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 24; i++) {
       const row = Math.floor(rnd() * ROWS.count), x = ROWS.x1 + 8 + rnd() * (ROWS.x0 - ROWS.x1 - 10)
       const z = ROWS.z0 - 16 - row * ROWS.gap + (rnd() < 0.5 ? -1 : 1) * (13 + rnd() * 6)
       const kind = rnd()
-      if (kind < 0.4) {
-        const r = 2 + rnd() * 2.5, h = 6 + rnd() * 10
-        inst.push(paint(new THREE.CylinderGeometry(r, r, h, 16).translate(x, h / 2 + FLOOR_Y, z), '#1A3A60'))
-        instLight.push(paint(new THREE.TorusGeometry(r + 0.15, 0.12, 6, 24).rotateX(Math.PI / 2).translate(x, h * 0.7 + FLOOR_Y, z), i % 3 ? COL.cyan : COL.violet, 0.8))
-        if (i % 4 === 0) {
-          const spin = new THREE.Mesh(new THREE.TorusGeometry(r + 1.2, 0.18, 6, 32).rotateX(Math.PI / 2), ringMat)
-          spin.position.set(x, h + 1.5 + FLOOR_Y, z)
-          spin.rotation.z = 0.3
-          g.add(spin)
-          this.spinners.push(spin)
-        }
-      } else if (kind < 0.8) {
-        const w = 5 + rnd() * 8, d = 4 + rnd() * 6, h = 3 + rnd() * 6
+      if (kind < 0.35) {
+        const r = 2 + rnd() * 2, h = 4 + rnd() * 5
+        inst.push(paint(new THREE.CylinderGeometry(r, r, h, 20).translate(x, h / 2 + FLOOR_Y, z), '#1A3A60'))
+      } else if (kind < 0.85) {
+        const w = 5 + rnd() * 8, d = 4 + rnd() * 6, h = 2.5 + rnd() * 4
         inst.push(box(w, h, d, x, h / 2 + FLOOR_Y, z, '#16304F'))
         instLight.push(box(w + 0.1, 0.2, 0.2, x, h - 0.4 + FLOOR_Y, z + d / 2, COL.cyan, 0, 0.7))
       } else {
-        const h = 18 + rnd() * 22
+        const h = 7 + rnd() * 5
         inst.push(box(3, h, 3, x, h / 2 + FLOOR_Y, z, '#13284A'))
-        instLight.push(box(0.3, h * 0.8, 0.3, x + 1.6, h * 0.45 + FLOOR_Y, z + 1.6, COL.violet, 0, 0.8))
+        instLight.push(box(3.1, 0.2, 0.2, x, h - 0.5 + FLOOR_Y, z + 1.55, COL.violet, 0, 0.8))
       }
     }
     // ---- lit pathways on the floor beside the tunnels and across the plaza
@@ -253,7 +245,7 @@ export class Facility {
     monoMesh.renderOrder = 5
     this.near.add(monoMesh)
     // ---- the title prism: a large solid crystal suspended high over the network
-    // a triangular crystal, its end face toward the first frame of the flight (the game turns the group to face it),
+    // a triangular crystal, its long axis toward the first frame of the flight (the game turns the group to face it),
     // opaque and faceted: every edge is bevelled so it catches the light as the crystal turns full circle (update)
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
@@ -267,11 +259,10 @@ export class Facility {
     this.disposables.push(pMat)
   }
 
-  /** slow motion while the hall is on screen: spinning rings, light pulses along the paths, the prism's turn
-   *  (a full circle every 10 s about its tilted vertical axis; held still with reduced motion) */
+  /** slow motion while the hall is on screen: light pulses along the paths and the prism's turn (a full circle
+   *  every 10 s about its own long axis; held still with reduced motion) */
   update(dt: number, reduced = false): void {
     this.time += dt
-    for (const s of this.spinners) s.rotation.y += dt * 0.25
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3()
     for (const P of this.pulses) {
       for (let i = 0; i < P.n; i++) {
@@ -287,7 +278,9 @@ export class Facility {
       }
       P.m.instanceMatrix.needsUpdate = true
     }
-    this.prismSpin.rotation.set(0.22, -0.34 + (reduced ? 0 : (this.time * Math.PI * 2) / 10), 0)
+    // turned three-quarters to the lens (an end face and a side face both show), it rolls about its own long axis,
+    // so it reads as a triangular prism at every angle (Euler XYZ: the z spin is applied first, in the prism's frame)
+    this.prismSpin.rotation.set(-0.3, 0.5, reduced ? 0 : (this.time * Math.PI * 2) / 10)
   }
   dispose(): void { for (const d of this.disposables) d.dispose() }
 }

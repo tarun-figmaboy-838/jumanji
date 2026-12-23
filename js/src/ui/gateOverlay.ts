@@ -48,6 +48,8 @@ export class GateOverlay {
   private keys: HTMLElement[] = []
   switches: HTMLButtonElement[] = []
   private figs: Diagram[] = []
+  /** portrait with three fields: they stack in rows (fitFigures sizes the rows) */
+  private stacked = false
   private timelines: (gsap.core.Timeline | gsap.core.Tween)[] = []
   private gate: GateData | null = null
   private gateIndex = -1
@@ -162,6 +164,7 @@ export class GateOverlay {
     this.figRow.style.height = figH + 'px'
     const three = this.cells.length === 3
     const stack = three && portrait
+    this.stacked = stack
     this.cells.forEach((c, i) => {
       const cw = stack ? Math.min(ww - 64, 360) : three ? ww * 0.24 : Math.min(ww * (portrait ? 0.96 : 0.82), figH * 2.4)
       const ch = stack ? figH / 3 : figH
@@ -226,7 +229,15 @@ export class GateOverlay {
     if (!this.figs.length) return
     const boxes = this.figs.map(f => f.bounds())
     if (boxes.length === 1) this.figs[0].setCrop(boxes[0])
-    else {
+    else if (this.stacked && boxes.length === this.cells.length) {
+      // stacked rows (portrait): one shared width and scale, but each row only as tall as its own drawing, so one
+      // tall figure does not shrink the other two (the rows share the field's height in proportion)
+      const Wd = Math.max(...boxes.map(b => b.w))
+      this.figs.forEach((f, i) => { const b = boxes[i]; f.setCrop({ x: b.x + b.w / 2 - Wd / 2, y: b.y, w: Wd, h: b.h }) })
+      const total = this.figRow.clientHeight, hs = this.figs.map(f => f.cropBox.h), sum = hs.reduce((a, h) => a + h, 0)
+      let y = 0
+      this.cells.forEach((c, i) => { const ch = (total * hs[i]) / sum; c.style.top = y + 'px'; c.style.height = ch + 'px'; y += ch })
+    } else {
       const Wd = Math.max(...boxes.map(b => b.w)), Hd = Math.max(...boxes.map(b => b.h))
       this.figs.forEach((f, i) => { const b = boxes[i]; f.setCrop({ x: b.x + b.w / 2 - Wd / 2, y: b.y + b.h - Hd, w: Wd, h: Hd }) })
     }

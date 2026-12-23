@@ -105,6 +105,8 @@ export class Diagram {
   private readonly marksLow = div('dgm__marks')
   readonly def: Def
   readonly els: { prim: Prim; els: HTMLElement[] }[] = []
+  /** the marks shown now (amber or green copies of parts, or extra shapes), in the order they were added */
+  readonly markParts: { prim: Prim; els: HTMLElement[] }[] = []
   edges: HTMLElement[] = []
   face: HTMLElement | null = null
   private crop: Box = { x: 0, y: 0, w: 1, h: 1 }
@@ -214,6 +216,8 @@ export class Diagram {
   }
 
   /** crop to box (with a slim margin: the drawing fills its cell) */
+  /** the stage's crop in design units (after setCrop) */
+  get cropBox(): Box { return this.crop }
   setCrop(b: Box): void {
     const pad = Math.max(6, Math.max(b.w, b.h) * 0.02)
     this.crop = { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }
@@ -245,6 +249,11 @@ export class Diagram {
     const r = this.el.getBoundingClientRect()
     return o.map(([x, y]) => [r.left + (x - this.crop.x) * this.k, r.top + (y - this.crop.y) * this.k] as Pt)
   }
+  /** design units to screen CSS px as laid out now: screen = o + (design - c) * k */
+  screenMap(): { ox: number; oy: number; cx: number; cy: number; k: number } {
+    const r = this.el.getBoundingClientRect()
+    return { ox: r.left, oy: r.top, cx: this.crop.x, cy: this.crop.y, k: this.k }
+  }
   /** a design point in px from the stage's own top-left corner (as laid out: no transforms) */
   toStage(x: number, y: number): Pt { return [(x - this.crop.x) * this.k, (y - this.crop.y) * this.k] }
 
@@ -258,6 +267,7 @@ export class Diagram {
     const els = partEls(p, this.def.box, cls)
     const layer = p.t === 'arc' || p.t === 'region' ? this.marksLow : this.marks
     els.forEach(e => layer.appendChild(e))
+    this.markParts.push({ prim: p, els })
     return els
   }
   /** a label by its text key, where and how large it is now shown (e.g. the x of the answer, for its green copy) */
@@ -267,7 +277,7 @@ export class Diagram {
     const [x, y] = this.place(t.prim, t.size)
     return { t: 'text', key: t.prim.key, n: t.prim.n, x, y, size: t.size }
   }
-  clearMarks(): void { this.marks.textContent = ''; this.marksLow.textContent = '' }
+  clearMarks(): void { this.marks.textContent = ''; this.marksLow.textContent = ''; this.markParts.length = 0 }
 }
 
 /** distance from (x, y) to the segment a-b */

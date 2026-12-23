@@ -36,7 +36,7 @@ export const FLIGHT_REDUCED: Shot[] = [
 ]
 /** the entrance starts to unlock this long into each flight */
 export const UNLOCK_AT = { full: 10.55, reduced: 1.2 }
-/** the mission line and its facets are shown from here */
+/** the mission line is spoken from here */
 export const MISSION_AT = { full: 9.3, reduced: 0.4 }
 /** the HUD fades in from here */
 export const HUD_AT = { full: 13.4, reduced: 4.8 }
