@@ -34,7 +34,7 @@ import { capArt, CAP_PX } from './crystal.ts'
 const FACE_HALF = WALL_HALF_W + 0.15
 const SLAB_D = 0.3
 /** just in front of the face (the keys and the aim plane) */
-const FACE_Z = SLAB_D / 2 + 0.004
+export const FACE_Z = SLAB_D / 2 + 0.004
 const JAMB_Z = 0.42
 const LATCH_Y = 2.4
 const CLEAR_MARGIN = 0.12

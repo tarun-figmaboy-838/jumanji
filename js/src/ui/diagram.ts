@@ -369,6 +369,8 @@ export class Diagram {
     const [x, y] = this.place(t.prim, t.size)
     return { t: 'text', key: t.prim.key, n: t.prim.n, x, y, size: t.size }
   }
+  /** a label's own element by its text key (to colour the label itself, rather than draw a copy over it) */
+  labelEl(key: string): HTMLElement | undefined { return this.texts.find(q => q.prim.key === key)?.el }
   clearMarks(): void { this.marks.textContent = ''; this.marksLow.textContent = ''; this.markParts.length = 0 }
 }
 

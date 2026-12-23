@@ -28,7 +28,8 @@ import { buildObstacle, Target, Hub, copyBox, type Obstacle, type GlassUnit } fr
 import { insideShape, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend, MAX_PITCH } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
-import { GateWall, type GatePhase } from '../world/gateWall.ts'
+import { GateWall, FACE_Z, type GatePhase } from '../world/gateWall.ts'
+import { TraceBolts } from '../world/traceBolts.ts'
 import { Shatter } from '../world/shatter.ts'
 import { Breach, ccw, incircle, type Tri } from '../world/breach.ts'
 import { BallZap } from '../world/zap.ts'
@@ -137,6 +138,8 @@ export class Game implements InputTarget {
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
   readonly hud = new Hud()
   readonly overlay = new GateOverlay()
+  /** electric tracing over a hint's or a right answer's marks on the drawing */
+  private traceBolts = new TraceBolts()
   /** how far the screen's fit moves the flight's first frames (relayout): the facility always fits beside the title */
   private aerialShift = { p: new THREE.Vector3(), l: new THREE.Vector3() }
   /** the facility's points the title frame is fitted to */
@@ -343,6 +346,15 @@ export class Game implements InputTarget {
     scene.add(this.zap.group)
     this.sparks = new HitSparks()
     scene.add(this.sparks.group)
+    // a hint's or a right answer's traces run as electric bolts along the drawing's lines, a soft crackle with each
+    this.overlay.onTrace = (paths, kind) => {
+      const wall = this.gates[this.curGate]
+      if (!wall) return
+      wall.group.add(this.traceBolts.group)
+      this.traceBolts.run(paths, kind, FACE_Z + 0.03)
+      const starts = [...new Set(paths.filter(p => p.mode === 'run').map(p => Math.round(p.t0 * 10) / 10))].slice(0, 4)
+      for (const t of starts.length ? starts : [0]) void this.wait(t).then(() => this.audio.synth('zap', { gain: 0.28 }))
+    }
     // the shocked ball evaporates in a spray of amber sparks
     this.zap.onEvaporate = at => { this.shatter.sparkle(at, _back, 30, _amberTint); this.audio.synth('tap', { gain: 0.5 }) }
     this.ballView = new BallView(scene, this.mats)
@@ -421,6 +433,7 @@ export class Game implements InputTarget {
     this.sim.clear(); this.ballView.clearRest()
     this.shatter.clear()
     this.breach.clear()
+    this.traceBolts.clear()
     this.zap.clear()
     this.sparks.clear()
     this.gateBall = null
@@ -1238,6 +1251,7 @@ export class Game implements InputTarget {
     // one of three drawings: the drone swoops over to it and rolls right round as it threads it (reduced motion: a
     // plain glide); a single drawing in the middle: the plain glide
     const side = tris.length > 1
+    this.traceBolts.clear()
     wall.cutHole(T, ic.x, ic.y, side, side && !Motion.reduced ? (ic.x > 0.05 ? -1 : 1) : 0, instant)
     this.breach.open(T, 0.3)
     this.audio.synth('boom')
@@ -1721,6 +1735,7 @@ export class Game implements InputTarget {
     this.mats.shared.uTime.value = this.glowT
     this.tunnel.update(this.glowT, Motion.reduced)
     this.breach.update(h)
+    this.traceBolts.update(h)
     this.zap.update(h)
     this.sparks.update(h, this.view.camera)
     // a shot gate's ball that never reached the wall frees the next throw

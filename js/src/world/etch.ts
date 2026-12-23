@@ -288,7 +288,11 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
   if (vis <= 0.0) return;
   float toL = clamp(s.r - a.r, 0.0, 1.0), awayL = clamp(s.r - b.r, 0.0, 1.0);
   vec3 mark;
-  if (etchState(base + id, 0.75).b > 0.5) {
+  vec4 rs = etchState(base + id, 0.75);
+  if (rs.b > 0.5) {
+    // a mark (style 0.75: a hint's amber, a right answer's green) is cut in its own colour with only a thin white
+    // ridge; where it is not drawn in yet, the part under it shows as its usual rod
+    float mk = (rs.b < 0.9 && etchState(base + id, 0.25).a * step(mt, rs.r + 0.004) > 0.0) ? 1.0 : 0.0;
     // a cut crystal rod: a narrow white ridge down its middle and a bevelled facet either side, the one facing the
     // key light (upper left) pale and bright, the other deep and saturated. Which way is across the rod comes from
     // the layer itself, read either side of the pixel at about two thirds of the rod's half width
@@ -300,9 +304,9 @@ void etchCut(sampler2D tex, sampler2D ids, vec4 rect, vec2 texel, float base, ve
     float across = smoothstep(0.03, 0.22, gl);
     float lit = gl > 1e-3 ? dot(-gq / gl, normalize(vec2(-0.6, 0.8))) : 0.0;
     // the line's own hue, saturated (cubed), so a pale cyan side cuts as a clear blue crystal and an arc as violet
-    vec3 hue = min(c.rgb * c.rgb * c.rgb * 1.15, vec3(1.0));
-    vec3 facet = mix(hue * 0.62, mix(hue, vec3(1.0), 0.38), 0.5 + 0.5 * lit);
-    vec3 ridge = mix(hue, vec3(1.0), 0.86);
+    vec3 hue = min(pow(c.rgb, vec3(mix(3.0, 2.0, mk))) * 1.15, vec3(1.0));
+    vec3 facet = mix(hue * mix(0.62, 0.8, mk), mix(hue, vec3(1.0), mix(0.38, 0.12, mk)), 0.5 + 0.5 * lit);
+    vec3 ridge = mix(hue, vec3(1.0), mix(0.86, 0.3, mk));
     mark = mix(ridge, facet, across);
   } else {
     mark = c.rgb * (1.0 - 0.5 * toL) + vec3(1.0) * awayL * 0.3;

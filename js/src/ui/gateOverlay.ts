@@ -26,6 +26,7 @@ import { WALL_HALF_W } from '../core/route.ts'
 import { SOCKET_D, KEY_R, gateEtch } from '../world/gateWall.ts'
 import { EtchPainter } from './etchPainter.ts'
 import type { WallMap } from '../world/etch.ts'
+import type { TracePath, V2 } from '../world/traceBolts.ts'
 
 const HINT = 'is-hint'
 const OK = 'is-ok'
@@ -63,9 +64,11 @@ export class GateOverlay {
   private textRect: [number, number, number, number] = [0, 0, 0, 0]
   private figRect: [number, number, number, number] = [0, 0, 0, 0]
   private gate: GateData | null = null
-  private gateIndex = -1
   private enabled = false
   readonly ruledOut = new Set<number>()
+  /** electric tracing: the wall-local paths of a hint's or a right answer's marks, with when each is drawn */
+  onTrace: ((paths: TracePath[], kind: 'hint' | 'ok') => void) | null = null
+  private zaps: TracePath[] = []
   /** the drawings are the targets (G01-G02): no keys; areas: each drawing's extent and its triangle's incentre (wall
    *  metres), laid out with the drawings */
   shoot = false
@@ -78,11 +81,10 @@ export class GateOverlay {
 
   /** card: lay the question out on an HTML card (a bonus question) instead of engraving it in a wall; its keys and
    *  drawing are drawn in HTML and the keys are tapped directly */
-  mount(gate: GateData | null, index: number, card = false): void {
+  mount(gate: GateData | null, _index: number, card = false): void {
     this.unmount()
     this.mounted = true
     this.gate = gate
-    this.gateIndex = index
     this.card = card
     this.shoot = !card && gate?.answer === 'shoot'
     const p = document.createElement('div')
@@ -527,7 +529,8 @@ export class GateOverlay {
 
   // ---------- marks on the drawings ----------
   private resolve(m: Mark, cls: string): HTMLElement[] {
-    const targets = m.fig === 'all' ? this.figs.map((_, i) => i) : [m.fig]
+    // every drawing still in play (a shot, ruled-out drawing is dimmed: a mark on it would read as a muddy smear)
+    const targets = m.fig === 'all' ? this.figs.map((_, i) => i).filter(i => !this.ruledOut.has(i)) : [m.fig]
     const out: HTMLElement[] = []
     for (const i of targets) {
       const f = this.figs[i]
@@ -539,73 +542,102 @@ export class GateOverlay {
     }
     return out
   }
+  /** each mark element's path on the wall (wall-local metres): a line's two ends, a square's two free sides, an
+   *  angle's arc; labels and fills have none */
+  private wallPaths(els: HTMLElement[]): { el: HTMLElement; pts: V2[] }[] {
+    const m = this.etchMap, out: { el: HTMLElement; pts: V2[] }[] = []
+    if (!m) return out
+    for (const f of this.figs) {
+      const sm = f.screenMap()
+      const W = (q: readonly number[]): V2 => [m.ax * (sm.ox + (q[0] - sm.cx) * sm.k) + m.bx, m.ay * (sm.oy + (q[1] - sm.cy) * sm.k) + m.by]
+      for (const mp of f.markParts) {
+        const p = mp.prim, sides = mp.els.filter(e => !e.classList.contains('dg-fill'))
+        for (const el of mp.els) {
+          if (!els.includes(el) || el.classList.contains('dg-fill')) continue
+          let pts: (readonly number[])[] | null = null
+          if (p.t === 'line') pts = [p.a, p.b]
+          else if (p.t === 'poly') { const k = sides.indexOf(el); pts = el.classList.contains('dg-corner') ? p.pts : k >= 0 && p.pts[k + 1] ? [p.pts[k], p.pts[k + 1]] : null }
+          else if (p.t === 'arc') { const n = 14, a0 = (p.a0 * Math.PI) / 180, sw = (p.sw * Math.PI) / 180; pts = Array.from({ length: n }, (_, i) => [p.c[0] + Math.cos(a0 + (sw * i) / (n - 1)) * p.r, p.c[1] + Math.sin(a0 + (sw * i) / (n - 1)) * p.r]) }
+          if (pts) out.push({ el, pts: pts.map(W) })
+        }
+      }
+    }
+    return out
+  }
   private draw(tl: gsap.core.Timeline, marks: Mark[], cls: string, at: number, dur: number): HTMLElement[] {
     const els = marks.flatMap(m => this.resolve(m, cls))
+    // a line is traced by a running bolt; an angle or a square crackles while it fades in
+    for (const w of this.wallPaths(els)) this.zaps.push(w.el.classList.contains('dg-line') ? { pts: w.pts, t0: at, dur, mode: 'run' } : { pts: w.pts, t0: at, dur: dur + 0.5, mode: 'buzz' })
     for (const e of els) {
       if (e.classList.contains('dg-line')) tl.fromTo(e, { scaleX: 0 }, { scaleX: 1, duration: d(dur), ease: 'power1.inOut' }, d(at))
       else tl.fromTo(e, { opacity: 0, scale: Motion.reduced ? 1 : 0.7 }, { opacity: 1, scale: 1, duration: d(dur), ease: EASE.OUT }, d(at))
     }
     return els
   }
+  /** marks that fade in and breathe twice (never blinking off), ending lit */
   private pulseMarks(tl: gsap.core.Timeline, marks: Mark[], cls: string, at: number): HTMLElement[] {
     const els = marks.flatMap(m => this.resolve(m, cls))
+    for (const w of this.wallPaths(els)) this.zaps.push({ pts: w.pts, t0: at, dur: 1.35, mode: 'buzz' })
     for (const e of els) {
       gsap.set(e, { opacity: 0 })
-      tl.to(e, { opacity: 1, duration: d(0.18), ease: EASE.OUT, yoyo: true, repeat: 4, repeatDelay: d(0.08) }, d(at))
+      tl.to(e, { opacity: 1, duration: d(0.22), ease: EASE.OUT }, d(at))
+      if (!Motion.reduced) tl.to(e, { opacity: 0.45, duration: 0.26, ease: 'sine.inOut', yoyo: true, repeat: 3 }, at + 0.3)
     }
     return els
   }
-  private fadeOut(tl: gsap.core.Timeline, els: HTMLElement[], at: number): void {
-    tl.to(els, { opacity: 0, duration: d(0.35), ease: EASE.IN, onComplete: () => els.forEach(e => e.remove()) }, d(at))
-  }
   private clearMarks(): void { for (const f of this.figs) f.clearMarks() }
+  /** which drawing's marks to play: by the drawing (g01 to g08), not the gate's place, since the gates are reordered */
+  private figCase(): number {
+    const m = /^g0(\d)/.exec(this.gate?.diagrams[0] ?? '')
+    return m ? Number(m[1]) - 1 : -1
+  }
 
   /** a geometric cue on the drawing after a wrong answer (stronger on the second): it points at what to look at,
    *  never at the answer; each step starts on the word that names it when the hint is spoken */
   hintMarks(second: boolean, at: (word: string, nth?: number) => number | null = () => null): void {
-    const g = this.gateIndex
+    const g = this.figCase()
     const on = (word: string, fallback: number, nth = 1) => { const t = at(word, nth); return t === null ? fallback : t }
     this.clearMarks()
+    this.zaps = []
     const tl = gsap.timeline()
     this.timelines.push(tl)
     let all: HTMLElement[] = []
     switch (g) {
       case 0:
-        { const t0 = on('three', 0); ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ fig: 'all', part }], HINT, t0 + k * 0.45, 0.4)) })
-        if (!second) this.fadeOut(tl, all, t0 + 2.2) } break
-      case 1: this.pulseMarks(tl, [{ fig: 'all', part: 'arc' }], HINT, on('angles', 0)); break
-      case 2:
-        this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, on('right', 0))
-        if (second) this.draw(tl, [{ fig: 0, part: 'square' }], HINT, 1.6, 0.2); break
+        { const t0 = on('three', 0); ['ab', 'bc', 'ca'].forEach((part, k) => { all = all.concat(this.draw(tl, [{ fig: 'all', part }], HINT, t0 + k * 0.45, 0.4)) }) } break
+      case 1: all = this.pulseMarks(tl, [{ fig: 'all', part: 'arc' }], HINT, on('angles', 0)); break
+      case 2: all = this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, on('right', 0)); break
       case 3:
-        this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0)
-        this.pulseMarks(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], HINT, on('divide', 1.0)); break
-      case 4: this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, on('side', 0)); break
+        all = this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, 0)
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'arc', index: 1 }, { fig: 0, part: 'arc', index: 2 }], HINT, on('divide', 1.0))); break
+      case 4: all = this.pulseMarks(tl, [{ fig: 0, part: 'tick' }], HINT, on('side', 0)); break
       case 5:
         { const t1 = on('whole', 0.7)
         all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, prim: { t: 'line', part: 'ab', a: [110, 43], b: [302.258, 154] } }, { fig: 0, part: 'ad' }], HINT, 0, 0.5)
         // (no right-angle square on this drawing: the question states angle A, so x's wedge pulses instead)
-        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'arc' }], HINT, t1))
-        if (!second) this.fadeOut(tl, all, t1 + 1.7) } break
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'arc' }], HINT, t1)) } break
       case 6:
         { const t0 = on('6', 0), t1 = Math.max(t0 + 0.6, on('8', 0.6) + 0.5)
         all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, part: 'ca' }], HINT, t0, 0.45)
-        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, t1))
-        if (!second) this.fadeOut(tl, all, t1 + 1.7) } break
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, t1)) } break
       case 7:
         { const t0 = on('13', 0), t1 = Math.max(t0 + 0.55, on('subtract', 0.55))
         all = this.draw(tl, [{ fig: 0, part: 'bc' }], HINT, t0, 0.45)
-        all = all.concat(this.draw(tl, [{ fig: 0, part: 'ab' }], HINT, t1, 0.35))
-        if (!second) this.fadeOut(tl, all, t1 + 1.75) } break
+        all = all.concat(this.draw(tl, [{ fig: 0, part: 'ab' }], HINT, t1, 0.35)) } break
       default: break
     }
+    // the first hint's marks clear a moment after they finish, so the question comes back on a clean drawing; the
+    // second hint's stay until the answer (held for real seconds, so they are seen with reduced motion too)
+    if (!second && all.length) tl.to(all, { opacity: 0, duration: d(0.35), ease: EASE.IN, onComplete: () => all.forEach(e => e.remove()) }, tl.duration() + 1)
+    if (this.zaps.length && !Motion.reduced) this.onTrace?.(this.zaps, 'hint')
   }
 
   /** the relationship, animated once the answer is confirmed (stays until the overlay retracts) */
   successMarks(): void {
-    const g = this.gateIndex
+    const g = this.figCase()
     const c = this.gate?.correctIndex ?? 0
     this.clearMarks()
+    this.zaps = []
     const tl = gsap.timeline()
     this.timelines.push(tl)
     switch (g) {
@@ -630,12 +662,16 @@ export class GateOverlay {
         this.draw(tl, [{ fig: 0, part: 'ab' }], OK, 0, 0.18)
         this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0.18, 0.18)
         this.draw(tl, [{ fig: 0, part: 'bc' }], OK, 0.36, 0.19); break
-      default: {
+      case 7: {
         this.draw(tl, [{ fig: 0, part: 'ca' }], OK, 0, 0.4)
-        const x = this.figs[0]?.label('varX')
-        if (x) this.draw(tl, [{ fig: 0, prim: x }], OK, 0.2, 0.3)
+        // the answer's x turns green where it stands (a copy drawn over it sat off it, far off on a turned drawing)
+        const x = this.figs[0]?.labelEl('varX')
+        if (x) tl.call(() => x.classList.add('dg-mark', OK), [], d(0.3))
+        break
       }
+      default: break
     }
+    if (this.zaps.length && !Motion.reduced) this.onTrace?.(this.zaps, 'ok')
   }
 
   /** the answers lock before the wall releases (the engraving then drains out to the latches with the release) */

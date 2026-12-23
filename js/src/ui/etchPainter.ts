@@ -189,15 +189,17 @@ export class EtchPainter {
 
   /** one part of a drawing: strokes cut (each drawing in from its start), wedges and areas frosted with an outline */
   private paintPrim(c1: CanvasRenderingContext2D, c2: CanvasRenderingContext2D, p: Prim, els: HTMLElement[], S: (q: Pt) => Pt, k: number, mark: boolean, next: Next, base?: HTMLElement[]): void {
+    // a mark (a hint's amber, a right answer's green) is a rod cut in its own colour (style MARK_STYLE), not near-white
+    const ms = mark ? MARK_STYLE : undefined
     // never thinner than 3.4 CSS px, so every line reads clearly at any size
     const w = Math.max(3.4, ((('part' in p) ? WIDTH[p.part] : 5) ?? 5) * k * 1.12) + (mark ? Math.max(2, 3 * k) : 0)
     switch (p.t) {
-      case 'line': if (els[0]) strokeSeg(c1, S(p.a), S(p.b), w, next(els[0], 'stroke', base?.[0])); break
+      case 'line': if (els[0]) strokeSeg(c1, S(p.a), S(p.b), w, next(els[0], 'stroke', base?.[0], ms)); break
       case 'poly': {
         let j = 0
         // a right-angle square is its two shiny sides only (no filled block)
         if (p.part === 'square' && p.pts.length === 3 && els.length === 3) j = 1
-        p.pts.slice(1).forEach((q, i) => { const el = els[j + i]; if (el) strokeSeg(c1, S(p.pts[i]), S(q), w, next(el, 'stroke', base?.[j + i])) })
+        p.pts.slice(1).forEach((q, i) => { const el = els[j + i]; if (el) strokeSeg(c1, S(p.pts[i]), S(q), w, next(el, 'stroke', base?.[j + i], ms)) })
         break
       }
       case 'arc': {
@@ -208,7 +210,7 @@ export class EtchPainter {
           c2.fillStyle = idStyle(next(els[0], 'fill', base?.[0], 1))
           c2.beginPath(); c2.moveTo(c[0], c[1]); c2.arc(c[0], c[1], r, a0, a1); c2.closePath(); c2.fill()
         }
-        const i = next(els[0], 'arc', base?.[0])
+        const i = next(els[0], 'arc', base?.[0], ms)
         const lw = Math.max(3, 4.5 * k * 1.1) + (mark ? Math.max(2, 3 * k) : 0)
         // kept inside its angle: cut off square where it meets each side, never poking out past them
         c1.save()
@@ -252,6 +254,8 @@ export class EtchPainter {
 }
 
 type Next = (el: Element, kind: Kind, under?: Element, style?: number) => number
+/** the style of a mark's rod: still a crystal line (over 0.5), told apart in the shader (under 0.9) */
+const MARK_STYLE = 0.75
 /** the same part of a drawing (a mark's line may run the other way) */
 function samePrim(a: Prim, b: Prim): boolean {
   if (a.t !== b.t || !('part' in a) || !('part' in b) || a.part !== b.part) return false
