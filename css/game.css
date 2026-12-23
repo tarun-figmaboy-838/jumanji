@@ -13,6 +13,7 @@
   --white: #F1FAFF;
   --mint: #77F5C1;
   --amber: #FFC875;
+  --red: #FF2E4D;
   --ink-soft: #C9DDF2;
   --ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
@@ -161,11 +162,15 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .fx-layer { position: fixed; inset: 0; z-index: 23; pointer-events: none; overflow: hidden; }
 .fx-plus { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: 26px; color: var(--white); text-shadow: var(--shade); white-space: nowrap; will-change: transform, opacity; }
 .fx-plus--crystal, .fx-plus--kite, .fx-plus--twin, .fx-plus--star { color: var(--mint); }
-/* a crash: the cost pops big at the impact point, glass chips fly out, a quick white-cyan flash */
-.fx-impact { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: clamp(40px, 6vw, 64px); line-height: 1; color: var(--amber); -webkit-text-stroke: .06em #06152E; paint-order: stroke fill; text-shadow: 0 .05em 0 #7A4A10, 0 .1em .2em rgba(2, 8, 20, .7); white-space: nowrap; will-change: transform, opacity; }
+/* a crash: the cost pops big and red at the impact point, the screen cracks there, glass chips fly out, a red flash */
+.fx-impact { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: clamp(44px, 6.6vw, 72px); line-height: 1; color: var(--red); -webkit-text-stroke: .06em #2A0610; paint-order: stroke fill; text-shadow: 0 .05em 0 #7A0F22, 0 .1em .2em rgba(2, 8, 20, .7); white-space: nowrap; will-change: transform, opacity; }
 .fx-chip { position: absolute; left: 0; top: 0; width: 16px; height: 14px; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: linear-gradient(160deg, #fff 0%, var(--chip, #9FE8FF) 55%, color-mix(in srgb, var(--chip, #9FE8FF) 60%, #06152E) 100%); will-change: transform, opacity; }
 .hit-flash { position: fixed; inset: 0; z-index: 22; pointer-events: none; opacity: 0; background: radial-gradient(circle at var(--fx, 50%) var(--fy, 45%), rgba(240, 252, 255, .8) 0%, rgba(170, 236, 255, .32) 18%, rgba(170, 236, 255, 0) 50%); }
-.edge { position: fixed; inset: 0; z-index: 22; pointer-events: none; opacity: 0; box-shadow: inset 0 0 90px 36px rgba(4, 12, 28, .85); }
+.hit-flash.is-crash { background: radial-gradient(circle at var(--fx, 50%) var(--fy, 45%), rgba(255, 240, 242, .85) 0%, rgba(255, 46, 77, .5) 14%, rgba(255, 46, 77, .16) 36%, rgba(255, 46, 77, 0) 60%); }
+.edge { position: fixed; inset: 0; z-index: 22; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 50%, rgba(255, 46, 77, 0) 46%, rgba(255, 46, 77, .3) 72%, rgba(200, 16, 48, .62) 100%); box-shadow: inset 0 0 110px 40px rgba(220, 20, 52, .7); }
+.fx-crack { position: absolute; left: 0; top: 0; width: 300px; height: 300px; overflow: visible; will-change: transform, opacity; }
+.fx-crack__edge { fill: none; stroke: rgba(255, 46, 77, .85); stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
+.fx-crack__core { fill: none; stroke: #FFF4F5; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
 .fade { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; background: var(--navy); }
 /* the keyboard reticle sits on the real aim point */
 .reticle { position: fixed; left: 0; top: 0; z-index: 21; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--white); box-shadow: 0 0 0 1px rgba(6, 19, 41, .7), inset 0 0 0 1px rgba(6, 19, 41, .7); pointer-events: none; }

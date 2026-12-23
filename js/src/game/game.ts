@@ -32,6 +32,7 @@ import { GateWall, type GatePhase } from '../world/gateWall.ts'
 import { Shatter } from '../world/shatter.ts'
 import { Breach, ccw, incircle, type Tri } from '../world/breach.ts'
 import { BallZap } from '../world/zap.ts'
+import { HitSparks } from '../world/sparks.ts'
 import { BallView } from '../world/balls.ts'
 import { Reward } from '../world/reward.ts'
 import { Hud } from '../ui/hud.ts'
@@ -126,6 +127,8 @@ export class Game implements InputTarget {
   private breach: Breach
   /** G01-G02: a ball that hit a wrong drawing, shocked and evaporating at the wall */
   private zap: BallZap
+  /** an electric crack wherever a ball strikes */
+  private sparks: HitSparks
   /** G01-G02: the one ball flying at the drawings (judged where it lands), its gate and when it left */
   private gateBall: { ball: Ball; k: number; t: number } | null = null
   /** the hint hand has shown, once, that Gate 1's drawings are shot */
@@ -188,6 +191,7 @@ export class Game implements InputTarget {
   private halting = false
   /** a crash: a short, small jolt of the camera (s left; never with reduced motion) */
   private kick = 0
+  private jolt = 0
   private flowFresh = false
   private prevActive: string | null = null
   private firstRefill = true
@@ -337,6 +341,8 @@ export class Game implements InputTarget {
     this.breach = new Breach(this.mats)
     this.zap = new BallZap(this.mats)
     scene.add(this.zap.group)
+    this.sparks = new HitSparks()
+    scene.add(this.sparks.group)
     // the shocked ball evaporates in a spray of amber sparks
     this.zap.onEvaporate = at => { this.shatter.sparkle(at, _back, 30, _amberTint); this.audio.synth('tap', { gain: 0.5 }) }
     this.ballView = new BallView(scene, this.mats)
@@ -377,6 +383,7 @@ export class Game implements InputTarget {
     this.shatter.reduced = Motion.reduced
     this.breach.reduced = Motion.reduced
     this.zap.reduced = Motion.reduced
+    this.sparks.reduced = Motion.reduced
     this.comfort = p.comfort || Motion.reduced
     this.bend.comfort = this.comfort
     this.screens.setPauseLabel(p.sound)
@@ -415,6 +422,7 @@ export class Game implements InputTarget {
     this.shatter.clear()
     this.breach.clear()
     this.zap.clear()
+    this.sparks.clear()
     this.gateBall = null
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
@@ -460,7 +468,7 @@ export class Game implements InputTarget {
     this.screens.killAll()
     this.hud.clearTransient()
     this.halting = false; this.halt = 1
-    this.kick = 0
+    this.kick = 0; this.jolt = 0
     this.screens.failGlow(false)
     this.audio.stopAll()
     this.music.pedal(false)
@@ -1085,7 +1093,7 @@ export class Game implements InputTarget {
   /** a ball met an opaque solid: the shot gate's ball stops on the wall and is judged where it landed */
   private onSolid(at: THREE.Vector3, ball: Ball): 'stop' | void {
     const gb = this.gateBall
-    if (!gb || gb.ball !== ball) return
+    if (!gb || gb.ball !== ball) { this.sparks.hit(at, 0.6); return }
     this.gateBall = null
     const wall = this.gates[gb.k]
     if (this.phase === 'gate' && this.curGate === gb.k && Math.abs(at.z - wall.faceZ) < 0.4) this.shotLands(gb.k, at)
@@ -1097,6 +1105,7 @@ export class Game implements InputTarget {
     const wall = this.gates[k], gate = LEVELS.gates[k]
     const i = this.overlay.figureAt(at.x, at.y)
     if (i < 0 || !this.overlay.canPick(i)) {
+      this.sparks.hit(at, 0.8)
       this.shatter.sparkle(at, _back, 12, wall.lightColor)
       this.audio.synth('tap', { gain: 0.55 })
       return
@@ -1110,6 +1119,7 @@ export class Game implements InputTarget {
       this.audio.synth('zap')
       void this.wrongAnswer(k, i, g, attempt, 0.25)
     } else {
+      this.sparks.hit(at, 1.2)
       this.shatter.sparkle(at, _back, 26, _mintTint)
       this.audio.synth('tap', { gain: 0.9 })
       void this.rightAnswer(k, i, g, attempt)
@@ -1302,7 +1312,7 @@ export class Game implements InputTarget {
     this.protect = 0
     this.runReal = 0
     this.halt = 1; this.halting = false
-    this.kick = 0
+    this.kick = 0; this.jolt = 0
     this.screens.failGlow(false)
     if (!retry) { this.entry = { ...this.reserve }; this.runFails = 0 }
     this.rules = startRun(retry ? { ...ECON, checkpointRetryFloor: this.retryFloor() } : ECON, { ...this.entry }, retry)
@@ -1373,7 +1383,7 @@ export class Game implements InputTarget {
     this.clearBonus()
     const k = this.runIdx
     this.screens.closeNow(this.screens.failPanel)
-    this.kick = 0
+    this.kick = 0; this.jolt = 0
     this.screens.failGlow(false)
     const g = ++this.gen
     this.waits.clear()
@@ -1572,6 +1582,7 @@ export class Game implements InputTarget {
   private onGlass(u: GlassUnit, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball, local: number[]): 'miss' | void {
     // (the simulation has already marked u as hit, so that it is resolved once: do not test u.intact here)
     if (!insideShape(u.shape, local[0], local[1], BALL_R)) return 'miss'
+    this.sparks.hit(at, 1)
     if (this.phase === 'run') this.form = Math.min(1, this.form + 0.05)
     this.breakUnit(u, at, dir, false)
     if (!this.runHintDone && (this.phase === 'run' || this.phase === 'warmup')) { this.runHintDone = true; this.hud.instruction(null) }
@@ -1624,20 +1635,23 @@ export class Game implements InputTarget {
     this.form = Math.max(-1, this.form - 0.4)
     this.breakUnit(u, this.view.camera.position.clone().setZ(u.box.cz), _fwd, true)
     this.audio.play('bump', { gain: 0.9 })
+    // the drone stumbles: the course clock drops to a quarter and climbs back to full speed in about half a second
+    if (!this.halting) this.halt = Math.min(this.halt, 0.25)
     this.impact(u, loss)
     this.syncHud(true)
   }
-  /** the crash feedback: a short shake, the edges darken, and at the impact point a flash, chips and the cost */
+  /** the crash feedback: a hard jolt (nose kicked up, a firm shake), the edges flash red, and at the impact point a
+   *  crack in the screen, chips and the cost in red */
   private impact(u: GlassUnit, loss: number): void {
     this.hud.edgeHit()
-    if (!Motion.reduced) this.kick = KICK
+    if (!Motion.reduced) { this.kick = KICK; this.jolt = JOLT }
     // where the drone met the pane, pulled a little toward the pane's middle, kept well inside the screen
     const cam = this.view.camera.position
     _v.set(cam.x + (u.box.cx - cam.x) * 0.35, cam.y + (u.box.cy - cam.y) * 0.35, cam.z - 1.5)
     const p = this.view.project(_v), W = this.view.width, H = this.view.height
     const x = Math.max(W * 0.22, Math.min(W * 0.78, p.front ? p.x : W / 2))
     const y = Math.max(H * 0.28, Math.min(H * 0.62, p.front ? p.y : H * 0.45))
-    this.hud.impact(loss, x, y, '#' + (u.material.uniforms.uTint.value as THREE.Color).getHexString())
+    this.hud.impact(loss, x, y, '#' + (u.material.uniforms.uTint.value as THREE.Color).getHexString(), true)
   }
 
   private syncHud(animate: boolean): void {
@@ -1708,6 +1722,7 @@ export class Game implements InputTarget {
     this.tunnel.update(this.glowT, Motion.reduced)
     this.breach.update(h)
     this.zap.update(h)
+    this.sparks.update(h, this.view.camera)
     // a shot gate's ball that never reached the wall frees the next throw
     if (this.gateBall && (this.phase !== 'gate' || this.waits.t - this.gateBall.t > 1.2)) this.gateBall = null
     this.stepNo++
@@ -1772,6 +1787,7 @@ export class Game implements InputTarget {
     if (Math.abs(vNow) < 40) { this.droneVf += (vNow - this.droneVf) * Math.min(1, h * 8); this.droneVs += (vNow - this.droneVs) * Math.min(1, h * 1.5) }
     if (this.phase !== 'title' && this.phase !== 'intro') this.farthest = Math.max(this.farthest, this.camS)
     if (this.kick > 0) this.kick = Math.max(0, this.kick - h)
+    if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - h)
     // the course's curve comes in once the drone is inside (over 1.5 s)
     if (this.phase !== 'title' && this.phase !== 'intro') this.bendAmt = Math.min(1, this.bendAmt + h / 1.5)
     if (this.phase === 'title' || (this.phase === 'intro' && this.flightT < this.flight.duration)) this.placeFlight(this.flightT, h)
@@ -1906,6 +1922,12 @@ export class Game implements InputTarget {
       // a crash: a short, firm shake that dies away in 300 ms (none with reduced motion)
       const k = this.kick / KICK, a = k * k * 0.06, t = this.kick * 80
       x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.7; roll += Math.sin(t) * a * 0.45
+    }
+    if (full && this.jolt > 0) {
+      // a crash on top of that: the nose snaps up and settles, and a heavier shake dies away over half a second
+      const j = this.jolt / JOLT, a = j * j * 0.11, t = this.jolt * 62
+      pitch += Math.sin(Math.min(1, (1 - j) * 6) * Math.PI * 0.5) * j * 0.07
+      x += Math.sin(t * 1.1 + 0.4) * a; y += Math.sin(t * 1.9) * a * 0.6; roll += Math.sin(t * 0.8 + 1.3) * a * 0.5
     }
     // a breached wall: the drone threads its opening (eased in from the stop before it, back out over 6 m past it)
     const th = this.threadPose()
@@ -2276,6 +2298,8 @@ function threadEase(dd: number): [number, number] {
 }
 /** how long a crash shake lasts, in seconds */
 const KICK = 0.3
+/** a crash's jolt, seconds */
+const JOLT = 0.5
 /** how much faster the way out runs once the player taps (the same path, hurried) */
 const FINALE_RUSH = 2.2
 const _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
