@@ -21,11 +21,16 @@ export const PLAIN_CENTRE = { x: CX, z: CZ } as const
 /** the plain's haze (m from the lens: it starts, it is complete), the aurora's height (sine of its elevation) and its
  *  form (0 a soft ribbon, 1 a curtain from a lit hem): over the facility (the title, where the aurora is only glimpsed)
  *  and out over the city at the end (where it is seen whole). The haze is complete inside the lens's far plane */
-const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0 }, ENDING = { near: 520, far: 1380, aurora: 0.27, curtain: 1 }
+const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0, disc: 1 }, ENDING = { near: 520, far: 1380, aurora: 0.27, curtain: 1, disc: 0 }
+/** the light's direction: the title's low sun, and in the ending the hero prism hung in the sky where the sun was (its
+ *  shafts fan out from the prism) */
+const SUN_TITLE = new THREE.Vector3(-0.47, 0.09, -0.88).normalize()
+export const SUN_ENDING = new THREE.Vector3(-0.27, 0.12, -0.955).normalize()
 /** the sky's colour toward a direction, shared by the dome and the plain's haze (so the plain melts into it) */
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uZen, uMid, uHor, uBand, uHaze, uSunCol, uAurA, uAurB;
 uniform vec3 uSun;
+uniform float uSunDisc;
 uniform float uTime, uAurH, uAurC;
 vec3 skyCol(vec3 d, float detail) {
   float h = d.y, up = max(h, 0.0);
@@ -37,7 +42,7 @@ vec3 skyCol(vec3 d, float detail) {
   c += uBand * exp(-abs(h - 0.012) * 30.0) * 0.42;
   // the sun: a small bright disc, a warm-white glow and a wide soft halo
   float s = max(dot(d, uSun), 0.0);
-  c += uSunCol * (smoothstep(0.9993, 0.9997, s) * 1.4 + pow(s, 160.0) * 0.5) + mix(uBand, uSunCol, 0.3) * (pow(s, 24.0) * 0.16 + pow(s, 5.0) * 0.05);
+  c += uSunCol * (smoothstep(0.9993, 0.9997, s) * 1.4 + pow(s, 160.0) * 0.5) * uSunDisc + mix(uBand, uSunCol, 0.3) * (pow(s, 24.0) * 0.16 + pow(s, 5.0) * 0.05);
   if (detail > 0.5) {
     // crystal shafts: crisp-edged wedges of light fanning from the sun (faceted, not soft rays), only in the sky
     vec3 sx = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), sy = cross(sx, uSun);
@@ -132,7 +137,7 @@ export class CrystalWorld {
     this.uniforms = {
       uZen: C('#070E40'), uMid: C('#1A2A8C'), uHor: C('#3552CC'), uBand: C('#4FD2FF'), uHaze: C('#1D2878'),
       uSunCol: C('#E9F7FF'), uAurA: C('#3FF0D8'), uAurB: C('#9A7BFF'),
-      uSun: { value: new THREE.Vector3(-0.47, 0.09, -0.88).normalize() },
+      uSun: { value: SUN_TITLE.clone() }, uSunDisc: { value: 1 },
       uTime: { value: 0 }, uNear: { value: TITLE.near }, uFar: { value: TITLE.far }, uAurH: { value: TITLE.aurora }, uAurC: { value: TITLE.curtain },
     }
     // ---- the sky
@@ -225,6 +230,8 @@ export class CrystalWorld {
     const v = on ? ENDING : TITLE
     this.uniforms.uNear.value = v.near; this.uniforms.uFar.value = v.far
     this.uniforms.uAurH.value = v.aurora; this.uniforms.uAurC.value = v.curtain
+    this.uniforms.uSunDisc.value = v.disc
+    this.uniforms.uSun.value.copy(on ? SUN_ENDING : SUN_TITLE)
   }
   /** the aurora's slow drift (held still with reduced motion) */
   update(dt: number, reduced = false): void {

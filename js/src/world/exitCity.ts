@@ -9,8 +9,11 @@
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
-import { PLAIN_CENTRE, type CrystalWorld } from './crystalWorld.ts'
-import { solidCrystal } from './crystal.ts'
+import { PLAIN_CENTRE, SUN_ENDING, type CrystalWorld } from './crystalWorld.ts'
+import { solidCrystal, prismCrystal } from './crystal.ts'
+import { prismGeometry } from './shapes.ts'
+import { EYE } from '../core/route.ts'
+import { OUT_M, RISE_M } from '../core/ending.ts'
 import { merge, paint, profile, ring } from './tunnel.ts'
 
 /** where the districts stand, as seen from the mouth: each slot an arc (rad, either side of straight ahead) and a
@@ -30,6 +33,8 @@ const PLAIN_AHEAD = 120, PLAIN_DROP = 150
 const VEIL_FAR = 30, VEIL_NEAR = 2.5
 /** the daylight's pool on the floor of the last stretch (m) */
 const POOL_M = 22
+/** the hero prism in the sky, where the title's sun was: this far from the drone at rest (m), at this size */
+const PRISM_D = 120, PRISM_SCALE = 1.1, PRISM_PINK = '#FF3FC0'
 
 export class ExitCity {
   readonly group = new THREE.Group()
@@ -42,6 +47,11 @@ export class ExitCity {
   private readonly mouthS: number
   private veil: THREE.ShaderMaterial
   private pool: THREE.MeshBasicMaterial
+  /** the neon pink prism hung in the sky (the title's hero), tumbling through full turns about a drifting axis */
+  private prism = new THREE.Group()
+  private prismSpin = new THREE.Group()
+  private prismHalo: THREE.Sprite
+  private tumble = { phase: [Math.random() * 100, Math.random() * 100, Math.random() * 100], axis: new THREE.Vector3(), step: new THREE.Quaternion() }
 
   constructor(mouthS: number) {
     this.mouthS = mouthS
@@ -58,6 +68,33 @@ export class ExitCity {
       paint(ring(1.3, 1.42, 0.05).translate(0, 0, -mouthS + 0.25 - 0.72), '#65E8FF', 0.8),
     ]), edgeMat)
     g.add(collar, edges)
+    // ---- the hero prism in the sky where the sun was: the title's neon pink solid crystal, its pale cut edges and a
+    // soft pink halo behind it (the sky's shafts fan out from it: crystalWorld SUN_ENDING)
+    const outline: number[] = []
+    for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
+    const pg = prismGeometry(outline, 9, 1.15)
+    const pm = prismCrystal()
+    const pe = new THREE.EdgesGeometry(pg, 12)
+    const pem = new THREE.LineBasicMaterial({ color: '#FFD9F3', fog: false })
+    this.prismSpin.add(new THREE.Mesh(pg, pm), new THREE.LineSegments(pe, pem))
+    this.prismSpin.rotation.set(-0.3, 0.5, 0.4)
+    const hc = document.createElement('canvas'); hc.width = hc.height = 128
+    const hg = hc.getContext('2d')!, hr = hg.createRadialGradient(64, 64, 0, 64, 64, 64)
+    hr.addColorStop(0, 'rgba(255,255,255,1)'); hr.addColorStop(0.35, 'rgba(255,255,255,0.7)'); hr.addColorStop(0.6, 'rgba(255,255,255,0.18)'); hr.addColorStop(1, 'rgba(255,255,255,0)')
+    hg.fillStyle = hr; hg.fillRect(0, 0, 128, 128)
+    const ht = new THREE.CanvasTexture(hc); ht.colorSpace = THREE.SRGBColorSpace
+    const hm = new THREE.SpriteMaterial({ map: ht, color: PRISM_PINK, transparent: true, opacity: 0.8, depthWrite: false, fog: false })
+    this.prismHalo = new THREE.Sprite(hm)
+    this.prismHalo.scale.setScalar(46)
+    this.prismHalo.position.z = -12
+    this.prismHalo.renderOrder = -1
+    this.prism.add(this.prismHalo, this.prismSpin)
+    this.prism.scale.setScalar(PRISM_SCALE)
+    const rest = new THREE.Vector3(0, EYE + RISE_M, -(mouthS + OUT_M))
+    this.prism.position.copy(rest).addScaledVector(SUN_ENDING, PRISM_D)
+    this.prism.lookAt(rest) // the halo stays behind it, seen from the drone
+    g.add(this.prism)
+    this.disposables.push(pg, pm, pe, pem, ht, hm)
     this.disposables.push(collarMat, collar.geometry, edgeMat, edges.geometry)
     // ---- the daylight in the opening, seen from inside: white-hot at its heart, cyan toward the frame, added over the
     // sky beyond (so the world shows through it), and its pool on the floor, brightest at the mouth
@@ -164,6 +201,14 @@ export class ExitCity {
     this.pool.opacity = air * 0.6
     if (reduced) return
     this.time += dt
+    // the prism tumbles through full turns about an axis that wanders smoothly; its halo breathes
+    const T = this.tumble, t = this.time, f = T.phase
+    T.axis.set(Math.sin(t * 0.23 + f[0]) + 0.5 * Math.sin(t * 0.51 + f[1]), Math.sin(t * 0.19 + f[1]) + 0.5 * Math.sin(t * 0.43 + f[2]), Math.sin(t * 0.29 + f[2]) + 0.5 * Math.sin(t * 0.37 + f[0]))
+    if (T.axis.lengthSq() < 1e-6) T.axis.set(0, 1, 0)
+    T.step.setFromAxisAngle(T.axis.normalize(), Math.min(dt, 0.1) * (Math.PI * 2) / 7)
+    this.prismSpin.quaternion.premultiply(T.step).normalize()
+    const breath = 0.5 - 0.5 * Math.cos((t * Math.PI * 2) / 2.8)
+    this.prismHalo.material.opacity = 0.68 + 0.24 * breath
     this.placeCars()
   }
   private placeCars(): void {

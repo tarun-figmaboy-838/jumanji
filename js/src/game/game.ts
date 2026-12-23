@@ -204,8 +204,6 @@ export class Game implements InputTarget {
   /** crystals taken this game (the finale's report) */
   private crystalsGot = 0
   /** the finale's climax: hits on the prize so far (-1: not armed), and when the last one landed (finale time) */
-  private finaleHits = -1
-  private finaleLastHit = 0
   private rightRun = 0
   /** the wall being read: its cells light toward `light`, its lines glow toward `done` */
   private lit: { wall: GateWall; light: number; done: number } | null = null
@@ -472,7 +470,7 @@ export class Game implements InputTarget {
     this.entry = fresh(ECON)
     this.solved = 0
     this.praiseN = 0
-    this.firstTry = 0; this.rightRun = 0; this.crystalsGot = 0; this.finaleHits = -1
+    this.firstTry = 0; this.rightRun = 0; this.crystalsGot = 0
     this.runIdx = -1
     this.curGate = -1
     this.farthest = 0
@@ -1352,45 +1350,14 @@ export class Game implements InputTarget {
     // the rush of air as the drone bursts out of the mouth
     await this.until(() => this.finaleT >= E.tMouth - 0.9); if (g !== this.gen) return
     this.music.rollWind(2.8, 0.9)
-    // out in the open: the prize grows ahead, a glint as the light settles
-    const tGrow = E.tMouth + 0.3
-    await this.until(() => this.finaleT >= tGrow); if (g !== this.gen) return
-    this.reward.grow()
+    // out in the open: the hero prism hangs in the sky over the city (js/src/world/exitCity.ts); a chord as the light
+    // settles, and the result once the drone comes to rest (no prize to break)
+    await this.until(() => this.finaleT >= E.tMouth + 0.3); if (g !== this.gen) return
     this.music.finaleChord()
-    // the eight facets gather into the prism from the top centre, one every 115 ms, as the drone comes to rest
-    const tFly = Math.max(tGrow + 1.6, E.tRest - 0.2)
-    await this.until(() => this.finaleT >= tFly); if (g !== this.gen) return
-    this.audio.play('prism', { bus: 'ui', gain: 0.9 })
-    const camZ = this.view.camera.position.z
-    for (let i = 0; i < 8; i++) {
-      const p = this.hud.facetPoint(i)
-      const w = this.view.unprojectToZ(p.x, p.y, camZ - 1.6)
-      this.reward.fly(i, w, i * 0.115)
-      this.hud.facetFlown(i, i * 0.115)
-    }
-    await this.until(() => this.finaleT >= tFly + 1.0); if (g !== this.gen) return
-    this.reward.lock()
-    this.audio.synth('badge')
-    await this.until(() => this.finaleT >= tFly + 1.8); if (g !== this.gen) return
+    await this.until(() => this.finaleT >= E.tRest - 0.2); if (g !== this.gen) return
     this.hud.visible(false)
     this.store.reach(this.farthest)
-    // the climax is the player's: three hits break the prism (the hint hand shows where; left alone, it breaks itself)
-    this.finaleHits = 0
-    this.finaleLastHit = this.finaleT
-    this.reward.arm()
-    const idleLimit = Motion.reduced ? 2.5 : 6.5
-    let hinted = -10
-    while (this.finaleHits < 3) {
-      if (this.finaleT - this.finaleLastHit > idleLimit) { this.breakPrize(); break }
-      if (this.finaleT - this.finaleLastHit > 1.2 && this.finaleT - hinted > 3.2 && !this.hand.busy) {
-        hinted = this.finaleT
-        const p = this.view.project(this.reward.centre(_v))
-        if (p.front) void this.hand.tap(p.x, p.y, 3)
-      }
-      await this.wait(0.1); if (g !== this.gen) return
-    }
-    this.hand.stop()
-    await this.wait(0.9); if (g !== this.gen) return
+    await this.wait(0.4); if (g !== this.gen) return
     this.screens.finalText()
     void this.voice.say('s20Voice', 0, false)
     // stars: 1 for completing, 2 for five to seven right first time, 3 for all eight
@@ -1409,35 +1376,13 @@ export class Game implements InputTarget {
     this.screens.finalButton()
     this.music.setMode('title', 3)
   }
-  /** a hit on the finale's prize (any tap, or Space): the first two charge it, the third breaks it. On the way out
-   *  (before the prize is armed) a tap hurries the drone to its rest over the city */
+  /** a tap in the ending: on the way out it hurries the drone to its rest over the city */
   private finaleHit(): void {
-    if (this.finaleHits < 0 && this.finaleT < this.ending.tRest) this.finaleRush = true
-    if (this.finaleHits < 0 || this.finaleHits >= 3) return
-    this.finaleHits++
-    this.finaleLastHit = this.finaleT
-    this.hand.stop()
-    if (this.finaleHits >= 3) { this.breakPrize(); return }
-    this.reward.charge(this.finaleHits)
-    this.shatter.sparkle(this.reward.centre(_v), _fwd, 12 + this.finaleHits * 8)
-    this.audio.synth('star', { k: this.finaleHits - 1 })
-    this.audio.play('prism', { bus: 'ui', gain: 0.45, rate: 1 + this.finaleHits * 0.12 })
-  }
-  /** PRISM BREAK: the prize bursts in a white flare, its facets flying out */
-  private breakPrize(): void {
-    this.finaleHits = 3
-    this.hand.stop()
-    this.reward.burst()
-    const c = this.reward.centre(_v)
-    this.shatter.burst(c, 140, _burstTint)
-    this.audio.glass(0, 1)
-    this.audio.synth('badge')
-    this.music.finaleChord()
-    this.screens.flash()
+    if (this.finaleT < this.ending.tRest) this.finaleRush = true
   }
 
   // ======================================================================== shooting
-  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' || (this.phase === 'finale' && this.finaleHits >= 0 && this.finaleHits < 3) }
+  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' }
 
   /** a warm-up throw: free (the ball count carries into Gate 1 untouched), at most one every 0.2 s */
   private warmTap(x: number, y: number): void {
@@ -2196,6 +2141,6 @@ const KICK = 0.3
 const FINALE_RUSH = 2.2
 /** balls for a gate answered right first time (+1 after a wrong try) */
 const GATE_FIRST = 3
-const _burstTint = new THREE.Color('#FF9FE4'), _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
+const _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
 const _back = new THREE.Vector3(0, 0, 1)
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)
