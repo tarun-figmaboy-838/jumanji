@@ -1,11 +1,11 @@
-// Projectile flight at a fixed 1/120 s step. Every ball is a 0.075 m sphere launched at about 34 m/s under 5.5 m/s²
-// gravity. Each step sweeps the ball against intact glass (oriented boxes that may be moving), opaque solids and the
+// Projectile flight at a fixed 1/120 s step. Every ball is a 0.075 m sphere launched at 34 m/s under 9.8 m/s²
+// gravity. Each step sweeps the ball against intact glass (oriented boxes, swept in their own moving frame), opaque solids and the
 // deck; the earliest contact wins. Crystals and boost rings are pierced: everything touched before the first
 // blocking contact counts once. Glass is marked broken the moment it is touched, before any effect plays. A ball
 // that has not stopped is removed after 1.8 s of flight. Guided balls (gate switches, the practice throw) follow a
 // fixed curve and report their arrival.
 import * as THREE from 'three'
-import { sweepBox, sweepSphere, type Box } from './collide.ts'
+import { sweepBox, sweepMoving, sweepSphere, type Box } from './collide.ts'
 
 export const BALL_R = 0.075
 export const LAUNCH_SPEED = 34
@@ -13,7 +13,7 @@ export const GRAVITY = 9.8 // Earth's, the same as the shards (5.5 made the ball
 export const MAX_FLIGHT = 1.8
 export const STEP = 1 / 120
 
-export interface SimUnit { id: string; intact: boolean; box: Box }
+export interface SimUnit { id: string; intact: boolean; box: Box; prev: Box; shape: number[] }
 export interface SimPickup { id: string; alive: boolean; radius: number; group: THREE.Object3D }
 export interface SimRing extends SimPickup { enabled: boolean }
 
@@ -29,9 +29,9 @@ export interface Ball {
   glassHits: number
 }
 export interface SimHooks<U extends SimUnit, C extends SimPickup, R extends SimRing> {
-  /** 'miss': the ball met an empty corner of the prism's box and flies on; 'bounce': the glass held (a shielded
-   *  or tough lock) and the ball bounces off it; otherwise the glass broke and the ball goes through, slowed */
-  glass(unit: U, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball): 'miss' | 'bounce' | void
+  /** the ball met this glass at `at` (world) and `local` (the part's own u, v, w at contact). 'miss': it met an empty
+   *  corner of the part's box and flies on; otherwise the glass broke (consumed once) and the ball goes on, slowed */
+  glass(unit: U, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball, local: number[]): 'miss' | void
   crystal(c: C, ball: Ball): void
   ring(r: R, ball: Ball): void
   bounce(at: THREE.Vector3, speed: number): void
@@ -43,8 +43,10 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   crystals: C[] = []
   rings: R[] = []
   solids: Box[] = []
-  /** is there deck under (x, z)? */
+  /** is there floor under (x, z)? */
   deck: (x: number, z: number) => boolean = () => true
+  /** the tunnel's side walls and roof, where z is inside the tunnel (null: open hall) */
+  walls: { halfW: number; roof: number; inside: (z: number) => boolean } | null = null
   /** a free ball leaves the simulation (its flight time is up): where it was and how it moved */
   onExpire: ((p: THREE.Vector3, v: THREE.Vector3) => void) | null = null
   private pool: Ball[] = []
@@ -114,8 +116,8 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     let unit: U | null = null
     for (const u of this.units) {
       if (!u.intact) continue
-      const hit = sweepBox(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, u.box)
-      if (hit && hit.t < tBest) { tBest = hit.t; kind = 1; unit = u; nx = hit.nx; ny = hit.ny; nz = hit.nz }
+      const hit = sweepMoving(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, u.prev, u.box, _lc)
+      if (hit && hit.t < tBest) { tBest = hit.t; kind = 1; unit = u; nx = hit.nx; ny = hit.ny; nz = hit.nz; _local[0] = _lc[0]; _local[1] = _lc[1]; _local[2] = _lc[2] }
     }
     for (const s of this.solids) {
       const hit = sweepBox(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, s)
@@ -124,7 +126,23 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     if (p1.y < BALL_R && v.y < 0 && p0.y >= BALL_R - 1e-6) {
       const t = (p0.y - BALL_R) / (p0.y - p1.y)
       const x = p0.x + (p1.x - p0.x) * t, z = p0.z + (p1.z - p0.z) * t
-      if (t < tBest && Math.abs(x) <= 3.5 && this.deck(x, z)) { tBest = t; kind = 3; unit = null; nx = 0; ny = 1; nz = 0 }
+      if (t < tBest && this.deck(x, z)) { tBest = t; kind = 3; unit = null; nx = 0; ny = 1; nz = 0 }
+    }
+    // the tunnel's walls and roof (when inside it): a ball glances off them
+    const W = this.walls
+    if (W) {
+      for (const sd of [-1, 1]) {
+        const lim = W.halfW - BALL_R
+        if (sd * p1.x > lim && sd * p0.x <= lim + 1e-6 && sd * v.x > 0 && W.inside(p0.z)) {
+          const t = (lim - sd * p0.x) / (sd * (p1.x - p0.x))
+          if (t < tBest) { tBest = t; kind = 4; unit = null; nx = -sd; ny = 0; nz = 0 }
+        }
+      }
+      const top = W.roof - BALL_R
+      if (p1.y > top && p0.y <= top + 1e-6 && v.y > 0 && W.inside(p0.z)) {
+        const t = (top - p0.y) / (p1.y - p0.y)
+        if (t < tBest) { tBest = t; kind = 4; unit = null; nx = 0; ny = -1; nz = 0 }
+      }
     }
     const tLimit = Math.min(1, tBest)
     // pierced pickups before the blocking contact
@@ -153,7 +171,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
       unit.intact = false // resolved before any effect
       _d.copy(v).normalize()
       b.glassHits++
-      const res = this.hooks.glass(unit, _at.copy(p0), _d, b)
+      const res = this.hooks.glass(unit, _at.copy(p0), _d, b, _local)
       if (res === 'miss') {
         // an empty corner: finish the step as if nothing were there
         unit.intact = true
@@ -162,14 +180,10 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
         v.y -= GRAVITY * h * (1 - t)
         return
       }
-      if (res !== 'bounce') {
-        b.pulse = false
-        // through the glass, slowed, nudged a little off the sheet's normal
-        v.multiplyScalar(0.55)
-        return
-      }
-      unit.intact = true
-      b.glassHits--
+      b.pulse = false
+      // through the glass, slowed
+      v.multiplyScalar(0.55)
+      return
     }
     // bounce off an opaque solid or the deck
     const vn = v.x * nx + v.y * ny + v.z * nz
@@ -183,3 +197,4 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   }
 }
 const _p1 = new THREE.Vector3(), _d = new THREE.Vector3(), _at = new THREE.Vector3(), _q = new THREE.Vector3()
+const _lc = [0, 0, 0], _local = [0, 0, 0]

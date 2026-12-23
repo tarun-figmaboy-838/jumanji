@@ -1,9 +1,9 @@
 # Prism Break
 
-A first-person glass-smashing game with eight triangle challenges. You ride through a chain of closed, tinted rooms
-and open-sky stretches. Smash glass with a limited stock of balls, collect crystals to refill, slip through puzzle
-shutters that spin open in the portals, and answer a maths question at each of the eight gates. Three.js, 100% offline, no external
-requests.
+A first-person glass-smashing game with eight triangle challenges, flown like a drone through one enclosed
+futuristic tunnel. Smash glass with a limited stock of balls, collect crystals to refill, read the gravity-driven
+machines, and answer a maths question on the full-wall gate that seals the tunnel at each of the eight stops.
+Three.js and GSAP, 100% offline, no external requests.
 
 ## Play
 
@@ -23,49 +23,47 @@ Controls:
 
 ## What is in the game
 
-- **20 screens.**
-  - S01 title: a neon PRISM BREAK wordmark (the name from the locale, in near-white type with a layered cyan glow) under a glowing prism outline, and a round neon play button; both CSS and SVG, so they stay sharp at any size.
-  - S02 mission. On the way, a free entrance: a stepped wall of interlocking bevelled blocks whose pairs slide outward on floor tracks as the camera comes (0.78 s, 65 ms apart). No target, no tap, no cost. The camera crosses only once every pair is clear.
-  - S03 practice pane. A simple drawn hint hand taps the prism after a moment, and again every few seconds until you tap.
-  - S04 demo gate. The hint hand presses the middle button, and its press sends the demonstration shot.
-  - S05–S19: eight gates alternating with seven runs.
-  - S20 the prism finale.
-- **Warm-up.** After the demo gate the camera runs on along the open deck (54 m at 4.6 m/s) past four glass prisms before Gate 1, so the first question comes after some smashing. Throws there are free (the ball count reaches Gate 1 unchanged); if nobody has thrown as the first prism nears, the drawn hand taps it once; a prism left standing breaks against the camera with a bump and costs nothing. Skip intro skips the mission, practice and demo gate but never the warm-up: it lands before the open demo gate and the warm-up runs from there.
-- **Gates.** The camera stops 4.85 m from each gate. The question and diagrams are drawn on the gate's dark door. Answers are three switches.
-  - Each gate is one solid door, never cut into pieces: a dark glass-metal panel with a glowing line pattern tiled from the question's own triangle (so every gate has its own), in a dark frame lined with neon under a tall housing. The pattern dims under the question; on the right answer it flares and the whole door lifts into the housing (about 1.3 s). The camera moves on only after a check that the door has left the passage.
-  - The camera stops. The three switches are 3D sockets with glossy domed buttons, and they answer as soon as the panel is up; a pick cuts the narration short. Only a switch tap or keys 1, 2, 3 answer; one guided ball flies for 300 ms and is judged once on impact. Double taps, held keys, touch plus key together and clicks elsewhere do nothing.
-  - A wrong answer keeps the gate shut and the camera still: the chosen switch dips, greys out and can't be picked again (so a gate can never block you), and a soft synth tone plays. The narration box turns amber with "Try again." and a short hint (the first hint, then the second; never the answer and never a long equation), and from the first mistake the diagram animates what to look at: sides trace, angle arcs pulse, the right-angle square glows. Left idle, the remaining switches pulse now and then. No stock, progress or restart changes.
-  - A right answer turns the switch green in 160 ms, the box turns green with praise only ("Well done!", "Amazing work!", "Great job!" in turn, spoken too; never the working), the right figure's marks glow green, and one facet lights (+3 balls with no misses, +1 otherwise). After the praise (or a short read with narration off) and a 500 ms hold, the panel retracts in 160 ms and the door lifts.
-  - The diagrams are drawn with HTML and CSS, not SVG (`js/src/ui/diagram.ts`, data in `js/src/content/diagrams.json`): each edge is a rounded bar rotated into place that draws in by scaleX, each angle arc is a ring masked to its angle, the triangle's glass face and shaded regions are clip-path polygons, and every label is text by key. Each diagram is cropped to fill its field (side-by-side diagrams share one scale and one cm-to-pixel scale, so a 5 cm side is the same length in every choice), labels stay at 16 CSS px or larger, and the strip keeps the question's line count: a longer hint or success line shrinks to fit it (to 75 % and 16 CSS px at least, measured as laid out), so every figure gets the same room; only a message too long for that takes an extra line. The UI fonts load with the models, so the box measures words in the real face. Gate 4's 40° triangle is drawn a little wider than true (not to scale) so it fills its field like the others.
-  - Answer key: 1, 1, 2, 2, 2, 1, 1, 3.
-- **Runs.** Continuous forward movement on a curving course, flown like a drone, not run: the camera hovers on two slow drifting waves, drifts and sways a little, dips its nose as it speeds up and lifts it as it brakes, and banks into turns and looks into them; all of it settles to still at every gate, where the question is laid out. The physics stays on a straight line, so hits land where you tap. Balls fall under Earth's gravity (9.8 m/s², like the shards); the aim allows for the drop.
-- **Obstacles.** Every breakable obstacle is a solid triangle prism: thick, bevelled crystal, not a flat sheet, in a deep shade of its own colour, with triangle facets that each catch the light differently. Balls break the glass only where the crystal is; they fly past its empty corners, and the shards follow its outline. Spinning rotor blades also count a near miss, because they turn while the ball is in flight.
-  - From the kit, reshaped: standing panes are triangles on two feet (tip centred or leaning), hanging shutters hang point-down, rotor arms are long triangular blades.
-  - Added: sweepers (a slanted crystal bar riding up and down) and pendulums (a point-down triangle swinging across the lane), each with its own size and rhythm, and rollers (two or three long triangular crystal bars stacked between geared posts, each rolling on its long axis, one always at eye height, so it must be smashed), one each in Runs 4–7.
-  - Moving obstacles wear one of three machine builds (`js/src/world/mech.ts`: gears that turn with the motion, racks, pistons, warning bands). The dressing is visual only.
-  - The layout is random every play (`js/src/core/runs.ts`): each run's obstacle mix is shuffled under fairness rules (no wheel first, no two wheels in a row, never three of a kind in a row), with sides, directions, variants and machine builds drawn at random. `?seed=N` gives a repeatable layout.
-- **Difficulty.** Runs get longer, not harder: 8, 10, 11, 13, 14, 16 and 17 obstacles (23.5 s to 42.5 s), always at least about 2 s apart. The speed rises from 4.8 to 5.9 m/s. The gates go easy ×3, medium ×2, hard ×3.
-- **Balls.**
-  - Start with 25, one per volley, with a 160 ms cooldown.
-  - Crystals refill +3 / +5 / +10.
-  - Multiball 2–5 at crystal streaks of 10 / 20 / 30 / 40.
-  - A crash costs up to 10, then 1 s of immunity.
-  - Every run starts with at least 20 balls; each retry of a lost run adds 15 more (up to 80), so no run can block the way.
-  - Progress is not saved: a reload starts the game from the beginning (sound, voice and motion settings and the best distance are kept).
-- **Boosts.** Focus (slows to 55%), Burst (1.35 m pulse), Flow (free autofire). 5 s each, frozen at gates and while paused.
-- **Glass.** A hit splits the crystal into up to 44 thin see-through shards (smaller near the impact) plus chips and glitter; pieces that land hard break again, and the debris clears in about 2.5 s.
-- **World.** A futuristic world: deep night-blue skies over a glowing neon horizon and dark glass-metal rooms. One glossy material covers walls, floor, ceiling and track (no separate runway); it reflects the realm's sky, is darker toward the floor and brighter toward the ceiling, and carries glowing lines in world space: light streaks run down the floors, side walls are tall glass panels with bright seams, and the faces across the way keep a faint grid (antialiased, fading where they would crowd, so they never shimmer). A soft bloom makes the neon glow. Fog melts every corridor into the horizon's glow far ahead. Each stage has a neon of its own (never red): cyan, electric blue, violet, jade, magenta, amber, lime, and gold for the finale. Light rays spill from every doorway; living walls slide out, rise from the floor or drop from the ceiling as you come (always outside the lane, never near a gate, doorway, wheel or machine). The open sky's towers, cubes and slabs are dark glass blocks lined in the same neon, and glowing triangle frames turn slowly in the air. Glass obstacles are icy neon (cyan, aqua, lilac, ice blue, frost, orchid, sea-green, lime), never in their room's hue. The camera rolls a little in every room, more run by run, and banks into bends.
-  - *Open sky*: from Run 2 on, one stretch of every run (up to 46 m) has no room and no path. The camera flies through open air over the clouds and makes one slow, full 360° barrel roll there, at least 7 s long (centred on the stretch, through its portal walls when the stretch is short, easing in and out, clear of both gates, the other way every other run; none with reduced motion; taps still aim true), past towers rising from below, cubes turning in the air and slabs hanging high; standing glass keeps its feet and rides its own small floating island of deck (lit edges, a crystal keel below) that bobs gently, with its hit boxes riding along; a hanging shutter's gantry and a wheel's post stand on floating islands of their own (nothing dangles into the drop), and a sweeper, pendulum or roller there stands on its own island of deck; glowing triangle frames turn slowly in the air. The portal walls keep 3 m clear of glass (2.4 m in the densest runs). Balls that miss fall away into the drop.
-  - *Portals*: every doorway (between rooms, and into and out of the open sky) glows with the realm's light, rimmed by lit strips, brightest from afar and clearing as you come. Passing one gives a rush of air (no screen flash). Its door is one solid dark panel (never cut into pieces) with a glowing line pattern, one of five (triangles, diamonds, chevrons, hexagons, nested triangles), in the room's colour: as you come it drops from the wall over the opening and lifts back into it, over and over, in one of five rhythms (steady, brisk, lazy, a double shut, a half-close tease), each move a slow 1.4–2 s; neighbours never share a pattern or a rhythm. At the open sky the wall rises high enough to hold the lifted door. It runs on the run clock and is always wide open from 0.7 s before you reach it, so it can never block the way. Closed, it stops balls where it covers the opening.
-- **Sound.** Kit SFX, synth sounds (taps, a right-answer chime that climbs with a streak, whoosh, ticks, stars) and procedural music layers. Narration is 36 lines recorded locally with the open Kokoro-82M model (`assets/VO/en/`), with captions that light word by word.
-- **Settings.** Pause has sound, voice and reduced-motion toggles, replay voice, and start over. Reduced motion removes the camera bank, halves the bend and turns off confetti and the title float.
-- **UI.** Futuristic and drawn in CSS and SVG, so it stays sharp at any size (no bitmaps): a neon wordmark (the game's name from the locale) under a glowing prism, a round neon play button, dark glass buttons, panels and HUD with glowing cyan edges (the ball counter, pause, voice, progress facets, the narration box), a bright cyan capsule for the main action, the ball counter glows amber when low and slate when empty, confetti on right answers, and a finale that counts the balls and awards up to three stars.
+- **20 screens, one continuous camera.**
+  - S01 title: the facility seen from high above, a triangular crystal prism hanging in the first frame, the PRISM BREAK wordmark (Space Grotesk) with one light sweep, "A triangle tunnel challenge" and a large round Play button that shows only the play mark (screen readers hear "Play").
+  - S02 mission: one 15 s drone flight (Catmull-Rom path sampled by arc length, a monotone time curve, damped quaternion targeting, bank at most 3°): aerial over the facility (0-3 s), a 35° orbit (3-6 s), down between the glass monoliths and lit frames (6-9 s), the entrance's scale and its crystal columns rising away (9-12 s), through it, settling at 1.7 m with a 55° view (12-15 s). The eight facets light, then empty and fade. Skip intro reaches the warm-up.
+  - S03 practice pane: "Tap a glass barrier to smash it." A drawn hand taps once if you wait.
+  - S04 demo gate: the hand presses the centre switch, its press sends one free shot, the wall's rows flip up and away. No progress.
+  - Warm-up: four free glass targets on the way to Gate 1.
+  - S05-S19: eight gates alternating with seven runs. S20: through the last threshold, the facets gather into the prism, "TUNNEL CLEARED", "All eight gates unlocked", stars, Play again.
+- **The tunnel.** Modular, enclosed from the entrance to the bright exit: every 7 m a thick translucent blue rib stands proud of the walls with a graphite frame recessed inside it and a lit edge; deep and shallow bays alternate, glazed with crystal facets; light bars run along the upper chamfers (the central sightline stays dark); rails at waist height, lit floor edges and reflected-light strokes on the glossy floor. Each run has its own light (blended across each gate), and its own authored curve: bank at most 3°, pitch at most 2°, crests at most 0.35 m, straight over every gate stop. No sky, no landscape, no walking.
+- **Gates.** No doors: a living wall of cut crystal seals the tunnel from floor to roof between two jambs and a header, held by two latches. Each gate has its own crystal colour (aqua, violet, sapphire, teal, purple, ice, ultramarine, prism white; never red, pink, amber or mint), its own etched pattern and its own tiles (squares, triangles, diamonds or hexagons; one instanced mesh per wall). The face reads as crystal: facets with their own shade and glint, bright cut edges, the same etch seen deeper inside (it shifts with the view, like refraction), light held in its core, a slow sheen, the odd twinkle and each tile's chamfer lit from above. Behind the words and the drawing it opens a clean, deep reading window with no pattern, seams or glints, so the shapes never merge with the wall. The camera stops 4.85 m away, level and still, and the view widens to fit the wall before the question shows (wall about 86-92 % of the width; one line of words at the top, about 15 %, the diagram filling the space under it, the answer buttons at 80 %, columns at 25/50/75 %). In portrait the lens frames the wall from just under its foot to its top, shifted up without tilting the camera, so the rows use the full height; the keys shrink to the columns and Gate 1-2's fields stack.
+  - The top line shows one thing at a time, never two: the question, or "Try again." and the hint (the question returns once the hint has been read), or the praise and then the compact working. Its height is reserved for the longest of these, so the diagram never moves.
+  - The diagram is centred and as large as the space allows; its triangles are set into the wall as crystal plates in the gate's colour, so the lines lie on the wall.
+  - The answer buttons are chunky, glossy round game keys (ink outline, a darker lip, a gradient face, a gloss pill, white words with a navy outline) standing in round 3D sockets on the wall (at least 48 px across, words 16 px or larger). No tick or cross icons, rings or glows. A tap or keys 1, 2, 3 lock the choice in the same tick; one guided ball flies for about 300 ms and is judged once.
+  - Wrong: the key turns amber and sinks into its socket, and it stays disabled; "Try again." and the hint take the top line, with the diagram's cue (stronger on the second miss). Nothing else changes.
+  - Right: the key turns mint and stands forward in about 160 ms, the figure's relationship animates, the praise takes the top line (it rotates: "Well done!", "Amazing work!", "Great job!") and then gives way to the compact working, and the progress counts one more (+3 balls first time, +1 after a hint). After the longer of the proof and the praise, plus 500 ms: the switches withdraw (160 ms), light traces to the latches (200 ms), the reading window dissolves, and the wall comes apart in its own choreography over the gate's time (1.3-1.55 s), its tiles easing in and out, turning to light and shrinking to nothing, to a cascade of glass notes: the demo's rows flip up, G01's triangles scatter from the centre, G02 splits like a chevron, G03 cascades diagonally, G04 splits into both jambs, G05 opens as an iris, G06 spirals away, G07's tiles fall back like dominoes, G08 gathers into the prism, and the entrance's columns rise. It only ever runs one way. The camera moves on only after a clearance check against its corridor.
+  - Answer key: 1, 1, 2, 2, 2, 1, 1, 3. Release (the drift of the tiles and the time): G01 up 1.35 s, G02 down 1.30, G03 up 1.40, G04 down 1.35, G05 up 1.30, G06 up 1.40, G07 down 1.50, G08 up 1.55.
+  - The diagrams are HTML and CSS (`js/src/ui/diagram.ts`, data in `js/src/content/diagrams.json`); labels stay at 16 CSS px or larger, and side-by-side fields share one scale.
+- **Runs.** A fixed teaching order (`js/src/core/runs.ts`, the same every play; the seed only changes cosmetics):
+  | Run | Obstacles | Speed | Gap | Order | Boost |
+  |---|---|---|---|---|---|
+  | 01 | 8 | 4.8 m/s | 2.60 s | CLSRCLSR | |
+  | 02 | 10 | 5.0 | 2.50 | LRVLRSVLRV | |
+  | 03 | 11 | 5.1 | 2.40 | SVPCSRPLSRV | Focus |
+  | 04 | 13 | 5.2 | 2.30 | SSDCPVSLPVSRP | |
+  | 05 | 14 | 5.2 | 2.25 | PHVCPSHRDLVHPR | Burst |
+  | 06 | 16 | 5.4 | 2.20 | CSHVPRDSHLVPRVHP | Flow |
+  | 07 | 17 | 5.9 | 2.15 | VPCSHRPSHDPLVPHRS | |
+
+  C/L/R panes on cradles or wall clamps, S shutters on an overhead rail, V sweepers riding the walls, P real pendulums (period with the large-swing correction), D drops (warn, free fall under g, a bright catch 1.2 s before you, a recovery motor lifts a missed weight), H hubs with two vanes. Every moving part is revealed before its lane, and is swept in its own frame, so a ball meets it where it really is.
+- **Physics.** Fixed 1/120 s steps with a bounded accumulator and interpolated rendering; balls of 0.075 m at 34 m/s under 9.8 m/s². The tap's ray picks the target; a moving part is led, so the ball goes to the tapped point of that part where it will be when the ball arrives, and the swept contact then meets the real moving shape. Glass only breaks inside its outline; a hit is consumed once and its collider detaches. Pause and hidden tabs freeze everything; resuming clears the clock.
+- **Glass.** Cracks in 0-45 ms, the nearest pieces separate by 120 ms, a few large shards tumble with the impact and gravity, the centre is clear by 350 ms, floor pieces bounce once and fade over 1.6-2.5 s (a bounded pool; the frames stay intact).
+- **Balls.** Start with 25, one per volley, 160 ms cooldown; crystals +3 / +5 / +10; multiball 2-5 at streaks of 10 / 20 / 30 / 40; a crash costs up to 10, then 1 s of immunity; every run starts with at least 20, and each retry of a lost run adds 15 (up to 80). Progress is not saved; settings and the best distance are.
+- **Boosts.** Focus (slows to 55 %), Burst (1.35 m pulse), Flow (hold for free volleys). 5 s each, frozen at gates and while paused.
+- **Sound.** Glass and UI sounds (AAC), procedural music around 96 BPM that ducks under the voice, a procedural drone, wind, distant machinery, glass resonance and gate mechanics (latch, servo, trace, motor, settle) synthesised in Web Audio; no third-party audio was added. Narration: 31 clips recorded locally with the open Kokoro-82M model (`assets/VO/en/`, script in `tools/voice-script.csv`), with captions readable with the voice off.
+- **Settings.** Pause has sound, voice and reduced-motion toggles, replay voice and start over. Reduced motion: a short level glide instead of the flight, a level horizon, no sway, kick or speed zoom, shorter transitions.
+- **UI.** Palette navy #061329, graphite #142D47, cobalt #154F91, cyan #65E8FF, violet #998BFF, white #F1FAFF; mint #77F5C1 only when earned, amber #FFC875 for a recoverable mistake; every state also shows by shape or depth, never by colour alone. Space Grotesk for the title and numbers, Inter for maths, captions and actions (both bundled). HUD: balls top left, the run bar in the centre during runs, Pause in its own corner; the progress (eight facets) and "Run 02 / 07" or "Gate 02 / 08" are read to screen readers only, with nothing else on screen.
 
 ## Folders
 
 ```
 index.html            the page
-css/                  styles (game.css, gate.css, pills.css, fonts.css)
+css/                  styles (game.css, gate.css, fonts.css)
 js/prism-break.js     the built game (committed; the page runs it directly)
 js/offline-files.js   packed models and sounds, loaded only when the page is opened from disk (file://)
 js/i18n.js            T(key) / I18n.voice(key)
@@ -81,15 +79,11 @@ The game is static files served from the repository root; the built `js/prism-br
 
 ## Performance
 
-- Nothing farther than 130 m ahead is drawn (the fog is opaque from 96 m): about a third fewer draw calls in runs.
-- Each realm's reflection map is baked during the gate's success hold, never mid-run (no 200 ms hitch early in a run); shards follow the new map.
-- Every shader compiles at load; instanced meshes use their own material copies (no program switching per frame).
-- Collision sweeps and the course bend allocate nothing per frame; the run bar is written only when it moves.
-- The models, sounds and diagrams load once; nothing leaks across replays (geometries, textures, programs and DOM stay flat).
-- Warm-up: while the player reads a gate's question, the next two runs' rooms and obstacles are drawn once off-screen (a 1×1 pixel, one group per frame), so a run never stalls on its first frame or first break, even on a slow phone. Measured at 6× CPU throttle: no frame over 150 ms in a run.
-- The neon glow (bloom) runs at half resolution and only on WebGL2 devices that are not small or 4-core-or-less; if frames stay slow even at the lowest resolution it switches off for good. Shaders compile for the buffer it draws into, so turning it on adds no stall.
-- The 3D view renders at up to 2× on sharp screens; when frames run slow its resolution steps down, never below 1× (lower looked pixelated), and climbs back when they recover.
-- Small downloads: sounds are AAC (`.m4a`, 97 KB for all eight), the title and buttons are CSS and SVG (no images), and the game script loads `async` behind a loading bar. Assets are cached for a day by the browser (`vercel.json`). Whole first load is about 0.65 MB; on slow 3G with a 4× slower CPU the title is up in about 15 s, on 4G with a 6× slower CPU in about 6 s.
+- The tunnel is instanced (about a dozen draw calls for all of it) and drawn only up to 170 m ahead; from the air only the facility's proxy tunnels are drawn, and the gameplay objects are hidden.
+- No full-screen post-processing (no bloom). Every shader compiles at load; while the player reads a gate, the next two runs are drawn once off-screen so a run never stalls on its first frame or first break.
+- Collision sweeps and the course bend allocate nothing per frame; the shard pool is bounded; nothing leaks across replays.
+- The 3D view renders at up to 2x on sharp screens and steps its resolution down when frames run slow.
+- Small downloads: sounds are AAC, the UI is CSS and SVG, fonts are subset WOFF2, and the game script loads `async` behind a loading bar.
 
 ## Build and test (development only)
 
@@ -100,19 +94,21 @@ npm run typecheck     # tsc --noEmit
 npm test              # tools/check.mjs (the kit's content/rules check) + tools/tests/run.mjs (engine tests)
 npm run build         # vite -> js/prism-break.js, then tools/build_offline.py -> js/offline-files.js
 python3 tools/build_locales.py          # after editing locales/locales.json or the VO clips
-node tools/build_runs.mjs               # refresh the default run layouts in levels.json (play randomizes them anyway)
+node tools/build_runs.mjs               # write the fixed run composition (js/src/core/runs.ts) into levels.json
 <kokoro venv>/bin/python tools/build_vo.py --model-dir <Kokoro-82M folder>   # re-record narration locally
 ```
 
-`?dev=1` adds a small jump menu (title, any gate, any run, the finale, out of balls); `?seed=N` fixes the random layout.
+`?dev=1` adds a small jump menu (title, any gate, any run, the finale, out of balls); `?seed=N` fixes the cosmetic choices.
 
 Browser QA scripts are in `tools/qa/` (Playwright, Chromium; serve the folder on :8080 first):
 - `smoke.py`: boots and plays into the practice.
 - `play.py W H [wrongs]`: a full playthrough with an auto-shooter, answering every gate wrong a few times and then right.
-- `gate_retry.py W H [touch]`: every gate answered wrong twice and then right. Checks the narration box, the ruled-out switches, the diagram marks, a still camera, unchanged stock, one facet and a clean opening before the camera moves. Also tries double taps, held keys, touch plus key, a background click and pausing mid-shot.
-- `break_all.py [seed]`: shoots through all seven runs and fails if any glass part can't be broken.
-- `gate_doors.py W H`: answers each gate right and shoots its puzzle door mid-unlock and open, with the clearance result.
-- `replay_check.py`: three finales back to back; memory must stay flat.
+- `gate_retry.py W H [touch]`: every gate answered wrong twice and then right. Checks the top line (question or message, never both), the ruled-out switches, the diagram marks, a still camera, unchanged stock, one facet and a clean opening before the camera moves. Also tries double taps, held keys, touch plus key, a background click and pausing mid-shot.
+- `break_all.py [seed] [gpu]`: shoots through all seven runs and fails if any glass part can't be broken by a shot (a part only knocked out by the drone's crash does not count).
+- `gate_doors.py W H`: answers each gate right and shoots its crystal wall mid-opening and open, with one-way progress and the clearance result.
+- `replay_check.py`: three finales back to back; geometries, textures and heap must stay flat, with no errors.
+- `robust.py`: WebGL unavailable and context loss (a readable Retry), missing audio, slow loading, rapid input, keyboard only, pausing mid-shot, the keys staying aligned with the wall at four screen sizes, and reduced motion.
+- `perf.py`: frame times on the title, a gate and a run (optionally with the CPU slowed 4x), and the first-load transfer.
 - `gate_look.py`, `run_look.py`, `screens_look.py`, `obstacles_look.py`: screenshots.
 
 Screenshots go to `tools/qa/shots/` (not committed).

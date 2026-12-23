@@ -302,5 +302,126 @@ export class Music {
       o.onended = () => { o.disconnect(); o2.disconnect(); lp.disconnect(); g.disconnect() }
     }
   }
-  stop(): void { this.setMode('off', 0.4); this.pedal(false); this.run = -1 }
+  // ---------- the opening flight: propulsion, hall machinery, glass resonance (all synthesized here) ----------
+  /** the drone's propulsion: two detuned low saws and a filtered noise whine; set(speed 0..1, pan) every frame */
+  drone(): { set(speed: number, pan: number): void; stop(): void } | null {
+    if (!this.init()) return null
+    const ctx = this.ctx!, bus = this.audio.bus('sfx')!
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 74
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 74.6
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 0.7
+    const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 2.5
+    const ng = ctx.createGain(); ng.gain.value = 0.25
+    const g = ctx.createGain(); g.gain.value = 0
+    const p = ctx.createStereoPanner()
+    o.connect(lp); o2.connect(lp); n.connect(bp).connect(ng).connect(lp)
+    lp.connect(g).connect(p).connect(bus)
+    o.start(); o2.start(); n.start()
+    let stopped = false
+    return {
+      set: (speed: number, pan: number) => {
+        if (stopped) return
+        const t = ctx.currentTime, k = Math.max(0, Math.min(1, speed))
+        g.gain.setTargetAtTime(0.035 + 0.05 * k, t, 0.2)
+        o.frequency.setTargetAtTime(70 + 26 * k, t, 0.3); o2.frequency.setTargetAtTime(70.7 + 26.4 * k, t, 0.3)
+        lp.frequency.setTargetAtTime(260 + 900 * k, t, 0.3)
+        bp.frequency.setTargetAtTime(1100 + 1400 * k, t, 0.3)
+        p.pan.setTargetAtTime(Math.max(-0.6, Math.min(0.6, pan)), t, 0.3)
+      },
+      stop: () => {
+        if (stopped) return
+        stopped = true
+        const t = ctx.currentTime
+        g.gain.setTargetAtTime(0, t, 0.25)
+        o.stop(t + 1.4); o2.stop(t + 1.4); n.stop(t + 1.4)
+        o.onended = () => { o.disconnect(); o2.disconnect(); n.disconnect(); lp.disconnect(); bp.disconnect(); ng.disconnect(); g.disconnect(); p.disconnect() }
+      },
+    }
+  }
+  private hallNode: { g: GainNode; src: AudioBufferSourceNode; o: OscillatorNode } | null = null
+  /** distant machinery in the hall: a low, slowly beating rumble (fades in and out) */
+  machinery(on: boolean): void {
+    if (!this.init()) return
+    const ctx = this.ctx!, t = ctx.currentTime
+    if (on && !this.hallNode) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise!; src.loop = true
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 41
+      const og = ctx.createGain(); og.gain.value = 0.18
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.31
+      const lg = ctx.createGain(); lg.gain.value = 0.25
+      const g = ctx.createGain(); g.gain.value = 0
+      lfo.connect(lg).connect(g.gain)
+      src.connect(lp).connect(g); o.connect(og).connect(g)
+      g.connect(this.audio.bus('sfx')!)
+      src.start(); o.start(); lfo.start()
+      g.gain.setTargetAtTime(0.5, t, 0.8)
+      this.hallNode = { g, src, o }
+      o.onended = () => { src.disconnect(); lp.disconnect(); o.disconnect(); og.disconnect(); lfo.stop(); lfo.disconnect(); lg.disconnect(); g.disconnect() }
+    } else if (!on && this.hallNode) {
+      const h = this.hallNode
+      this.hallNode = null
+      h.g.gain.cancelScheduledValues(t)
+      h.g.gain.setTargetAtTime(0, t, 0.5)
+      h.src.stop(t + 2.5); h.o.stop(t + 2.5)
+    }
+  }
+  /** glass resonance as the drone passes a monolith: two bell partials, panned */
+  resonance(pan: number): void {
+    if (!this.ok()) return
+    const t = this.ctx!.currentTime
+    this.bell(pan < 0 ? 83 : 86, t, 0.05, 2.2)
+    this.bell(pan < 0 ? 90 : 93, t + 0.03, 0.03, 1.8)
+  }
+
+  // ---------- gate mechanics (each phase of a release has its own sound) ----------
+  /** latch: a short metallic clack with a low knock; servo: the keys sinking; trace: the light running into the
+   *  latches; shimmer: the crystal wall's tiles leaving (dur s, rising or falling); settle: the last tile gone */
+  mech(kind: 'latch' | 'servo' | 'trace' | 'shimmer' | 'settle', dur = 1.3, up = true, gain = 1): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const done: AudioNode[] = []
+    const end = (o: AudioScheduledSourceNode, stopAt: number) => { o.stop(stopAt); o.onended = () => { for (const n of done) n.disconnect() } }
+    if (kind === 'latch' || kind === 'settle') {
+      const src = ctx.createBufferSource(); src.buffer = this.noise!
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'latch' ? 2400 : 900; bp.Q.value = 3
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.32 * gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'latch' ? 0.07 : 0.16))
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(kind === 'latch' ? 150 : 70, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.12)
+      const og = ctx.createGain(); og.gain.setValueAtTime(0.26 * gain, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.18)
+      src.connect(bp).connect(g).connect(bus); o.connect(og).connect(bus)
+      done.push(src, bp, g, o, og)
+      src.start(t, Math.random(), 0.2); o.start(t); end(o, t + 0.22)
+      return
+    }
+    if (kind === 'servo') {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(190, t + 0.16)
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.04 * gain, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18)
+      o.connect(lp).connect(g).connect(bus)
+      done.push(o, lp, g)
+      o.start(t); end(o, t + 0.2)
+      return
+    }
+    if (kind === 'trace') {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(2600, t + 0.2)
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05 * gain, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.24)
+      o.connect(g).connect(bus)
+      done.push(o, g)
+      o.start(t); end(o, t + 0.26)
+      return
+    }
+    // the shimmer: the crystal tiles leaving, a bright wash of glass grain sweeping up (or down) over the move
+    const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 4
+    const f0 = up ? 2600 : 5200, f1 = up ? 5200 : 2600
+    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07 * gain, t + 0.15); g.gain.setValueAtTime(0.07 * gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0, t + dur + 0.1)
+    n.connect(bp).connect(g).connect(bus)
+    done.push(n, bp, g)
+    n.start(t)
+    end(n, t + dur + 0.15)
+  }
+
+  stop(): void { this.setMode('off', 0.4); this.pedal(false); this.run = -1; this.machinery(false) }
 }

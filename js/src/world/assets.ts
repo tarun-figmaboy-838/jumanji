@@ -1,8 +1,9 @@
 // Loads the kit's GLBs the game draws (metres, Y up, forward -Z) by relative URL. No network beyond the game folder.
-// The gates' puzzle doors are built in world/gate.ts, not loaded.
+// The tunnel, the gate walls and every obstacle are built in code (world/tunnel.ts, gateWall.ts, obstacles.ts); only
+// the crystals and the finale's prism are models.
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
-export const MODEL_NAMES = ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward'] as const
+export const MODEL_NAMES = ['kite', 'twin', 'star', 'reward'] as const
 export type ModelName = (typeof MODEL_NAMES)[number]
 export type Kit = Record<ModelName, GLTF>
 

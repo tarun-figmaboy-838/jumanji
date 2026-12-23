@@ -3,11 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <meta name="theme-color" content="#071A20" />
+  <meta name="theme-color" content="#061329" />
   <title data-i18n="docTitle">Prism Break</title>
   <link rel="icon" href="assets/images/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/fonts.css" />
-  <link rel="stylesheet" href="css/pills.css" />
   <link rel="stylesheet" href="css/game.css" />
   <link rel="stylesheet" href="css/gate.css" />
   <script src="locales/locales.js"></script>
@@ -22,34 +21,36 @@
   <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
   <div class="reticle" id="reticle" aria-hidden="true" hidden></div>
 
-  <!-- S01 title -->
+  <!-- S01 title: the 3D prism hangs in the facility behind; the wordmark, the line under it and one large Play -->
   <section class="title" id="title" hidden>
-    <!-- the wordmark: the game's name from the locale in neon type (vector, sharp at any size), a prism above it -->
     <h1 class="title__logo" id="title-logo">
-      <svg class="logo__prism" viewBox="0 0 120 104" aria-hidden="true"><polygon points="60,6 114,98 6,98" /><polyline points="60,6 60,98" /></svg>
       <span class="logo__word" data-i18n="titleWord"></span>
+      <span class="logo__sweep" id="title-sweep" aria-hidden="true"></span>
     </h1>
+    <p class="title__sub" id="title-sub" data-i18n="titleSub"></p>
     <div class="title__actions">
-      <!-- one round neon play button, drawn in CSS and SVG -->
-      <button class="btn btn--icon btn--play" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><span class="btn__pulse" aria-hidden="true"></span><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="40,29 75,50 40,71" /></svg></button>
+      <button class="btn btn--play btn--play-icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="34,22 80,50 34,78" stroke-linejoin="round" /></svg></button>
     </div>
   </section>
 
-  <!-- S02 the eight empty facets, folded into the progress display -->
+  <!-- S02 the eight facets: they light, empty and fade (eight gates still to unlock) -->
   <div class="mission-facets" id="mission-facets" aria-hidden="true"></div>
 
   <!-- heads-up display -->
+  <!-- heads-up display: balls top left, the run bar in the centre, Pause in its own corner (the progress and the run
+       or gate counter are for screen readers only) -->
   <header class="hud" id="hud" hidden>
-    <div class="hud__left">
-      <div class="progress" id="progress" role="img" data-i18n-aria-label="progressLabel" data-i18n-vars='{"n":0,"total":8}'></div>
-      <div class="runbar" id="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
-    </div>
     <div class="ammo" id="ammo" role="status" aria-live="off">
       <span class="ammo__disc" id="ammo-dots" data-n="1" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <b class="ammo__n" id="ammo-n">25</b>
       <span class="sr-only" id="ammo-sr"></span>
     </div>
-    <div class="hud__right">
+    <div class="hud__centre">
+      <div class="progress sr-only" id="progress" role="img" data-i18n-aria-label="progressLabel" data-i18n-vars='{"n":0,"total":8}'></div>
+      <div class="runbar" id="runbar" aria-hidden="true"><i id="runbar-fill"></i></div>
+    </div>
+    <p class="hud__count sr-only" id="run-count" aria-live="polite"></p>
+    <div class="hud__tools">
       <button class="tool" id="btn-voice" type="button" hidden data-i18n-aria-label="btnReplayVoice" data-i18n-title="btnReplayVoice">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15 8.2a5.3 5.3 0 0 1 0 7.6l-1.3-1.3a3.5 3.5 0 0 0 0-5z" /><path d="M17.6 5.6a9 9 0 0 1 0 12.8l-1.3-1.3a7.2 7.2 0 0 0 0-10.2z" /></svg>
       </button>
@@ -60,6 +61,8 @@
   </header>
 
   <div class="toast" id="toast" aria-live="polite"></div>
+  <!-- one short instruction near the lower edge, shown once and cleared after it has been done -->
+  <p class="hint-line" id="hint-line" aria-live="polite" hidden></p>
 
   <!-- banked boost: one thumb-sized control, bottom left -->
   <button class="boost" id="boost" type="button" hidden>
@@ -68,7 +71,7 @@
     <span class="boost__name" id="boost-name"></span>
   </button>
 
-  <!-- gate overlay: placed over the two real panels every time the camera stops -->
+  <!-- gate overlay: the question, drawing, choices and switches laid out on the stopped wall -->
   <div class="gate-ui" id="gate-ui" hidden></div>
 
   <!-- captions: always on -->
@@ -115,13 +118,16 @@
     </div>
   </div>
 
+  <!-- S20: the prism of eight facets behind; the result over it -->
   <section class="final" id="final" hidden>
-    <div class="final__stars" id="final-stars" aria-hidden="true"><i></i><i></i><i></i></div>
-    <div class="final__row" id="final-row" aria-hidden="true">
-      <span class="final__facets" id="final-facets"></span>
-      <span class="final__score"><span class="final__ball"></span><b id="final-balls">0</b></span>
+    <h2 class="final__title" id="final-title" data-i18n="tunnelCleared"></h2>
+    <p class="final__sub" id="final-sub" data-i18n="allGatesUnlocked"></p>
+    <div class="final__stars" id="final-stars" role="img"><i></i><i></i><i></i></div>
+    <div class="final__row" id="final-row">
+      <span class="final__facets" id="final-facets" role="img"></span>
+      <span class="final__score"><span class="final__ball" aria-hidden="true"></span><b id="final-balls" aria-hidden="true">0</b><span class="sr-only" id="final-balls-sr"></span></span>
     </div>
-    <button class="btn btn--icon btn--play" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="40,29 75,50 40,71" /></svg></button>
+    <button class="btn btn--play" id="btn-again" type="button" hidden><svg class="btn__icon" viewBox="0 0 100 100" aria-hidden="true"><polygon points="34,22 80,50 34,78" /></svg><span data-i18n="btnPlayAgain"></span></button>
   </section>
 
   <div class="panel-wrap" id="error-panel" hidden>

@@ -1,19 +1,31 @@
-// Unit tests for the pure maths the game runs on (route timing, glass fracture, swept collisions, added hazards).
-// Plain Node (the .ts modules here are type-only TypeScript, run with Node's built-in type stripping). Run: npm test
+// Unit tests for the pure maths the game runs on: route timing, the enclosed tunnel, the fixed teaching order, the
+// moving hazards, glass fracture, swept and moving collisions, the gate walls' release and clearance, the course's
+// bend limits and the diagrams' angles and labels. Plain Node (the .ts modules are run with Node's built-in type
+// stripping; three.js runs headless). Run: npm test
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { buildRoute, runDistance, runSpeed, passSeconds, launchDistance, Glide, GATE_STOP, BRAKE_SEC, shutterX } from '../../js/src/core/route.ts'
-import { fracture } from '../../js/src/game/fracture.ts'
-import { composeRuns, PLAN } from '../../js/src/core/runs.ts'
 import * as THREE from 'three'
-import { Entrance, pairOffset, ENTRANCE_SLIDE, ENTRANCE_STAGGER, ENTRANCE_TRAVEL, ENTRANCE_CLEAR } from '../../js/src/world/entrance.ts'
-import { axisBox, zBox, sweepBox, sweepSphere, sphereBox } from '../../js/src/game/collide.ts'
+import {
+  buildRoute, runDistance, runSpeed, passSeconds, launchDistance, Glide, GATE_STOP, BRAKE_SEC, EYE, PLAYER_R,
+  TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, G, shutterX, pendulumPeriod, pendulumTheta, PEND, DROP, DROP_UP_Y, dropY,
+  dropRelease, hubAngle, HUB,
+} from '../../js/src/core/route.ts'
+import { fracture } from '../../js/src/game/fracture.ts'
+import { composeRuns, PLAN, FIRST, TAIL } from '../../js/src/core/runs.ts'
+import { axisBox, zBox, sweepBox, sweepSphere, sphereBox, sweepMoving } from '../../js/src/game/collide.ts'
+import { STEP, BALL_R, LAUNCH_SPEED, GRAVITY } from '../../js/src/game/sim.ts'
+import { Bend, MAX_BANK, MAX_PITCH, MAX_CREST } from '../../js/src/world/bend.ts'
+import { GateWall, profileAt } from '../../js/src/world/gateWall.ts'
+import { buildObstacle } from '../../js/src/world/obstacles.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
+const diagrams = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
 let n = 0
-const test = (name, f) => { f(); n++ }
+const test = (name, f) => { try { f() } catch (e) { console.error('FAIL • ' + name); throw e } n++ }
 const near = (a, b, e = 1e-6) => assert(Math.abs(a - b) <= e, `${a} != ${b}`)
 
 const R = buildRoute(levels)
+
+// ---------------------------------------------------------------- route and timing
 test('eight gates, seven runs, each run ends 4.85 m before the next gate at rest', () => {
   assert.equal(R.gateS.length, 8); assert.equal(R.runs.length, 7)
   for (const r of R.runs) {
@@ -32,54 +44,105 @@ test('glides start and end at rest at their targets', () => {
   const g = new Glide(8, 45.15, 9)
   near(g.at(0).s, 8); near(g.at(g.duration).s, 45.15); near(g.at(g.duration).v, 0)
 })
-test('obstacles, crystals and hazards stand where their crossing times put them', () => {
-  for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals, ...r.extras]) near(x.s, r.gateS + r.v * x.crossingSec, 1e-9)
+test('obstacles and crystals stand where their crossing times put them', () => {
+  for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals]) near(x.s, r.gateS + r.v * x.crossingSec, 1e-9)
 })
-test('added hazards: sweepers and pendulums in every later run, never over a deck gap', () => {
-  const ex = R.runs.flatMap(r => r.extras)
-  for (const k of ['sweeper', 'pendulum']) assert(ex.filter(x => x.kind === k).length >= 6, k)
-  assert(ex.filter(x => x.kind === 'roller').length >= 4, 'roller')
-  for (const x of ex) assert(R.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), x.id + ' over a gap')
+test('the opening sequence in order: entrance, practice pane, demo gate, four warm-up targets, Gate 1', () => {
+  const seq = [R.entranceS, R.practiceStopS, R.practicePaneS, R.demoGateS, ...R.warmS, R.gateS[0]]
+  for (let i = 1; i < seq.length; i++) assert(seq[i] > seq[i - 1], 'order at ' + i)
+  assert(R.demoGateS - GATE_STOP > R.practicePaneS + 1, 'the demo stop is past the practice pane')
+  assert(R.warmS[0] > R.demoGateS + 6 && R.warmS[3] < R.gateS[0] - GATE_STOP - 3, 'warm-up targets clear of both walls')
 })
-test('open sky (60 seeds): one stretch in every run from Run 2, clear of the gates, no glass at its portal walls, every machine on deck', () => {
-  for (let seed = 1; seed <= 60; seed++) {
-    const RR = buildRoute(composeRuns(levels, seed))
-    const onDeck = s => RR.segments.some(([a, b]) => s >= a + 0.3 && s <= b - 0.3)
-    RR.runs.forEach(r => {
-      const sky = RR.open.filter(([a]) => a > r.gateS && a < r.nextGateS)
-      assert.equal(sky.length, r.index ? 1 : 0, seed + ' ' + r.index)
-      for (const [a, b] of sky) {
-        assert(b - a >= 16 && a >= r.gateS + 11 && b <= r.nextGateS - 11, seed + ' sky span')
-        for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) for (const e of [a, b]) assert(Math.abs(x.s - e) > 2.4, seed + ' glass at a portal wall')
-        assert(!onDeck((a + b) / 2) || r.extras.some(x => Math.abs(x.s - (a + b) / 2) < 3.7), seed + ' deck in the open')
-      }
-      for (const x of r.extras) assert(onDeck(x.s), seed + ' ' + x.id + ' off the deck')
-    })
+
+// ---------------------------------------------------------------- enclosure
+test('one enclosed tunnel: no open-sky stretch, everything between the entrance and the exit, one floor', () => {
+  assert(!('open' in R), 'no open-sky spans')
+  assert.equal(R.segments.length, 1)
+  const [f0, f1] = R.segments[0]
+  assert(R.tunnelStartS === R.entranceS && R.tunnelEndS > R.prismS)
+  const inside = s => s > R.tunnelStartS + 1 && s < R.tunnelEndS - 1 && s > f0 && s < f1
+  for (const s of [R.practicePaneS, R.demoGateS, ...R.warmS, ...R.gateS, R.finalRestS, R.prismS]) assert(inside(s), 'outside at ' + s)
+  for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) assert(inside(x.s), x.id + ' outside')
+})
+test('every crystal and boost sits inside the tunnel section, clear of the walls and the roof', () => {
+  for (const r of R.runs) for (const c of [...r.crystals, ...(r.boost ? [r.boost] : [])]) {
+    assert(Math.abs(c.xM) <= TUNNEL_HALF_W - 0.6, c.id + ' x')
+    assert(c.yM >= 0.6 && c.yM <= TUNNEL_H - 0.6, c.id + ' y')
   }
 })
-test('random layouts (60 seeds): same families per run, fair order, generous spacing, nothing over a deck gap', () => {
+
+// ---------------------------------------------------------------- the fixed teaching order
+const BRIEF = [
+  [8, 4.8, 2.6, 'CLSRCLSR', null], [10, 5.0, 2.5, 'LRVLRSVLRV', null], [11, 5.1, 2.4, 'SVPCSRPLSRV', 'focus'],
+  [13, 5.2, 2.3, 'SSDCPVSLPVSRP', null], [14, 5.2, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [16, 5.4, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
+  [17, 5.9, 2.15, 'VPCSHRPSHDPLVPHRS', null],
+]
+test("the brief's run table: counts, speeds, gaps, letter order and boosts", () => {
+  levels.runs.forEach((r, k) => {
+    const [count, v, gap, order, boost] = BRIEF[k]
+    assert.equal(r.obstacles.length, count, r.id + ' count')
+    assert.equal(r.speedMps, v, r.id + ' speed')
+    assert.equal(PLAN[k].gap, gap, r.id + ' gap')
+    assert.equal(r.obstacles.map(o => o.code).join(''), order, r.id + ' order')
+    assert.equal(r.boost?.kind ?? null, boost, r.id + ' boost')
+  })
+})
+test('deterministic teaching order (60 seeds): the same machines at the same times every play; levels.json is the default', () => {
+  const base = composeRuns(levels, null)
+  assert.deepEqual(base.runs.map(r => r.obstacles.map(o => [o.code, o.crossingSec])), levels.runs.map(r => r.obstacles.map(o => [o.code, o.crossingSec])))
   for (let seed = 1; seed <= 60; seed++) {
-    const L = composeRuns(levels, seed), RR = buildRoute(L)
+    const L = composeRuns(levels, seed)
     L.runs.forEach((r, k) => {
-      const all = [...r.obstacles.map(o => [o.kind, o.crossingSec]), ...r.extras.map(x => [x.kind, x.crossingSec])].sort((a, b) => a[1] - b[1])
-      assert.equal(all.length, PLAN[k].seq.length, r.id + ' count')
-      assert.notEqual(all[0][0], 'rotor', 'a wheel first')
-      for (let i = 1; i < all.length; i++) {
-        assert(all[i][1] - all[i - 1][1] >= PLAN[k].gap - 1e-9, `${seed} ${r.id} spacing ${all[i][1] - all[i - 1][1]}`)
-        if (all[i][0] === all[i - 1][0]) assert(all[i][0] !== 'rotor', `${seed} ${r.id} two ${all[i][0]}s in a row`)
-      }
-      assert(all[all.length - 1][1] <= r.durationSec - 1.8 + 1e-9)
-      for (const c of [...r.crystals, ...(r.boost ? [r.boost] : [])]) assert(c.crossingSec > 0 && c.crossingSec <= r.durationSec - 1.8 + 1e-9)
+      const b = base.runs[k]
+      assert.deepEqual(r.obstacles.map(o => [o.kind, o.code, o.crossingSec, o.side ?? null, o.startDirection ?? null, o.periodSec ?? null]),
+        b.obstacles.map(o => [o.kind, o.code, o.crossingSec, o.side ?? null, o.startDirection ?? null, o.periodSec ?? null]), seed + ' ' + r.id)
+      assert.equal(r.durationSec, b.durationSec); assert.equal(r.speedMps, b.speedMps)
+      assert.equal(r.boost?.kind, b.boost?.kind); assert.equal(r.boost?.crossingSec, b.boost?.crossingSec)
+      const t = r.obstacles.map(o => o.crossingSec)
+      near(t[0], FIRST, 1e-9)
+      for (let i = 1; i < t.length; i++) assert(t[i] - t[i - 1] >= PLAN[k].gap - 1e-9, `${seed} ${r.id} spacing`)
+      assert(t[t.length - 1] <= r.durationSec - TAIL + 1e-9, r.id + ' tail')
       assert.equal(new Set(r.crystals.map(c => c.id)).size, r.crystals.length)
     })
-    for (const x of RR.runs.flatMap(r => r.extras)) assert(RR.segments.some(([a, b]) => x.s >= a + 0.3 && x.s <= b - 0.3), seed + ' ' + x.id + ' over a gap')
   }
 })
-test('a shutter is at its centre line at t = 0 and swings 1.12 m', () => {
+
+// ---------------------------------------------------------------- the moving hazards
+test('a shutter is at its centre line at its crossing and travels 1.12 m either side', () => {
   const o = { kind: 'shutter', crossingSec: 4 }
-  near(shutterX(o, 0), 0); near(Math.abs(shutterX(o, 3.8 / 4)), 1.12, 1e-9)
+  near(shutterX(o, 4), 0); near(Math.abs(shutterX(o, 4 + 3.8 / 4)), 1.12, 1e-9)
 })
-test('fracture: 12-24 cells covering the sheet, smaller cells near the impact', () => {
+test('the pendulum: a real pendulum (period with the large-swing correction), vertical at its crossing, swinging to its amplitude', () => {
+  const T0 = 2 * Math.PI * Math.sqrt(PEND.L / G), a = PEND.amp
+  near(pendulumPeriod(), T0 * (1 + a * a / 16 + 11 * a ** 4 / 3072), 0.004)
+  const o = { kind: 'pendulum', crossingSec: 5 }
+  near(pendulumTheta(o, 5), 0, 1e-6)
+  let peak = 0
+  for (let t = 5; t < 5 + pendulumPeriod(); t += 1 / 240) peak = Math.max(peak, Math.abs(pendulumTheta(o, t)))
+  near(peak, a, 0.003)
+})
+test('the drop: latched, free fall under g, a short brake on the catch, in the lane 1.2 s before the drone, lifted back after', () => {
+  const o = { kind: 'drop', crossingSec: 6 }
+  const r = dropRelease(o)
+  near(dropY(o, r - 0.01), DROP_UP_Y)
+  near(dropY(o, r + 0.3), DROP_UP_Y - 0.5 * G * 0.09, 1e-9)
+  near(dropY(o, r + DROP.fallSec), DROP_UP_Y - DROP.fall, 1e-9)
+  near(dropY(o, o.crossingSec - DROP.window), DROP.laneY, 1e-9)
+  let prev = Infinity
+  for (let t = r; t <= o.crossingSec; t += 0.005) { const y = dropY(o, t); assert(y <= prev + 1e-9, 'never rises while falling'); prev = y }
+  near(dropY(o, o.crossingSec + DROP.liftAt + DROP.liftSec + 0.1), DROP_UP_Y, 1e-9)
+})
+test('the hub: vane 0 points at the lane centre at its crossing; one turn per period', () => {
+  for (const side of [-1, 1]) {
+    const o = { kind: 'hub', crossingSec: 3, side, periodSec: 4.4 }
+    const a = hubAngle(o, 3, 0), hx = side * HUB.x
+    near(a, Math.atan2(EYE - HUB.y, -hx), 1e-9)
+    near(Math.abs(hubAngle(o, 3 + 4.4, 0) - a), 2 * Math.PI, 1e-9)
+  }
+})
+
+// ---------------------------------------------------------------- glass
+test('fracture: 12-24 cells covering the sheet', () => {
   for (let s = 1; s < 60; s++) {
     const f = fracture(4.22, 2.56, (s % 7) / 7 * 4 - 2, (s % 5) / 5 * 2.4 - 1.2, s)
     assert(f.cells.length >= 12 && f.cells.length <= 24, 'cells ' + f.cells.length)
@@ -89,11 +152,16 @@ test('fracture of a prism: every shard and crack stays inside its triangle outli
   const tri = [-2.11, -1.28, 2.11, -1.28, 0, 1.28] // counter-clockwise
   const inside = (x, y) => { for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, dx = tri[j * 2] - tri[i * 2], dy = tri[j * 2 + 1] - tri[i * 2 + 1]; if (dx * (y - tri[i * 2 + 1]) - dy * (x - tri[i * 2]) < -1e-6 * Math.hypot(dx, dy)) return false } return true }
   for (let s = 1; s < 40; s++) {
-    const f = fracture(4.22, 2.56, (s % 5) / 5 * 1.6 - 0.8, (s % 3) / 3 * 1.2 - 0.9, s, 12, 24, tri)
+    const f = fracture(4.22, 2.56, (s % 5) / 5 * 1.6 - 0.8, (s % 3) / 3 * 1.2 - 0.9, s, 7, 12, tri)
     assert(f.cells.length >= 6, 'cells ' + f.cells.length)
     for (const c of f.cells) for (let i = 0; i < c.pts.length; i += 2) assert(inside(c.pts[i], c.pts[i + 1]), 'shard outside the prism')
     for (const k of f.cracks) assert(inside(k[0], k[1]) && inside(k[2], k[3]), 'crack outside the prism')
   }
+})
+
+// ---------------------------------------------------------------- collisions
+test('the physics constants of the brief: 1/120 s steps, a 0.075 m ball at 34 m/s, gravity 9.8', () => {
+  near(STEP, 1 / 120); near(BALL_R, 0.075); near(LAUNCH_SPEED, 34); near(GRAVITY, 9.8); near(PLAYER_R, 0.24); near(EYE, 1.7)
 })
 test('swept sphere meets a pane at the right time and passes beside it', () => {
   const b = axisBox(0, 1.41, -10, 2.11, 1.28, 0.041)
@@ -101,37 +169,145 @@ test('swept sphere meets a pane at the right time and passes beside it', () => {
   assert(h); near(h.t, (10 - 0.041 - 0.075) / 20, 1e-9); assert.equal(h.nz, 1)
   assert.equal(sweepBox(3, 1.4, 0, 3, 1.4, -20, 0.075, b), null)
 })
-test('a turned box (rotor arm, pendulum blade) is hit only along its length', () => {
+test('a turned box (pendulum blade, vane) is hit only along its length', () => {
   const b = zBox(0, 2.3, -5, Math.PI / 2, 1.2, 0.2, 0.05)
   assert(sweepBox(0, 1.5, 0, 0, 1.5, -10, 0.075, b))
   assert.equal(sweepBox(0.6, 2.3, 0, 0.6, 2.3, -10, 0.075, b), null)
+})
+test('moving colliders: a part is met where it is when the ball arrives, never where it was', () => {
+  const local = [0, 0, 0]
+  // a plate sliding across the lane during the step: it leaves the ball's line before the ball reaches its plane
+  const gone0 = axisBox(0, 1.7, -0.3, 0.5, 0.5, 0.04), gone1 = axisBox(1.4, 1.7, -0.3, 0.5, 0.5, 0.04)
+  assert.equal(sweepMoving(0, 1.7, 0, 0, 1.7, -34 * STEP, BALL_R, gone0, gone1, local), null, 'hit where it used to be')
+  // and one sliding into the line: met
+  const come0 = axisBox(-1.4, 1.7, -0.15, 0.5, 0.5, 0.04), come1 = axisBox(-0.2, 1.7, -0.15, 0.5, 0.5, 0.04)
+  assert(sweepMoving(0, 1.7, 0, 0, 1.7, -34 * STEP, BALL_R, come0, come1, local), 'missed a plate that arrived')
+  // a fast vane turning through a still ball's path is swept, not stepped over: the contact is on the blade
+  const v0 = zBox(0, 1.7, -0.2, 0.9, 0.6, 0.05, 0.05), v1 = zBox(0, 1.7, -0.2, -0.9, 0.6, 0.05, 0.05)
+  const h = sweepMoving(0, 1.7, 0, 0, 1.7, -0.4, BALL_R, v0, v1, local)
+  assert(h, 'the blade swept through the ball'); assert(Math.abs(local[0]) <= 0.6 + BALL_R + 1e-9)
 })
 test('crystals: swept sphere against a sphere', () => {
   near(sweepSphere(0, 0, 0, 0, 0, -10, 0, 0, -5, 0.5), 0.45)
   assert.equal(sweepSphere(0, 0, 0, 0, 0, -10, 2, 0, -5, 0.5), null)
 })
-test('the player volume (0.24 m) collides with a closed doorway, not with an open one', () => {
-  const door = axisBox(0, 1.72, -20, 3.5, 1.72, 0.09)
-  assert(sphereBox(0, 1.7, -20, 0.24, door))
-  door.cy = -100
-  assert(!sphereBox(0, 1.7, -20, 0.24, door))
+test('the player volume (0.24 m) collides with a closed wall, not with an open one', () => {
+  const wall = axisBox(0, 2.5, -20, WALL_HALF_W + 0.15, 2.5, 0.15)
+  assert(sphereBox(0, EYE, -20, PLAYER_R, wall))
+  wall.cy = 2.5 + 5.35
+  assert(!sphereBox(0, EYE, -20, PLAYER_R, wall))
 })
-test('the free entrance opens in 650-850 ms with a 50-80 ms stagger, and is clear only when every pair has stopped', () => {
-  const e = new Entrance({ byName: () => new THREE.MeshBasicMaterial() }, R.entranceS)
-  assert(ENTRANCE_STAGGER >= 0.05 && ENTRANCE_STAGGER <= 0.08)
-  e.open(false)
-  assert(e.duration >= 0.65 && e.duration <= 0.85, 'duration ' + e.duration)
-  assert(!e.clear())
-  let t = 0
-  while (e.state !== 'open') { assert(!e.clear()); e.update(1 / 120); t += 1 / 120; assert(t < 2) }
-  near(t, e.duration, 1 / 120 + 1e-9)
-  assert(e.clear())
-  near(pairOffset(0, 0, ENTRANCE_SLIDE), 0); near(pairOffset(ENTRANCE_SLIDE, 0, ENTRANCE_SLIDE), ENTRANCE_TRAVEL)
-  for (let x = 0, prev = -1; x <= ENTRANCE_SLIDE; x += 0.01) { const o = pairOffset(x, 0, ENTRANCE_SLIDE); assert(o >= prev); prev = o }
-  assert(ENTRANCE_TRAVEL - 0.3 >= ENTRANCE_CLEAR + 1)
-  e.setClosed(); assert(!e.clear()); e.setOpen(); assert(e.clear())
-  // it stands between the title stop and the practice stop
-  assert(R.entranceS > R.titleS + 1.2 && R.entranceS < R.practiceStopS - 1)
-  e.dispose()
+
+// ---------------------------------------------------------------- gate walls
+const mats = { std: o => new THREE.MeshStandardMaterial(o), shared: { uSkyTop: { value: new THREE.Color() }, uSkyHor: { value: new THREE.Color() } } }
+test('the motion profile: measured acceleration, cruise, an active brake; monotonic, at rest at both ends', () => {
+  near(profileAt(0), 0); near(profileAt(1), 1)
+  let prev = 0, prevV = 0
+  for (let x = 0.001; x <= 1; x += 0.001) { const p = profileAt(x); assert(p >= prev - 1e-12, 'monotonic'); prevV = p - prev; prev = p }
+  assert(prevV < 1e-4, 'arrives at rest (no rebound)')
 })
-console.log(`PASS • ${n} engine tests (route, timing, random layouts, open sky, fracture, collisions, hazards)`)
+test('crystal walls open in the brief’s times, one way (no rebound), and never clear the corridor before their tiles move', () => {
+  const rel = [['up', 1.35], ['down', 1.3], ['up', 1.4], ['down', 1.35], ['up', 1.3], ['up', 1.4], ['down', 1.5], ['up', 1.55]]
+  assert.deepEqual(levels.gates.map(g => [g.release.dir, g.release.sec]), rel)
+  // every wall's own choreography (demo, G01-G08, the entrance), both ways
+  for (let kind = 0; kind <= 9; kind++) for (const [dir, sec] of [['up', 1.35], ['down', 1.5]]) {
+    const w = new GateWall(mats, 100, kind, { dir, sec }, kind !== 9)
+    assert(!w.verifyClear(), `closed blocks the corridor (${kind})`)
+    assert.equal(w.solids.length, 1)
+    assert.equal(w.offset, 0)
+    let done = false
+    void w.release(false).then(() => { done = true })
+    const phases = []
+    w.onPhase = p => phases.push(p)
+    let t = 0, moveT = 0, prev = 0, clearAt = -1
+    while (w.phase !== 'open') {
+      w.update(STEP); t += STEP
+      if (w.phase === 'move') moveT += STEP
+      assert(w.openAmount() >= prev - 1e-12, 'one way, no rebound'); prev = w.openAmount()
+      if (w.phase !== 'open' && clearAt < 0 && w.verifyClear()) clearAt = t
+      assert(t < 4)
+    }
+    assert.deepEqual(phases, ['trace', 'unlatch', 'move', 'open'])
+    near(moveT, sec, STEP + 1e-9)
+    assert(clearAt < 0 || clearAt >= t - moveT - 1e-9, `not clear before the tiles move (${kind})`)
+    assert(w.verifyClear(), 'open and at rest: clear')
+    assert.equal(w.solids.length, 0)
+    w.setClosed(); assert(!w.verifyClear()); w.setOpen(); assert(w.verifyClear())
+    void done
+  }
+})
+
+// ---------------------------------------------------------------- the course's bend
+test('bend limits: bank <= 3 degrees, pitch <= 2 degrees, crests <= 0.35 m, a level horizon with reduced motion, straight at every gate', () => {
+  const b = new Bend(R)
+  assert(MAX_BANK <= 3 * Math.PI / 180 + 1e-9 && MAX_PITCH <= 2 * Math.PI / 180 + 1e-9 && MAX_CREST <= 0.35)
+  for (let s = R.gateS[0]; s < R.gateS[7]; s += 0.5) {
+    b.update(s, false)
+    assert(Math.abs(b.roll) <= MAX_BANK + 1e-12 && Math.abs(b.pitch) <= MAX_PITCH + 1e-12)
+    b.update(s, true)
+    assert.equal(b.roll, 0); assert.equal(b.pitch, 0)
+  }
+  for (const t of b.list) if (t.ky > 0 || t.ky < 0) { /* crests checked below */ }
+  // each crest's rise, measured from its foot (the offset table integrates the curvature as the shader does)
+  const crests = b.list.filter(t => t.ky !== 0)
+  for (let i = 0; i < crests.length; i += 3) {
+    const foot = crests[i].a, end = crests[i + 2].b
+    b.update(foot, false)
+    let peak = 0
+    for (let d = 0; d <= end - foot; d += 0.25) peak = Math.max(peak, Math.abs(b.at(d, 1)))
+    assert(peak <= MAX_CREST + 0.01, 'crest ' + peak.toFixed(3))
+  }
+  // no curvature over a gate stop, the gate and the first metres past it
+  for (const g of R.gateS) for (const t of b.list) assert(t.b <= g - GATE_STOP - 1 || t.a >= g + 6, 'bend at gate ' + g)
+})
+
+// ---------------------------------------------------------------- diagrams
+const vtx = fig => { const l = k => fig.parts.find(p => p.t === 'line' && p.part === k); return [l('ab').a, l('ab').b, l('bc').b] }
+const angleAt = (p, a, b) => { const u = [a[0] - p[0], a[1] - p[1]], v = [b[0] - p[0], b[1] - p[1]]; return Math.acos((u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v)) * 180 / Math.PI }
+test('diagrams: every angle label matches the angle drawn, every arc sweeps its angle, every right-angle mark is 90°', () => {
+  for (const [id, fig] of Object.entries(diagrams)) {
+    const [A, B, C] = vtx(fig), V = [A, B, C]
+    const interior = i => angleAt(V[i], V[(i + 1) % 3], V[(i + 2) % 3])
+    near(interior(0) + interior(1) + interior(2), 180, 1e-6)
+    for (const p of fig.parts) {
+      if (p.t === 'text' && p.key === 'degValue' && typeof p.angle === 'number') near(interior(p.angle), p.n, 0.6)
+      if (p.t === 'text') assert(p.size >= 16, id + ' label size')
+      if (p.t === 'poly' && p.part === 'square') { const [a, c, b] = p.pts; near(angleAt(c, a, b), 90, 0.5) }
+    }
+  }
+  // G06: the smaller triangle ABD is equilateral (60° at A) and x is the rest of the right angle at A
+  const g6 = diagrams.g06, A = [110, 265], B = [110, 43], C = [494.51, 265], D = g6.parts.find(p => p.part === 'ad').b
+  near(angleAt(A, B, D), 60, 0.3); near(angleAt(A, D, C), 30, 0.3)
+  const arc = g6.parts.find(p => p.t === 'arc'); near(arc.sw, 30, 1e-9)
+})
+test('diagrams: side labels follow the drawn lengths (Gate 1 at one shared scale, the right triangles by Pythagoras)', () => {
+  const len = (fig, k) => { const l = fig.parts.find(p => p.t === 'line' && p.part === k); return Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) }
+  const scale = []
+  for (const id of ['g01-a', 'g01-b', 'g01-c']) for (const p of diagrams[id].parts) if (p.t === 'text' && p.key === 'cmValue') scale.push(len(diagrams[id], p.side) / p.n)
+  for (const s of scale) near(s, scale[0], scale[0] * 0.02)
+  for (const [id, legs] of [['g07', [6, 8]], ['g08', [5, 12]]]) {
+    const f = diagrams[id], ls = ['ab', 'bc', 'ca'].map(k => len(f, k)).sort((a, b) => a - b)
+    near(ls[0] / ls[1], legs[0] / legs[1], 0.02)
+    near(ls[2] / ls[1], Math.hypot(...legs) / legs[1], 0.02)
+  }
+})
+
+test('the aim leads moving glass with boxAt: it matches the collider update() builds at the same course time', () => {
+  const m = { ...mats, glass: () => new THREE.ShaderMaterial({ uniforms: { uAlpha: { value: 1 }, uEdge: { value: null }, uPattern: { value: 0 } } }) }
+  const kinds = new Set()
+  for (const run of R.runs) for (const o of run.obstacles) {
+    if (o.kind === 'pane' || kinds.has(o.kind)) continue
+    kinds.add(o.kind)
+    const ob = buildObstacle(o, m)
+    for (const t of [-1.3, 0, 0.37, 1.9, 3.3]) {
+      ob.update(t)
+      for (const u of ob.units) {
+        const b = ob.boxAt(u, t, {})
+        for (const k of ['cx', 'cy', 'cz', 'ux', 'uy', 'vx', 'vy', 'hu', 'hv', 'hw']) near(b[k], u.box[k], 1e-9)
+      }
+    }
+  }
+  assert.deepEqual([...kinds].sort(), ['drop', 'hub', 'pendulum', 'shutter', 'sweeper'])
+})
+
+console.log(`PASS • ${n} engine tests (route, enclosure, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams)`)

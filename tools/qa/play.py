@@ -29,16 +29,22 @@ with sync_playwright() as p:
     logs = []
     pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}') if m.type in ('error', 'warning') and 'GL Driver' not in m.text else None)
     pg.on('pageerror', lambda e: logs.append(f'PAGEERROR: {e}'))
-    pg.goto('http://127.0.0.1:8080/', wait_until='load')
+    pg.goto(os.environ.get('PRISM_URL', 'http://127.0.0.1:8080/'), wait_until='load')
     pg.evaluate('localStorage.clear()')
     pg.reload(wait_until='load')
     pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
     pg.click('#btn-play')
     pg.evaluate(AUTO)
     t0 = time.time(); shots = set(); gate_seen = {}; events = []
+    last_ph, still_s, still_t = None, None, time.time()
     while time.time() - t0 < 900:
         s = st(pg)
         ph = s['phase']
+        if ph != last_ph: events.append(f'{time.time() - t0:6.1f}s phase {ph} camS={s["camS"]} fps={s["fps"]}'); last_ph = ph
+        # a stall: the camera has not moved for 60 s in a phase that travels on its own (dump the state and stop)
+        if s['camS'] != still_s: still_s, still_t = s['camS'], time.time()
+        elif ph in ('demo', 'warmup', 'run', 'finale') and time.time() - still_t > 60:
+            events.append(f'STALL in {ph} at camS={s["camS"]}: {json.dumps(s)}'); break
         if ph == 'demo' and 'demo' not in shots and s['camS'] > 23:
             time.sleep(0.6); pg.screenshot(path=f'{OUT}/04-demo-{W}x{H}.png'); shots.add('demo')
         if ph == 'gate' and s['overlay']:
@@ -46,7 +52,7 @@ with sync_playwright() as p:
             n = gate_seen.get(k, 0)
             if n == 0: pg.screenshot(path=f'{OUT}/g{k+1}-question-{W}x{H}.png')
             pick = CORRECT[k] if n >= WRONGS else (CORRECT[k] + 1 + n) % 3
-            pg.locator('.gate-disks .switch').nth(pick).click()
+            pg.locator('.gate-switches .switch').nth(pick).click()
             gate_seen[k] = n + 1
             events.append(f'gate {k+1}: clicked {pick} ({"right" if pick == CORRECT[k] else "wrong"}) balls={s["balls"]}')
             time.sleep(0.7)

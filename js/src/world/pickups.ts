@@ -1,6 +1,7 @@
-// Crystals (kite +3, twin-ring +5, star +10) from the kit's GLBs, and the three boosts built here: a solid faceted
-// hexagonal prism with a glowing symbol on its face (a clock for Focus, a radial mark for Burst, a loop for Flow). Pickups are small,
-// opaque and faceted so they never read as breakable sheets. Each spins slowly about its own parent.
+// Crystals (kite +3, twin-ring +5, star +10) from the kit's GLBs, and the three boosts built here: a solid faceted violet
+// hexagonal prism (the HUD boost colour) with a glowing white symbol on its face (a clock for Focus, a radial mark for Burst,
+// a loop for Flow). Amber stays reserved for mistakes. Pickups are small, opaque and faceted so they never read as breakable
+// sheets. Each spins slowly about its own parent.
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { BoostKind, CrystalKind } from '../core/data.ts'
@@ -50,7 +51,7 @@ export class Crystal {
     this.spinner.add(model)
     this.spinner.scale.setScalar(SCALE[data.kind])
     this.group.add(this.spinner)
-    const col = data.kind === 'star' ? '#FFD27A' : data.kind === 'twin' ? '#8FE6FF' : '#7BF2E2'
+    const col = data.kind === 'star' ? '#B9AEFF' : data.kind === 'twin' ? '#8FE6FF' : '#7BF2E2'
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo(), color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }))
     this.glow.scale.setScalar(data.kind === 'star' ? 2.0 : 1.6)
     this.group.add(this.glow)
@@ -117,8 +118,8 @@ export class BoostRing {
     this.id = data.id
     this.kind = data.kind
     this.s = data.s
-    const bodyMat = new THREE.MeshStandardMaterial({ color: '#CFEFFF', metalness: 0.35, roughness: 0.16, flatShading: true, envMap: mats.env, transparent: true })
-    const symMat = new THREE.MeshStandardMaterial({ color: '#FFC35C', metalness: 0.4, roughness: 0.25, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.7, envMap: mats.env, transparent: true })
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#8E80F5', metalness: 0.35, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#3A2E9A'), emissiveIntensity: 0.6, envMap: mats.env, transparent: true })
+    const symMat = new THREE.MeshStandardMaterial({ color: '#F1FAFF', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#BFF6FF'), emissiveIntensity: 0.8, envMap: mats.env, transparent: true })
     this.mats.push(bodyMat, symMat)
     // a six-sided prism, its front face narrower than its back so the rim reads as bevelled facets
     const body = new THREE.CylinderGeometry(0.44, 0.56, 0.2, 6)

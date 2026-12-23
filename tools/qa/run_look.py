@@ -17,7 +17,7 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://127.0.0.1:8080/'); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
+    pg.goto(os.environ.get('PRISM_URL', 'http://127.0.0.1:8080/')); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
     pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
     time.sleep(0.8); pg.screenshot(path=f'{OUT}/new-title-{W}x{H}.png')
     for k in RUNS:

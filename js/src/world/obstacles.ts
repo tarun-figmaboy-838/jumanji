@@ -1,444 +1,483 @@
-// Breakable obstacles built from the kit's GLBs, all freestanding on the open deck:
-//  - pane: pane.glb as exported (the sheet stands on two clamp feet);
-//  - shutter: the same sheet with its feet hidden, hung from a slender trolley on a thin overhead rail carried by two
-//    slim posts (no frame around the glass), x = dir * 1.12 * sin(2 pi t / 3.8);
-//  - rotor: two arm.glb clones 180 degrees apart on a small hub at x -2.45, y 2.30 (outside the lane), turning once
-//    every 4.4 s, phased so the approaching arm would sweep the lane centre at the crossing time (-14 degrees).
-// Each breakable sheet or arm is one GlassUnit with its own collision box; opaque parts are `solids`.
-import { gear, gearGeometry, bolts, band, rack, mechMats, lookOf } from './mech.ts'
+// The six obstacle families of the brief, built in code (no imported models), each one an assembly a player can read:
+// dark unbreakable mounts, lit guides, and one breakable glass part (two on a hub) that crosses the lane.
+//   C  pane on a magnetic floor cradle (Run 06: a full-width sacrificial sheet filling the opening)
+//   L R  a cantilever pane clamped to the left or right wall, its tip across the lane
+//   S  shutter: a magnetic carriage on an overhead rail slides a bevelled plate across the lane
+//   V  sweeper: a translucent wedge rides two synced guide shoes up and down the walls; a lead strip shows its way
+//   P  pendulum: a faceted triangular mass on a rod from a visible pivot (the rod and pivot stay through impact)
+//   D  drop: a latched carriage between two guides; it warns, falls 1.2 m, brakes on a bright catch and holds in
+//      the lane; a recovery motor lifts a missed weight back
+//   H  hub: two opposed vanes on a fixed side hub, each breakable on its own; the clear hub cover never scores
+// Every glass part is a GlassUnit with an oriented collision box at the end of the step (box) and at its start (prev),
+// so a moving part is met where it really is when the ball arrives (swept in the part's own frame).
 import * as THREE from 'three'
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { axisBox, zBox, type Box } from '../game/collide.ts'
-import { rotorAngle, shutterX, type PlacedObstacle, type PlacedExtra } from '../core/route.ts'
-import { dress, type Materials } from './materials.ts'
-import { attachMarks, edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+import { type Box } from '../game/collide.ts'
+import { EYE, shutterX, sweeperY, pendulumTheta, PEND, dropY, dropWarn, DROP, DROP_UP_Y, hubAngle, HUB, TUNNEL_HALF_W, TUNNEL_H, type PlacedObstacle } from '../core/route.ts'
+import type { ObstacleKind } from '../core/data.ts'
+import type { Materials } from './materials.ts'
+import { attachMarks, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+import { box, merge } from './tunnel.ts'
 
-export type UnitKind = 'pane' | 'shutter' | 'arm' | 'bar' | 'blade'
+export type UnitKind = 'pane' | 'plate' | 'wedge' | 'mass' | 'core' | 'vane' | 'target'
 export interface GlassUnit {
   id: string
   kind: UnitKind
   intact: boolean
   /** what disappears when it breaks */
   visual: THREE.Object3D
-  /** the glass mesh (its world matrix places the fracture) and its full size in its own axes */
+  /** the glass mesh (its world matrix places the fracture) and its outline's size */
   sheet: THREE.Mesh
   w: number; h: number; t: number
-  /** collision volume for balls (a little generous on arms) and for the player (the real size) */
+  /** collision volume now (end of this step) and at the start of this step */
   box: Box
+  prev: Box
+  /** the player's volume test uses the same real size */
   body: Box
   owner: Obstacle
   material: THREE.ShaderMaterial
-  /** prism outline in the sheet's own metres (the box's u, v axes); balls pass its empty corners */
-  shape?: number[]
+  /** convex outline in the box's own (u, v) metres: balls and the drone pass its empty corners */
+  shape: number[]
 }
 export interface Obstacle {
   id: string
-  kind: 'pane' | 'shutter' | 'rotor' | 'sweeper' | 'pendulum' | 'roller'
+  kind: ObstacleKind | 'target'
+  code: string
   s: number
-  data: PlacedObstacle | PlacedExtra
+  data: PlacedObstacle | null
   group: THREE.Group
   units: GlassUnit[]
+  /** opaque parts (the ball bounces off them; they never score) */
   solids: Box[]
   update(t: number): void
+  /** where a glass part's box will be at course time t (no side effects: the aim leads moving parts with it) */
+  boxAt(u: GlassUnit, t: number, out: Box): Box
   reset(): void
-  /** x of the moving part (for sound panning) */
+  /** x of the moving part (sound panning) */
   x(): number
-  /** a ball hit this unit: true when it holds (a shielded or tough part) and the ball bounces off */
-  absorb?(u: GlassUnit): boolean
-  /** cut its glass to this prism outline */
-  setShape?(kind: ShapeKind): void
-  /** it stands in the open sky with no deck under it: on a floating island of its own (ground shadows go) */
-  openAir?(): void
 }
 
-const SHEET_HALF = { x: 2.11, y: 1.28, z: 0.041 }
-/** prism thickness: solid crystal, not a thin sheet */
-const PRISM_T = 0.16
-
-/** a clamp foot for a prism pane: a dark base, a pale clamp and a thin lit line (geometry shared) */
-let FOOT_GEO: THREE.BoxGeometry[] | null = null
-function footModel(mats: Materials): THREE.Group {
-  FOOT_GEO ??= [new THREE.BoxGeometry(0.52, 0.05, 0.44), new THREE.BoxGeometry(0.36, 0.17, 0.3), new THREE.BoxGeometry(0.3, 0.014, 0.31)]
-  const g = new THREE.Group()
-  const base = new THREE.Mesh(FOOT_GEO[0], mats.byName('Cobalt')); base.position.y = 0.025
-  const clamp = new THREE.Mesh(FOOT_GEO[1], mats.byName('Pearl')); clamp.position.y = 0.135
-  const line = new THREE.Mesh(FOOT_GEO[2], mats.byName('Accent')); line.position.y = 0.2
-  g.add(base, clamp, line)
-  return g
+const GLASS_T = 0.16
+export const copyBox = (d: Box, s: Box): Box => Object.assign(d, s)
+function zb(cx: number, cy: number, cz: number, a: number, hu: number, hv: number, hw: number, out?: Box): Box {
+  const c = Math.cos(a), s = Math.sin(a)
+  const b = out ?? ({} as Box)
+  b.cx = cx; b.cy = cy; b.cz = cz; b.ux = c; b.uy = s; b.uz = 0; b.vx = -s; b.vy = c; b.vz = 0; b.wx = 0; b.wy = 0; b.wz = 1
+  b.hu = hu; b.hv = hv; b.hw = hw
+  return b
+}
+const bounds = (pts: number[]) => {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+  for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]) }
+  return { hx: (x1 - x0) / 2, hy: (y1 - y0) / 2 }
 }
 
-function findNode(root: THREE.Object3D, name: string): THREE.Object3D {
-  const n = root.getObjectByName(name)
-  if (!n) throw new Error('GLB is missing node ' + name)
-  return n
+/** shared materials for every machine: graphite mounts (vertex shaded) and lit strips */
+interface Kit { frame: THREE.MeshStandardMaterial; light: THREE.MeshBasicMaterial; cover: THREE.MeshStandardMaterial }
+const kits = new WeakMap<Materials, Kit>()
+export function machineKit(mats: Materials): Kit {
+  let k = kits.get(mats)
+  if (!k) {
+    k = {
+      frame: mats.std({ vertexColors: true, roughness: 0.38, metalness: 0.4, emissive: new THREE.Color('#0A1C34'), emissiveIntensity: 1 }),
+      light: new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }),
+      cover: mats.std({ color: '#9FDDF5', roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
+    }
+    kits.set(mats, k)
+  }
+  return k
 }
+const GR = '#22476E', GR_D = '#132B48', GR_L = '#2E5A88'
 
-function shadowQuad(mats: Materials, w: number, d: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mats.shadow)
-  m.position.y = 0.004
-  m.renderOrder = 1
-  return m
-}
-
-/** the small island a pane rides in the open sky: a slab of deck (top level with the deck, lit edges like the
- *  track's) over a tapered crystal keel that ends in a glowing point, so it reads as a floating piece of the course */
-const ISLAND = { w: 5.0, d: 1.5, t: 0.2, keel: 1.1 }
-let islandParts: { slab: THREE.BufferGeometry; keel: THREE.BufferGeometry; edge: THREE.BufferGeometry; tip: THREE.BufferGeometry } | null = null
-function floatingIsland(mats: Materials, w: number = ISLAND.w, d: number = ISLAND.d): THREE.Group {
-  if (!islandParts) {
-    // a square frustum turned to face the slab's sides, stretched to its outline, flat-shaded
-    const keel = new THREE.CylinderGeometry(Math.SQRT2 / 2, 0.1, ISLAND.keel, 4, 1).rotateY(Math.PI / 4).toNonIndexed()
-    keel.scale(ISLAND.w * 0.94, 1, ISLAND.d * 0.9)
-    keel.translate(0, -ISLAND.t - ISLAND.keel / 2, 0)
-    keel.computeVertexNormals()
-    islandParts = {
-      slab: new THREE.BoxGeometry(ISLAND.w, ISLAND.t, ISLAND.d).translate(0, -ISLAND.t / 2, 0),
-      keel,
-      edge: new THREE.BoxGeometry(ISLAND.w, 0.03, 0.06),
-      tip: new THREE.OctahedronGeometry(0.16, 0).scale(1, 1.6, 1).translate(0, -ISLAND.t - ISLAND.keel - 0.12, 0),
-    }
-  }
-  const g = new THREE.Group()
-  const accent = mats.byName('Accent')
-  // other sizes stretch the slab, keel and edges (not the tip)
-  const kx = w / ISLAND.w, kz = d / ISLAND.d
-  const slab = new THREE.Mesh(islandParts.slab, mats.byName('Glacier')), keel = new THREE.Mesh(islandParts.keel, mats.byName('Facet'))
-  slab.scale.set(kx, 1, kz); keel.scale.set(kx, 1, kz)
-  g.add(slab, keel)
-  for (const sz of [-1, 1]) {
-    const e = new THREE.Mesh(islandParts.edge, accent)
-    e.position.set(0, -0.03, sz * (d / 2 + 0.01))
-    e.scale.x = kx
-    g.add(e)
-  }
-  g.add(new THREE.Mesh(islandParts.tip, accent))
-  return g
-}
-
-export class PaneObstacle implements Obstacle {
-  readonly id: string
-  readonly kind: 'pane' | 'shutter'
-  readonly s: number
-  readonly group = new THREE.Group()
-  readonly mover = new THREE.Group()
-  readonly units: GlassUnit[]
-  readonly solids: Box[] = []
-  private cx: number
-  private curX = 0
-  private feetBoxes: Box[] = []
-  readonly material: THREE.ShaderMaterial
-  private sheet: THREE.Mesh
-  private paneNode: THREE.Object3D
-  private feetNode: THREE.Object3D
-  private feet: THREE.Object3D[] = []
-  private footShadows: THREE.Mesh[] = []
-  /** floating in the open sky (no deck): it stands on its own small island of deck that bobs gently; the boxes'
-   *  rest heights for the bob (glass, feet, island) */
-  private air = false
-  private boxY = 0
-  private bodyY = 0
-  private footY = 0.112
-  private islandBox: Box | null = null
-  /** the hanging shutter's two posts: post, foot, ground shadow, solid box */
-  private stands: { post: THREE.Mesh; foot: THREE.Mesh; sh: THREE.Mesh; box: Box }[] = []
-  private hangers: THREE.Mesh[][] = [[], []]
-  /** the trolley's gear rollers (they turn as it slides) */
-  private rollers: THREE.Mesh[] = []
-  private mats: Materials
-
-  constructor(readonly data: PlacedObstacle, gltf: GLTF, mats: Materials, ownMaterial = false) {
-    this.id = data.id
-    this.kind = data.kind === 'shutter' ? 'shutter' : 'pane'
-    this.s = data.s
-    this.cx = this.kind === 'pane' ? data.centerXM ?? 0 : 0
-    const root = gltf.scene.clone(true)
-    dress(root, mats)
-    const pane = findNode(root, 'Pane')
-    const feet = findNode(root, 'Feet')
-    const sheet = findNode(root, 'Sheet') as THREE.Mesh
-    this.sheet = sheet; this.paneNode = pane; this.feetNode = feet; this.mats = mats
-    this.material = mats.glass(SHEET_HALF.x, SHEET_HALF.y, ownMaterial)
-    sheet.material = this.material
-    sheet.renderOrder = 2
-    this.group.position.set(0, 0, -this.s)
-    this.group.add(this.mover)
-    this.mover.add(pane)
-    if (this.kind === 'pane') {
-      this.mover.add(feet)
-      for (const sx of [-1, 1]) {
-        const sh = shadowQuad(mats, 0.95, 0.75)
-        sh.position.x = sx * 1.97
-        this.mover.add(sh)
-        this.footShadows.push(sh)
-      }
-    } else {
-      // a slender trolley over the sheet, hangers to a thin rail on two slim posts
-      const trolley = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.07, 0.12), mats.rail)
-      trolley.position.set(0, 2.83, 0)
-      this.mover.add(trolley)
-      for (const sx of [-1, 1]) {
-        const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.17), mats.metal)
-        clamp.position.set(sx * 1.55, 2.72, 0)
-        const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.05), mats.metal)
-        hanger.position.set(sx * 1.55, 2.98, 0)
-        const wheel = new THREE.Mesh(gearGeometry(0.11, 10, 0.08), mechMats(mats).steel)
-        this.rollers.push(wheel)
-        wheel.position.set(sx * 1.55, 3.12, 0)
-        this.mover.add(clamp, hanger, wheel)
-        this.hangers[sx < 0 ? 0 : 1].push(clamp, hanger, wheel)
-      }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.07, 0.09), mats.rail)
-      rail.position.set(0, 3.2, 0)
-      const railTop = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.012, 0.1), mats.byName('Accent'))
-      railTop.position.set(0, 3.24, 0)
-      this.group.add(rail, railTop)
-      // one of three builds: a toothed rack under the rail, a motor with a warning band at its end, or both
-      const look = lookOf(this.id, data.look)
-      if (look !== 1) { const rk = rack(mats, 7.0, 1); rk.rotation.z = -Math.PI / 2; rk.position.set(0, 3.1, -0.1); this.group.add(rk) }
-      if (look !== 0) {
-        const motor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.34), mechMats(mats).dark)
-        motor.position.set(-3.62, 3.2, -0.05)
-        const mg = gear(mats, 0.16, 8, 0.06)
-        mg.position.set(-3.62, 3.2, 0.14)
-        this.rollers.push(mg)
-        const mb = band(mats, 0.44, 0.12, 0.36)
-        mb.position.set(-3.62, 2.94, -0.05)
-        this.group.add(motor, mg, mb)
-      }
-      for (const sx of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 3.24, 0.07), mats.rail)
-        post.position.set(sx * 3.62, 1.62, 0)
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.26), mats.metal)
-        foot.position.set(sx * 3.62, 0.025, 0)
-        const sh = shadowQuad(mats, 0.6, 0.6)
-        sh.position.x = sx * 3.62
-        this.group.add(post, foot, sh)
-        const box = axisBox(sx * 3.62, 1.62, -this.s, 0.05, 1.62, 0.05)
-        this.solids.push(box)
-        this.stands.push({ post, foot, sh, box })
-      }
-      this.solids.push(axisBox(0, 3.2, -this.s, 3.65, 0.04, 0.05))
-    }
-    if (this.kind === 'pane') {
-      for (const sx of [-1, 1]) this.feetBoxes.push(axisBox(this.cx + sx * 1.97, 0.112, -this.s, 0.2, 0.115, 0.2))
-      this.solids.push(...this.feetBoxes)
-    }
-    const unit: GlassUnit = {
-      id: this.id, kind: this.kind, intact: true, visual: pane, sheet, w: SHEET_HALF.x * 2, h: SHEET_HALF.y * 2, t: SHEET_HALF.z * 2,
-      box: axisBox(0, 1.41, -this.s, SHEET_HALF.x + 0.02, SHEET_HALF.y + 0.02, PRISM_T / 2),
-      body: axisBox(0, 1.41, -this.s, SHEET_HALF.x, SHEET_HALF.y, PRISM_T / 2),
-      owner: this, material: this.material,
-    }
-    this.units = [unit]
-    this.update(0)
-  }
-  x(): number { return this.curX }
-  openAir(): void {
-    // a standing pane keeps its feet and rides its own small island of deck, bobbing gently in the open; a hanging
-    // shutter's gantry stands on a long island of its own, under both posts (posts dangling into the drop looked
-    // detached)
-    if (this.kind === 'pane') {
-      this.air = true
-      const u = this.units[0]
-      this.boxY = u.box.cy; this.bodyY = u.body.cy
-      this.mover.add(floatingIsland(this.mats))
-      this.islandBox = axisBox(this.cx, -ISLAND.t / 2, -this.s, ISLAND.w / 2, ISLAND.t / 2, ISLAND.d / 2)
-      this.solids.push(this.islandBox)
-    }
-    if (this.stands.length) {
-      const w = 3.62 * 2 + 0.6, d = 0.9
-      this.group.add(floatingIsland(this.mats, w, d))
-      this.solids.push(axisBox(0, -ISLAND.t / 2, -this.s, w / 2, ISLAND.t / 2, d / 2))
-      for (const st of this.stands) st.sh.visible = false
-    }
-  }
-
-  /** cut the sheet to a prism: a thick bevelled crystal in that outline; feet go under its base, hangers on its top */
-  setShape(kind: ShapeKind): void {
-    const pts = shapePts(kind, SHEET_HALF.x, SHEET_HALF.y)
-    const u = this.units[0]
-    u.shape = pts
-    u.t = PRISM_T
-    this.sheet.geometry = prismGeometry(pts, PRISM_T)
-    this.material.uniforms.uEdge.value = edgeVectors(pts)
-    attachMarks(this.sheet, pts, PRISM_T)
-    // the kit's rectangular rim goes: the prism's bevel is its edge now
-    for (const c of this.paneNode.children) if (c !== this.sheet) c.visible = false
-    if (this.kind === 'pane') {
-      const [x0, x1] = edgeSpan(pts, false)
-      const fx = [x0 + (x1 - x0) * 0.13, x1 - (x1 - x0) * 0.13]
-      this.feetNode.visible = false
-      if (!this.feet.length) for (let i = 0; i < 2; i++) { const f = footModel(this.mats); this.mover.add(f); this.feet.push(f) }
-      fx.forEach((x, i) => {
-        this.feet[i].position.x = x
-        this.footShadows[i].position.x = x
-        this.feetBoxes[i].cx = this.cx + x
-      })
-    } else {
-      const [x0, x1] = edgeSpan(pts, true)
-      const hx = [x0 + (x1 - x0) * 0.12, x1 - (x1 - x0) * 0.12]
-      this.hangers.forEach((list, i) => { for (const m of list) m.position.x = hx[i] })
-    }
-  }
-  update(t: number): void {
-    const x = this.kind === 'shutter' ? shutterX(this.data, t) : this.cx
-    this.curX = x
-    this.mover.position.x = x
-    for (const r of this.rollers) r.rotation.z = -x / 0.11
-    const u = this.units[0]
-    u.box.cx = x; u.body.cx = x
-    // floating in the open sky: a gentle bob on its island (the glass, feet and island boxes ride with it)
-    if (this.air) {
-      const dy = 0.16 * Math.sin((2 * Math.PI * t) / 2.8 + this.s * 0.37)
-      this.mover.position.y = dy
-      u.box.cy = this.boxY + dy; u.body.cy = this.bodyY + dy
-      for (const b of this.feetBoxes) b.cy = this.footY + dy
-      if (this.islandBox) this.islandBox.cy = -ISLAND.t / 2 + dy
-    }
-  }
-  reset(): void {
-    for (const u of this.units) { u.intact = true; u.visual.visible = true }
-    this.material.uniforms.uFade.value = 1
-    this.material.uniforms.uSweep.value = -99
-    this.material.uniforms.uGlow.value = 0
-  }
-}
-
-export class RotorObstacle implements Obstacle {
-  readonly id: string
-  readonly kind = 'rotor' as const
-  readonly s: number
+/** the common parts of every machine */
+abstract class Machine implements Obstacle {
   readonly group = new THREE.Group()
   readonly units: GlassUnit[] = []
   readonly solids: Box[] = []
-  private pivots: THREE.Group[] = []
-  readonly hubX: number
-  readonly hubY: number
-  /** last time each arm crossed the lane line (for the swish) */
-  crossed: [number, number] = [-1, -1]
-  onSwish: ((arm: number) => void) | null = null
-  private stand!: { post: THREE.Mesh; foot: THREE.Mesh; sh: THREE.Mesh }
-  private postBox!: Box
-  private lastA: number[] = [NaN, NaN]
-  private arms: THREE.Object3D[] = []
-  private blades: THREE.Mesh[] = []
-  private glass: THREE.ShaderMaterial
-  /** machinery that turns with arm 0 (rotation = angle x ratio) */
-  private gears: { m: THREE.Object3D; k: number }[] = []
+  protected kit: Kit
+  readonly id: string
+  readonly kind: ObstacleKind | 'target'
+  readonly code: string
+  readonly s: number
+  readonly data: PlacedObstacle | null
+  protected mats: Materials
+  constructor(id: string, kind: ObstacleKind | 'target', code: string, s: number, data: PlacedObstacle | null, mats: Materials) {
+    this.id = id; this.kind = kind; this.code = code; this.s = s; this.data = data; this.mats = mats
+    this.group.position.z = -s
+    this.kit = machineKit(mats)
+  }
+  /** a static opaque assembly (merged), registered as solids where given */
+  protected frame(parts: THREE.BufferGeometry[], parent: THREE.Object3D = this.group): THREE.Mesh {
+    const m = new THREE.Mesh(merge(parts), this.kit.frame)
+    parent.add(m)
+    return m
+  }
+  protected lights(parts: THREE.BufferGeometry[], parent: THREE.Object3D = this.group, mat: THREE.Material = this.kit.light): THREE.Mesh {
+    const m = new THREE.Mesh(merge(parts), mat)
+    parent.add(m)
+    return m
+  }
+  /** an axis-aligned solid in world space (x, y, half sizes), at this machine's depth */
+  protected solid(x: number, y: number, hx: number, hy: number, hz: number, dz = 0): Box {
+    const b = zb(x, y, -this.s + dz, 0, hx, hy, hz)
+    this.solids.push(b)
+    return b
+  }
+  /** a glass part with its own material (tint, focus and sweep are per part), maths marks on its face */
+  protected glass(id: string, kind: UnitKind, pts: number[], parent: THREE.Object3D, pattern = 0): GlassUnit {
+    const { hx, hy } = bounds(pts)
+    const mat = this.mats.glass(hx, hy, true)
+    mat.uniforms.uEdge.value = edgeVectors(pts)
+    mat.uniforms.uPattern.value = pattern
+    const mesh = new THREE.Mesh(prismGeometry(pts, GLASS_T), mat)
+    mesh.renderOrder = 4
+    attachMarks(mesh, pts, GLASS_T)
+    parent.add(mesh)
+    const b = zb(0, 0, -this.s, 0, hx, hy, GLASS_T / 2)
+    const u: GlassUnit = { id, kind, intact: true, visual: mesh, sheet: mesh, w: hx * 2, h: hy * 2, t: GLASS_T, box: b, prev: { ...b }, body: b, owner: this, material: mat, shape: pts }
+    this.units.push(u)
+    return u
+  }
+  /** place a glass part: its mesh (relative to the group) and its box (world) */
+  protected place(u: GlassUnit, x: number, y: number, a: number, first = false): void {
+    u.sheet.position.set(x, y, 0)
+    u.sheet.rotation.z = a
+    if (!first) copyBox(u.prev, u.box)
+    zb(x, y, -this.s, a, u.w / 2, u.h / 2, GLASS_T / 2, u.box)
+    if (first) copyBox(u.prev, u.box)
+  }
+  reset(): void { for (const u of this.units) { u.intact = true; u.visual.visible = true } }
+  abstract update(t: number): void
+  /** fixed parts stay where they are */
+  boxAt(u: GlassUnit, _t: number, out: Box): Box { return copyBox(out, u.box) }
+  x(): number { return 0 }
+}
 
-  constructor(readonly data: PlacedObstacle, gltf: GLTF, private mats: Materials) {
-    this.id = data.id
-    this.s = data.s
-    this.hubX = data.hubXM ?? -2.45
-    this.hubY = data.hubYM ?? 2.3
-    this.group.position.set(0, 0, -this.s)
-    const glass = mats.glass(1.535, 0.185, true) // its own: every rotor gets its own prism cut and tint
-    this.glass = glass
-    // hub, a short axle back to a thin post standing behind the arm plane (outside the lane)
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.26, 24).rotateX(Math.PI / 2), mats.metal)
-    hub.position.set(this.hubX, this.hubY, 0)
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 16).rotateX(Math.PI / 2), mats.byName('Accent'))
-    cap.position.set(this.hubX, this.hubY, 0.02)
-    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.8, 12).rotateX(Math.PI / 2), mats.rail)
-    axle.position.set(this.hubX, this.hubY, -0.42)
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, this.hubY + 0.1, 0.08), mats.rail)
-    post.position.set(this.hubX, (this.hubY + 0.1) / 2, -0.8)
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.3), mats.metal)
-    foot.position.set(this.hubX, 0.025, -0.8)
-    const sh = shadowQuad(mats, 0.7, 0.7)
-    sh.position.set(this.hubX, 0, -0.8)
-    this.group.add(hub, cap, axle, post, foot, sh)
-    this.stand = { post, foot, sh }
-    // the machine behind the arms: a big gear on the axle (one of three builds), a drive gear or bolt ring, a bolted
-    // motor housing on the post and a warning band at its foot
-    const look = lookOf(this.id, data.look), mm = mechMats(mats)
-    const R = look === 1 ? 0.5 : 0.4
-    const big = gear(mats, R, look === 1 ? 18 : 14, 0.08)
-    big.position.set(this.hubX, this.hubY, -0.17)
-    this.group.add(big); this.gears.push({ m: big, k: 1 })
-    if (look !== 1) {
-      const r2 = look === 0 ? 0.22 : 0.16, dist = R + r2 + 0.03, at = look === 0 ? -2.3 : 2.6
-      const small = gear(mats, r2, look === 0 ? 9 : 7, 0.07, true)
-      small.position.set(this.hubX + Math.cos(at) * dist, this.hubY + Math.sin(at) * dist, -0.17)
-      this.group.add(small); this.gears.push({ m: small, k: -R / r2 })
+// ---------------------------------------------------------------------------------------------------- C L R
+/** C: an upright triangle on a magnetic floor cradle with a roof emitter; L/R: a wall-clamped cantilever triangle
+ *  whose tip reaches across the lane; Run 06's C: one sheet filling the whole opening (corner clamps only) */
+export class Pane extends Machine {
+  readonly unit: GlassUnit
+  constructor(o: PlacedObstacle, mats: Materials, shape?: ShapeKind) {
+    super(o.id, 'pane', o.code, o.s, o, mats)
+    const side = o.side ?? 0
+    if (o.full) {
+      // the opening, a little inside the tunnel's outline: chamfered top corners
+      const W = TUNNEL_HALF_W - 0.06, top = TUNNEL_H - 0.08, c = 0.7, cy = top / 2
+      const pts = [-W, -cy + 0.02, W, -cy + 0.02, W, top - c - cy, W - c, cy, -W + c, cy, -W, top - c - cy]
+      this.unit = this.glass(o.unitIds[0], 'pane', pts, this.group, 1 + (o.look ?? 0))
+      this.place(this.unit, 0, cy, 0, true)
+      const parts: THREE.BufferGeometry[] = []
+      for (const [x, y] of [[-W, 0.3], [W, 0.3], [-W + 0.3, top - 0.35], [W - 0.3, top - 0.35]]) {
+        parts.push(box(0.5, 0.5, 0.42, x, y, 0, GR))
+        this.solid(x, y, 0.25, 0.25, 0.21)
+      }
+      this.frame(parts)
+      this.lights([[-W, 0.3], [W, 0.3], [-W + 0.3, top - 0.35], [W - 0.3, top - 0.35]].map(([x, y]) => box(0.3, 0.05, 0.44, x, y + 0.18, 0, '#65E8FF')))
+      return
     }
-    if (look === 2) { const b = bolts(mats, R * 0.62, 6); b.position.set(this.hubX, this.hubY, -0.12); this.group.add(b); this.gears.push({ m: b, k: 1 }) }
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.3), mm.dark)
-    housing.position.set(this.hubX, this.hubY, -0.6)
-    const hb = bolts(mats, 0.22, 4, 0.03)
-    hb.position.set(this.hubX, this.hubY, -0.44)
-    const warn = band(mats, 0.14, 0.6, 0.14)
-    warn.position.set(this.hubX, 0.35, -0.8)
-    this.group.add(housing, hb, warn)
-    this.postBox = axisBox(this.hubX, this.hubY / 2, -this.s - 0.8, 0.05, this.hubY / 2 + 0.05, 0.05)
-    this.solids.push(axisBox(this.hubX, this.hubY, -this.s, 0.17, 0.17, 0.14), this.postBox)
-    const ids = data.armIds ?? [this.id + 'a', this.id + 'b']
-    for (let k = 0; k < 2; k++) {
-      const pivot = new THREE.Group()
-      pivot.position.set(this.hubX, this.hubY, 0)
-      const arm = findNode(gltf.scene, 'Arm').clone(true)
-      dress(arm, mats)
-      const blade = findNode(arm, 'Blade') as THREE.Mesh
-      blade.material = glass
-      blade.renderOrder = 2
-      this.arms.push(arm); this.blades.push(blade)
-      pivot.add(arm)
-      this.group.add(pivot)
-      this.pivots.push(pivot)
-      this.units.push({
-        id: ids[k], kind: 'arm', intact: true, visual: arm, sheet: blade, w: 3.07, h: 0.37, t: 0.14,
-        // the hit box reaches past the blade on every side (game.ts ARM_HIT_MARGIN); the body is the blade itself
-        box: zBox(0, 0, -this.s, 0, 2.1, 0.78, 0.1), body: zBox(0, 0, -this.s, 0, 1.6, 0.185, 0.07), owner: this, material: glass,
-      })
+    if (side === 0) {
+      const kind = shape ?? 'tri'
+      const pts = shapePts(kind, 1.9, 1.45)
+      this.unit = this.glass(o.unitIds[0], 'pane', pts, this.group)
+      this.place(this.unit, 0, 1.9, 0, true)
+      // the cradle under it, and the emitter in the roof above: a faint field line between
+      this.frame([box(2.4, 0.36, 0.56, 0, 0.18, 0, GR), box(2.0, 0.08, 0.4, 0, 0.4, 0, GR_D), box(0.9, 0.24, 0.5, 0, TUNNEL_H - 0.12, 0, GR)])
+      this.solid(0, 0.22, 1.2, 0.22, 0.28)
+      this.lights([box(1.8, 0.04, 0.58, 0, 0.3, 0, '#65E8FF'), box(0.025, TUNNEL_H - 0.24 - 3.36, 0.025, 0, (3.36 + TUNNEL_H - 0.24) / 2, 0, '#65E8FF', 0, 0.5)])
+      return
     }
+    // a cantilever: its vertical edge in a clamp on the wall, its tip 1.4 m past the lane centre
+    const wall = TUNNEL_HALF_W - 0.1, tip = -1.4, y0 = 0.5, y1 = 4.1
+    const hx = (wall - tip) / 2, hy = (y1 - y0) / 2, cy = (y0 + y1) / 2
+    const tv = EYE - cy
+    const pts = side < 0 ? [-hx, -hy, hx, tv, -hx, hy] : [hx, -hy, hx, hy, -hx, tv]
+    this.unit = this.glass(o.unitIds[0], 'pane', pts, this.group)
+    this.place(this.unit, side * (wall - hx), cy, 0, true)
+    const cx = side * (TUNNEL_HALF_W - 0.12)
+    this.frame([box(0.3, 4.2, 0.5, cx, 2.3, 0, GR), box(0.5, 0.3, 0.7, cx, 0.15, 0, GR_D), box(0.5, 0.3, 0.7, cx, 4.45, 0, GR_D)])
+    this.solid(cx, 2.3, 0.15, 2.1, 0.25)
+    this.lights([box(0.04, 3.6, 0.52, cx - side * 0.16, 2.3, 0, '#65E8FF')])
+  }
+  update(): void { /* fixed */ }
+}
+
+// ---------------------------------------------------------------------------------------------------- S
+/** S: an overhead rail across the tunnel; a magnetic carriage slides a bevelled plate (1.12 m either side, 3.8 s) */
+export class Shutter extends Machine {
+  readonly unit: GlassUnit
+  private carriage = new THREE.Group()
+  private moving: Box
+  private cx = 0
+  private o: PlacedObstacle
+  constructor(o: PlacedObstacle, mats: Materials, depthOffset = 0) {
+    super(o.id, 'shutter', o.code, o.s, o, mats)
+    this.o = o
+    const railY = TUNNEL_H - 0.42 - depthOffset * 0.3
+    this.frame([box(TUNNEL_HALF_W * 2, 0.22, 0.34, 0, railY, 0, GR), box(TUNNEL_HALF_W * 2, 0.1, 0.5, 0, railY + 0.16, 0, GR_D)])
+    this.solid(0, railY, TUNNEL_HALF_W, 0.11, 0.17)
+    this.lights([box(TUNNEL_HALF_W * 2 - 0.2, 0.03, 0.36, 0, railY - 0.12, 0, '#65E8FF', 0, 0.7)])
+    // the carriage with its two hangers
+    this.frame([box(1.0, 0.3, 0.62, 0, railY - 0.26, 0, GR_L), box(0.08, railY - 0.41 - 3.72, 0.08, -0.6, (railY - 0.41 + 3.72) / 2, 0, GR_D), box(0.08, railY - 0.41 - 3.72, 0.08, 0.6, (railY - 0.41 + 3.72) / 2, 0, GR_D)], this.carriage)
+    this.lights([box(0.7, 0.04, 0.64, 0, railY - 0.18, 0, '#998BFF')], this.carriage)
+    this.group.add(this.carriage)
+    this.moving = this.solid(0, railY - 0.26, 0.5, 0.15, 0.31)
+    this.unit = this.glass(o.unitIds[0], 'plate', shapePts('oct', 1.25, 1.3), this.carriage)
+    this.place(this.unit, 0, 2.42, 0, true)
     this.update(0)
-  }
-  x(): number { return this.hubX }
-  openAir(): void {
-    // the wheel's post stands on a small island of its own behind it (a post into the drop looked detached)
-    this.stand.sh.visible = false
-    const isl = floatingIsland(this.mats, 1.3, 1.1)
-    isl.position.set(this.hubX, 0, -0.8)
-    this.group.add(isl)
-    this.solids.push(axisBox(this.hubX, -ISLAND.t / 2, -this.s + 0.8, 0.65, ISLAND.t / 2, 0.55))
-  }
-  /** each arm becomes a long prism crystal in this outline (the kit's rectangular trims go) */
-  setShape(kind: ShapeKind): void {
-    const pts = shapePts(kind, 1.535, 0.185)
-    const geo = prismGeometry(pts, 0.14, 0.03)
-    this.glass.uniforms.uEdge.value = edgeVectors(pts)
-    this.blades.forEach((b, k) => {
-      b.geometry = geo
-      attachMarks(b, pts, 0.14)
-      for (const c of this.arms[k].children) if (c !== b) c.visible = false
-      this.units[k].shape = pts
-    })
+    copyBox(this.unit.prev, this.unit.box)
   }
   update(t: number): void {
-    const a0 = rotorAngle(this.data, t, 0)
-    for (const g of this.gears) g.m.rotation.z = a0 * g.k
-    for (let k = 0; k < 2; k++) {
-      const a = rotorAngle(this.data, t, k)
-      this.pivots[k].rotation.z = a
-      const c = Math.cos(a), s = Math.sin(a)
-      // blade centre 1.715 m along the arm (it spans 0.18 .. 3.25 m from the hub)
-      for (const b of [this.units[k].box, this.units[k].body]) {
-        b.cx = this.hubX + c * 1.715; b.cy = this.hubY + s * 1.715
-        b.ux = c; b.uy = s; b.vx = -s; b.vy = c
-      }
-      // swish as an arm passes the lane line
-      const prev = this.lastA[k]
-      const lane = -0.24 // radians: pointing across the lane at eye height
-      const wrap = (v: number) => ((v % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
-      if (!Number.isNaN(prev) && this.units[k].intact) {
-        const p = wrap(prev - lane), n = wrap(a - lane)
-        if (p < 0.5 && n > Math.PI * 2 - 0.5) this.onSwish?.(k)
-      }
+    const x = shutterX(this.o, t)
+    this.cx = x
+    this.carriage.position.x = x
+    this.moving.cx = x
+    // the glass's box in world space (the carriage carries the mesh)
+    copyBox(this.unit.prev, this.unit.box)
+    zb(x, 2.42, -this.s, 0, this.unit.w / 2, this.unit.h / 2, GLASS_T / 2, this.unit.box)
+  }
+  boxAt(u: GlassUnit, t: number, out: Box): Box { return zb(shutterX(this.o, t), 2.42, -this.s, 0, u.w / 2, u.h / 2, GLASS_T / 2, out) }
+  x(): number { return this.cx }
+}
+
+// ---------------------------------------------------------------------------------------------------- V
+/** V: a wedge riding two synced guide shoes up and down the walls; a lit lead strip on its leading edge */
+export class Sweeper extends Machine {
+  readonly unit: GlassUnit
+  private rider = new THREE.Group()
+  private shoes: Box[]
+  private leadTop: THREE.Mesh
+  private leadBottom: THREE.Mesh
+  private y = EYE
+  private o: PlacedObstacle
+  constructor(o: PlacedObstacle, mats: Materials) {
+    super(o.id, 'sweeper', o.code, o.s, o, mats)
+    this.o = o
+    const gx = TUNNEL_HALF_W - 0.16
+    this.frame([-1, 1].flatMap(sd => [box(0.22, TUNNEL_H, 0.36, sd * gx, TUNNEL_H / 2, 0, GR), box(0.1, TUNNEL_H - 0.4, 0.12, sd * (gx - 0.13), TUNNEL_H / 2, 0, GR_D)]))
+    for (const sd of [-1, 1]) this.solid(sd * gx, TUNNEL_H / 2, 0.11, TUNNEL_H / 2, 0.18)
+    this.lights([-1, 1].map(sd => box(0.03, TUNNEL_H - 0.6, 0.03, sd * (gx - 0.19), TUNNEL_H / 2, 0.08, '#65E8FF', 0, 0.55)))
+    // the shoes and the wedge
+    this.frame([-1, 1].map(sd => box(0.42, 0.64, 0.46, sd * (gx - 0.3), 0, 0, GR_L)), this.rider)
+    this.shoes = [-1, 1].map(sd => this.solid(sd * (gx - 0.3), EYE, 0.21, 0.32, 0.23))
+    this.group.add(this.rider)
+    const pts = shapePts('para', gx - 0.52, 0.42)
+    this.unit = this.glass(o.unitIds[0], 'wedge', pts, this.rider)
+    this.place(this.unit, 0, 0, 0, true)
+    const leadMat = new THREE.MeshBasicMaterial({ color: '#65E8FF', fog: true })
+    this.leadTop = new THREE.Mesh(new THREE.BoxGeometry((gx - 0.52) * 2 - 0.4, 0.035, GLASS_T + 0.03), leadMat)
+    this.leadBottom = this.leadTop.clone()
+    this.leadTop.position.y = 0.44; this.leadBottom.position.y = -0.44
+    this.rider.add(this.leadTop, this.leadBottom)
+    this.update(0)
+    copyBox(this.unit.prev, this.unit.box)
+  }
+  update(t: number): void {
+    const y = sweeperY(this.o, t)
+    const up = sweeperY(this.o, t + 0.02) >= y
+    this.y = y
+    this.rider.position.y = y
+    for (const b of this.shoes) b.cy = y
+    this.leadTop.visible = up && this.unit.intact
+    this.leadBottom.visible = !up && this.unit.intact
+    copyBox(this.unit.prev, this.unit.box)
+    zb(0, y, -this.s, 0, this.unit.w / 2, this.unit.h / 2, GLASS_T / 2, this.unit.box)
+  }
+  boxAt(u: GlassUnit, t: number, out: Box): Box { return zb(0, sweeperY(this.o, t), -this.s, 0, u.w / 2, u.h / 2, GLASS_T / 2, out) }
+  reset(): void { super.reset() }
+  x(): number { return 0 }
+  get height(): number { return this.y }
+}
+
+// ---------------------------------------------------------------------------------------------------- P
+/** P: a faceted triangular mass on a rod from a pivot under the roof, a real swing (non-linear, tabulated) */
+export class Pendulum extends Machine {
+  readonly unit: GlassUnit
+  private arm = new THREE.Group()
+  private rod: Box
+  private th = 0
+  private o: PlacedObstacle
+  constructor(o: PlacedObstacle, mats: Materials) {
+    super(o.id, 'pendulum', o.code, o.s, o, mats)
+    this.o = o
+    // the pivot: a bracket in the roof with its axle
+    this.frame([box(1.2, 0.26, 0.7, 0, TUNNEL_H - 0.13, 0, GR), box(0.36, 0.5, 0.36, 0, PEND.pivotY + 0.05, 0, GR_L)])
+    this.lights([box(0.9, 0.03, 0.72, 0, TUNNEL_H - 0.27, 0, '#998BFF')])
+    this.arm.position.y = PEND.pivotY
+    this.group.add(this.arm)
+    const hy = 0.95, rodLen = PEND.L - hy
+    this.frame([box(0.07, rodLen, 0.07, 0, -rodLen / 2, 0, GR_D), box(0.5, 0.14, 0.24, 0, -rodLen, 0, GR_L)], this.arm)
+    this.rod = this.solid(0, PEND.pivotY - rodLen / 2, 0.05, rodLen / 2, 0.05)
+    const pts = shapePts('triDown', 1.0, hy)
+    this.unit = this.glass(o.unitIds[0], 'mass', pts, this.arm, 2 + (o.look ?? 0))
+    this.unit.sheet.position.set(0, -PEND.L, 0)
+    this.update(0)
+    copyBox(this.unit.prev, this.unit.box)
+  }
+  update(t: number): void {
+    const th = pendulumTheta(this.o, t)
+    this.th = th
+    this.arm.rotation.z = th
+    const sx = Math.sin(th), cy = Math.cos(th)
+    const rodLen = PEND.L - 0.95
+    zb(sx * rodLen / 2, PEND.pivotY - cy * rodLen / 2, -this.s, th, 0.05, rodLen / 2, 0.05, this.rod)
+    copyBox(this.unit.prev, this.unit.box)
+    zb(sx * PEND.L, PEND.pivotY - cy * PEND.L, -this.s, th, this.unit.w / 2, this.unit.h / 2, GLASS_T / 2, this.unit.box)
+  }
+  boxAt(u: GlassUnit, t: number, out: Box): Box {
+    const th = pendulumTheta(this.o, t)
+    return zb(Math.sin(th) * PEND.L, PEND.pivotY - Math.cos(th) * PEND.L, -this.s, th, u.w / 2, u.h / 2, GLASS_T / 2, out)
+  }
+  x(): number { return Math.sin(this.th) * PEND.L }
+}
+
+// ---------------------------------------------------------------------------------------------------- D
+/** D: a latched carriage between two guides. It warns (the latch light blinks), falls 1.2 m in 0.495 s, brakes on
+ *  the bright catch and holds in the lane; later the recovery motor lifts a missed weight back up */
+export class Drop extends Machine {
+  readonly unit: GlassUnit
+  private car = new THREE.Group()
+  private fins: Box[]
+  private warn: THREE.MeshBasicMaterial
+  private y = DROP_UP_Y
+  private o: PlacedObstacle
+  constructor(o: PlacedObstacle, mats: Materials) {
+    super(o.id, 'drop', o.code, o.s, o, mats)
+    this.o = o
+    const gx = 1.3
+    this.frame([-1, 1].flatMap(sd => [box(0.2, TUNNEL_H, 0.3, sd * gx, TUNNEL_H / 2, 0, GR), box(0.3, 0.16, 0.42, sd * gx, DROP.laneY - 0.78, 0, GR_L)]).concat([box(2 * gx + 0.2, 0.3, 0.4, 0, TUNNEL_H - 0.15, 0, GR), box(0.6, 0.22, 0.3, 0, DROP_UP_Y + 0.86, 0, GR_L)]))
+    for (const sd of [-1, 1]) this.solid(sd * gx, TUNNEL_H / 2, 0.1, TUNNEL_H / 2, 0.15)
+    // the bright catch on both guides: where the carriage will stop
+    this.lights([-1, 1].map(sd => box(0.34, 0.05, 0.44, sd * gx, DROP.laneY - 0.7, 0, '#F1FAFF')).concat([-1, 1].map(sd => box(0.03, TUNNEL_H - 0.4, 0.03, sd * (gx - 0.11), TUNNEL_H / 2, 0.1, '#65E8FF', 0, 0.5))))
+    this.warn = new THREE.MeshBasicMaterial({ color: '#65E8FF', fog: true })
+    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.32), this.warn)
+    latch.position.set(0, DROP_UP_Y + 0.74, 0)
+    this.group.add(latch)
+    // the carriage: a glass core between two cosmetic fins that ride the guides
+    this.frame([-1, 1].map(sd => box(0.42, 0.5, 0.2, sd * (gx - 0.33), 0, 0, GR_L)), this.car)
+    this.fins = [-1, 1].map(sd => this.solid(sd * (gx - 0.33), DROP_UP_Y, 0.21, 0.25, 0.1))
+    this.group.add(this.car)
+    this.unit = this.glass(o.unitIds[0], 'core', shapePts('triE', 0.8, 0.7), this.car)
+    this.place(this.unit, 0, 0, 0, true)
+    this.update(-99)
+    copyBox(this.unit.prev, this.unit.box)
+  }
+  update(t: number): void {
+    const y = dropY(this.o, t)
+    this.y = y
+    this.car.position.y = y
+    for (const b of this.fins) b.cy = y
+    const w = dropWarn(this.o, t)
+    this.warn.color.set(w > 0 ? (w > 0.5 ? '#F1FAFF' : '#2A5A80') : '#65E8FF')
+    copyBox(this.unit.prev, this.unit.box)
+    // the triangle's centre is 0.7 below its bounding centre's top half: its box sits on its own centre
+    zb(0, y, -this.s, 0, this.unit.w / 2, this.unit.h / 2, GLASS_T / 2, this.unit.box)
+  }
+  boxAt(u: GlassUnit, t: number, out: Box): Box { return zb(0, dropY(this.o, t), -this.s, 0, u.w / 2, u.h / 2, GLASS_T / 2, out) }
+  get height(): number { return this.y }
+}
+
+// ---------------------------------------------------------------------------------------------------- H
+/** H: a hub on a bracket from one wall, two opposed vanes (one turn every 4.4 s), each breakable on its own; a
+ *  clear stationary cover over the hub that never scores */
+export class Hub extends Machine {
+  readonly vanes: GlassUnit[]
+  private rotor = new THREE.Group()
+  private hx: number
+  private ang = 0
+  onSwish: ((k: number) => void) | null = null
+  private lastA: number[] = [0, 0]
+  private o: PlacedObstacle
+  constructor(o: PlacedObstacle, mats: Materials) {
+    super(o.id, 'hub', o.code, o.s, o, mats)
+    this.o = o
+    const side = o.side ?? -1
+    this.hx = side * HUB.x
+    const wall = side * TUNNEL_HALF_W
+    // the bracket from the wall and the hub housing
+    const bl = TUNNEL_HALF_W - HUB.x
+    this.frame([box(bl, 0.5, 0.5, (wall + this.hx) / 2, HUB.y, 0.45, GR), box(0.7, 0.7, 0.36, this.hx, HUB.y, 0.42, GR_L), box(0.5, 2.0, 0.3, wall - side * 0.15, HUB.y, 0.45, GR_D)])
+    this.solid((wall + this.hx) / 2, HUB.y, bl / 2, 0.25, 0.25, 0.45)
+    this.solid(this.hx, HUB.y, 0.35, 0.35, 0.18, 0.42)
+    this.lights([box(0.5, 0.04, 0.38, this.hx, HUB.y + 0.37, 0.42, '#998BFF')])
+    // the stationary clear cover over the hub (it is opaque to balls, and never scores)
+    const cover = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 6).rotateX(Math.PI / 2), this.kit.cover)
+    cover.position.set(this.hx, HUB.y, 0.2)
+    this.group.add(cover)
+    this.solid(this.hx, HUB.y, 0.42, 0.42, 0.06, 0.2)
+    this.rotor.position.set(this.hx, HUB.y, 0)
+    this.group.add(this.rotor)
+    const hx = HUB.len / 2, hy = 0.38
+    const blade = [-hx, -hy * 0.55, hx * 0.75, -hy, hx, 0, hx * 0.75, hy, -hx, hy * 0.55]
+    this.vanes = o.unitIds.map(id => {
+      const holder = new THREE.Group()
+      this.rotor.add(holder)
+      const u = this.glass(id, 'vane', blade, holder)
+      u.sheet.position.set(HUB.r0 + hx, 0, 0)
+      return u
+    })
+    this.update(0)
+    for (const u of this.vanes) copyBox(u.prev, u.box)
+  }
+  update(t: number): void {
+    const hx = HUB.len / 2
+    this.vanes.forEach((u, k) => {
+      const a = hubAngle(this.o, t, k)
+      const holder = u.sheet.parent!
+      holder.rotation.z = a
+      const r = HUB.r0 + hx
+      copyBox(u.prev, u.box)
+      zb(this.hx + Math.cos(a) * r, HUB.y + Math.sin(a) * r, -this.s, a, hx, u.h / 2, GLASS_T / 2, u.box)
+      // a whoosh as each intact vane passes straight down through the lane
+      const down = -Math.PI / 2
+      const wrap = (v: number) => Math.atan2(Math.sin(v - down), Math.cos(v - down))
+      if (u.intact && this.onSwish && Math.sign(wrap(a)) !== Math.sign(wrap(this.lastA[k])) && Math.abs(wrap(a)) < 1) this.onSwish(k)
       this.lastA[k] = a
+    })
+    this.ang = hubAngle(this.o, t, 0)
+  }
+  boxAt(u: GlassUnit, t: number, out: Box): Box {
+    const hx = HUB.len / 2, r = HUB.r0 + hx, a = hubAngle(this.o, t, Math.max(0, this.vanes.indexOf(u)))
+    return zb(this.hx + Math.cos(a) * r, HUB.y + Math.sin(a) * r, -this.s, a, hx, u.h / 2, GLASS_T / 2, out)
+  }
+  x(): number { return this.hx + Math.cos(this.ang) * HUB.len * 0.6 }
+}
+
+// ---------------------------------------------------------------------------------------------------- targets
+/** the practice pane (S03: one broad rim-lit pane in a dark support) and the warm-up targets (suspended from the
+ *  roof on two cables) */
+export class Target extends Machine {
+  readonly unit: GlassUnit
+  constructor(id: string, s: number, mats: Materials, kind: 'practice' | 'warm', x = 0, shape: ShapeKind = 'tri') {
+    super(id, 'target', kind === 'practice' ? 'T' : 'W', s, null, mats)
+    if (kind === 'practice') {
+      const pts = shapePts(shape, 2.2, 1.5)
+      this.unit = this.glass(id, 'target', pts, this.group)
+      this.place(this.unit, x, 1.95, 0, true)
+      this.frame([box(3.6, 0.3, 0.7, x, 0.15, 0, GR), box(3.0, 0.1, 0.5, x, 0.36, 0, GR_D), box(0.24, 0.9, 0.5, x - 1.7, 0.6, 0, GR), box(0.24, 0.9, 0.5, x + 1.7, 0.6, 0, GR)])
+      this.solid(x, 0.2, 1.8, 0.22, 0.35)
+      this.lights([box(3.2, 0.04, 0.72, x, 0.28, 0, '#65E8FF')])
+      this.unit.material.uniforms.uAlpha.value = 0.78
+    } else {
+      const pts = shapePts(shape, 0.95, 0.82)
+      this.unit = this.glass(id, 'target', pts, this.group, 0)
+      const y = 2.05
+      this.place(this.unit, x, y, 0, true)
+      const top = y + 0.82
+      this.frame([-0.55, 0.55].map(dx => box(0.025, TUNNEL_H - top, 0.025, x + dx, (TUNNEL_H + top) / 2, 0, GR_D)).concat([box(1.4, 0.1, 0.2, x, top + 0.05, 0, GR_L)]))
+      this.lights([box(1.2, 0.03, 0.22, x, top + 0.11, 0, '#998BFF')])
     }
   }
-  reset(): void {
-    for (const u of this.units) { u.intact = true; u.visual.visible = true }
-    this.lastA = [NaN, NaN]
+  update(): void { /* fixed */ }
+}
+
+/** the obstacle a placed entry needs */
+export function buildObstacle(o: PlacedObstacle, mats: Materials, pairIndex = 0): Obstacle {
+  switch (o.kind) {
+    case 'pane': return new Pane(o, mats, (['tri', 'triE', 'tri'] as ShapeKind[])[(o.look ?? 0) % 3])
+    case 'shutter': return new Shutter(o, mats, pairIndex)
+    case 'sweeper': return new Sweeper(o, mats)
+    case 'pendulum': return new Pendulum(o, mats)
+    case 'drop': return new Drop(o, mats)
+    case 'hub': return new Hub(o, mats)
   }
 }

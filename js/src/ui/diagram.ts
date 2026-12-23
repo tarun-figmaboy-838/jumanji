@@ -238,6 +238,13 @@ export class Diagram {
 
   /** the triangle's three corners (design units, y down), or null for a figure without one */
   outline(): Pt[] | null { return outlineOf(this.def) }
+  /** the triangle's corners on screen (CSS px) as the drawing is laid out now, or null for a figure without one */
+  outlineScreen(): Pt[] | null {
+    const o = outlineOf(this.def)
+    if (!o) return null
+    const r = this.el.getBoundingClientRect()
+    return o.map(([x, y]) => [r.left + (x - this.crop.x) * this.k, r.top + (y - this.crop.y) * this.k] as Pt)
+  }
   /** a design point in px from the stage's own top-left corner (as laid out: no transforms) */
   toStage(x: number, y: number): Pt { return [(x - this.crop.x) * this.k, (y - this.crop.y) * this.k] }
 

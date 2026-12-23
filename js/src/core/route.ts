@@ -1,17 +1,24 @@
-// The course along one straight line: distance s (metres) runs along -Z (world z = -s), the eye at 1.70 m.
+// The course along one straight line: distance s (metres) runs along -Z (world z = -s), the eye at 1.70 m. One
+// enclosed tunnel from the entrance in the facility hall to the bright exit after Gate 8: no open sky, no gaps.
 // Pure maths with no engine imports, so the Node tests use the same numbers as the game.
 //
-// Run timing (from the brief): t = 0 as the camera crosses the gate plane at cruising speed v. An obstacle or
-// crystal listed at crossingSec stands at v x crossingSec past that plane. The next gate's centre is at
-// v x (T - 0.4) + 4.85 m: speed eases v -> 0 with a symmetric smoothstep over the last 0.8 s (covering 0.4 v),
-// leaving the camera 4.85 m before the gate.
-import type { Levels, RunData, ObstacleData, CrystalData, BoostData, ExtraData } from './data.ts'
+// Run timing: t = 0 as the camera crosses the gate plane at cruising speed v. An obstacle or crystal listed at
+// crossingSec stands at v x crossingSec past that plane. The next gate's wall is at v x (T - 0.4) + 4.85 m: speed eases
+// v -> 0 with a symmetric smoothstep over the last 0.8 s (covering 0.4 v), leaving the camera 4.85 m before the wall.
+import type { Levels, RunData, ObstacleData, CrystalData, BoostData } from './data.ts'
 
 export const EYE = 1.7
 export const GATE_STOP = 4.85
 export const BRAKE_SEC = 0.8
 export const ACCEL_SEC = 0.5
 export const PLAYER_R = 0.24
+/** the tunnel's inside: 7.6 m wide (x +-3.8), 5.2 m to the roof */
+export const TUNNEL_HALF_W = 3.8
+export const TUNNEL_H = 5.2
+/** the gate wall: a crystal wall 6.6 m wide and 5.0 m tall between two jambs */
+export const WALL_HALF_W = 3.3
+export const WALL_H = 5.0
+export const G = 9.8
 
 export const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 /** integral of smooth() from 0 to x (x in 0..1) */
@@ -64,122 +71,145 @@ export function launchDistance(t: number, v: number, accel = ACCEL_SEC): number 
 /** seconds from rest at the gate stop to the gate plane: 4.85 / v + 0.25 */
 export const passSeconds = (v: number, accel = ACCEL_SEC): number => accel + (GATE_STOP - 0.5 * v * accel) / v
 
-export interface PlacedObstacle extends ObstacleData { id: string; s: number; run: number; armIds?: [string, string] }
-export interface PlacedExtra extends ExtraData { id: string; s: number; run: number }
+export interface PlacedObstacle extends ObstacleData { id: string; s: number; run: number; unitIds: string[] }
 export interface PlacedCrystal extends CrystalData { s: number; run: number }
 export interface PlacedBoost extends BoostData { id: string; s: number; run: number }
 export interface RunLayout {
   index: number; data: RunData; gateS: number; v: number; T: number; stopS: number; nextGateS: number
-  obstacles: PlacedObstacle[]; crystals: PlacedCrystal[]; boost: PlacedBoost | null; extras: PlacedExtra[]
+  obstacles: PlacedObstacle[]; crystals: PlacedCrystal[]; boost: PlacedBoost | null
 }
 export interface RouteLayout {
-  titleS: number; playS: number; missionS: number
-  /** the free entrance on the opening approach (no target, no cost) */
+  /** the entrance wall in the facility hall (opens free; no target, no cost) */
   entranceS: number
   practicePaneS: number; practiceStopS: number
   demoGateS: number
-  /** the warm-up after the demo gate: standing prisms on the open deck before Gate 1, smashed on the move */
+  /** the warm-up after the demo gate: four free targets suspended in the tunnel before Gate 1 */
   warmS: number[]
   gateS: number[]
   runs: RunLayout[]
   finalRestS: number; prismS: number; prismY: number
-  trackStartS: number; trackEndS: number; tipEndS: number
+  /** the enclosed tunnel: entrance to the bright exit */
+  tunnelStartS: number; tunnelEndS: number
+  /** the bright exit chamber behind Gate 8 */
+  exitS: number
+  /** floor under the whole course (one piece) */
   segments: [number, number][]
-  /** open sky: stretches with no room and no deck, entered and left through a glowing portal wall */
-  open: [number, number][]
   finalV: number
 }
 
-export const ROTOR_ANGLE_AT_CROSSING = (-14 * Math.PI) / 180
-/** shutter centre x at run time t */
-export function shutterX(o: ObstacleData, t: number): number {
-  return (o.startDirection ?? 1) * (o.amplitudeM ?? 1.12) * Math.sin((2 * Math.PI * t) / (o.periodSec ?? 3.8))
+// ---------------------------------------------------------------- moving families (tau = run time - crossingSec)
+/** a smoothed triangle wave in -1..1 that rests at both limits (velocity 0 there) and crosses 0 at tau = 0 */
+function dwell(tau: number, period: number): number {
+  const tri = (2 / Math.PI) * Math.asin(Math.sin((2 * Math.PI * tau) / period))
+  const c = Math.max(-1, Math.min(1, tri * 1.25))
+  return (3 * c - c * c * c) / 2
 }
-/** angle (radians, counter-clockwise as the player sees it) of rotor arm k (0 = the approaching arm) at run time t */
-export function rotorAngle(o: ObstacleData, t: number, k: number): number {
-  return ROTOR_ANGLE_AT_CROSSING - (2 * Math.PI * (t - o.crossingSec)) / (o.periodSec ?? 4.4) + k * Math.PI
+/** shutter plate centre x: 1.12 m either side, 3.8 s period, smooth reverse, a short rest at each limit */
+export function shutterX(o: ObstacleData, t: number): number {
+  return (o.startDirection ?? 1) * (o.amplitudeM ?? 1.12) * dwell(t - o.crossingSec, o.periodSec ?? 3.8)
+}
+/** sweeper wedge centre height: through eye height at the crossing, 1.25 m either way */
+export const SWEEP_Y = EYE, SWEEP_A = 1.25
+export function sweeperY(o: ObstacleData, t: number): number {
+  return SWEEP_Y + (o.startDirection ?? 1) * SWEEP_A * dwell(t - o.crossingSec, o.periodSec ?? 3.4)
+}
+/** pendulum: pivot under the roof, rod L, a real (non-linear) swing, tabulated once by RK4 */
+export const PEND = { pivotY: 4.95, L: 2.9, amp: 0.66 }
+let pendTable: Float32Array | null = null
+let pendPeriod = 0
+const PEND_DT = 1 / 480
+function buildPend(): void {
+  const k = G / PEND.L
+  const f = (th: number) => -k * Math.sin(th)
+  // start at the bottom moving with the energy of the full amplitude
+  let th = 0, w = Math.sqrt(2 * k * (1 - Math.cos(PEND.amp)))
+  const out: number[] = [0]
+  let crossings = 0, prevTh = 0
+  for (let i = 0; i < 480 * 8; i++) {
+    const k1t = w, k1w = f(th)
+    const k2t = w + 0.5 * PEND_DT * k1w, k2w = f(th + 0.5 * PEND_DT * k1t)
+    const k3t = w + 0.5 * PEND_DT * k2w, k3w = f(th + 0.5 * PEND_DT * k2t)
+    const k4t = w + PEND_DT * k3w, k4w = f(th + PEND_DT * k3t)
+    th += (PEND_DT / 6) * (k1t + 2 * k2t + 2 * k3t + k4t)
+    w += (PEND_DT / 6) * (k1w + 2 * k2w + 2 * k3w + k4w)
+    if (prevTh < 0 && th >= 0) { crossings++; if (crossings === 1) { pendPeriod = (i + 1 - th / (th - prevTh)) * PEND_DT; break } }
+    out.push(th)
+    prevTh = th
+  }
+  pendTable = new Float32Array(out)
+}
+export function pendulumPeriod(): number { if (!pendTable) buildPend(); return pendPeriod }
+/** swing angle (rad; positive swings the mass toward +x) */
+export function pendulumTheta(o: ObstacleData, t: number): number {
+  if (!pendTable) buildPend()
+  const P = pendPeriod
+  let u = (t - o.crossingSec) % P
+  if (u < 0) u += P
+  const f = u / PEND_DT, i = Math.min(pendTable!.length - 2, Math.floor(f))
+  const th = pendTable![i] + (pendTable![i + 1] - pendTable![i]) * (f - i)
+  return (o.startDirection ?? 1) * th
+}
+/** drop carriage: latched up high, warns 0.6 s, falls 1.2 m in 0.495 s, brakes in 0.1 s, holds in the lane; the
+ *  recovery motor lifts a missed weight back later. Released 1.2 s (a readable window) before the drone arrives */
+export const DROP = { laneY: 1.75, fall: 1.2, fallSec: Math.sqrt((2 * 1.2) / G), brakeSec: 0.1, warnSec: 0.6, window: 1.2, liftSec: 2.2, liftAt: 1.6 }
+export const DROP_TOTAL = DROP.fall + (G * DROP.fallSec * DROP.brakeSec) / 2
+export const DROP_UP_Y = DROP.laneY + DROP_TOTAL
+export function dropRelease(o: ObstacleData): number { return o.crossingSec - DROP.window - DROP.fallSec - DROP.brakeSec }
+export function dropY(o: ObstacleData, t: number): number {
+  const r = dropRelease(o), u = t - r
+  if (u <= 0) return DROP_UP_Y
+  if (u < DROP.fallSec) return DROP_UP_Y - 0.5 * G * u * u
+  const v = G * DROP.fallSec, b = u - DROP.fallSec
+  if (b < DROP.brakeSec) return DROP_UP_Y - DROP.fall - (v * b - (0.5 * v * b * b) / DROP.brakeSec)
+  const l = t - (o.crossingSec + DROP.liftAt)
+  if (l <= 0) return DROP.laneY
+  return DROP.laneY + DROP_TOTAL * smooth(l / DROP.liftSec)
+}
+/** the warning light before the release: 0 off, 1 lit (blinks 4 times in 0.6 s) */
+export function dropWarn(o: ObstacleData, t: number): number {
+  const u = t - (dropRelease(o) - DROP.warnSec)
+  if (u < 0 || u > DROP.warnSec) return 0
+  return Math.floor(u / (DROP.warnSec / 8)) % 2 ? 0.25 : 1
+}
+/** hub: two opposed vanes on a fixed side hub, one turn every 4.4 s; vane 0 sweeps the lane centre at the crossing.
+ *  Each vane runs from r0 to r0 + len from the hub's centre: it clears the floor and the roof as it turns */
+export const HUB = { x: 2.0, y: 2.6, r0: 0.3, len: 2.25 }
+export function hubAngle(o: ObstacleData, t: number, k: number): number {
+  const side = o.side ?? -1, hx = side * HUB.x
+  const a0 = Math.atan2(EYE - HUB.y, -hx)
+  const spin = side < 0 ? -1 : 1 // the left hub turns clockwise as the player sees it, the right one the other way
+  return a0 + (spin * 2 * Math.PI * (t - o.crossingSec)) / (o.periodSec ?? 4.4) + k * Math.PI
 }
 
 export function buildRoute(levels: Levels): RouteLayout {
-  const gateS: number[] = [82] // 54 m of warm-up deck after the demo gate (28 m)
+  const gateS: number[] = [82] // a warm-up stretch after the demo gate (28 m) before Gate 1
   const runs: RunLayout[] = []
   levels.runs.forEach((data, i) => {
     const g = gateS[i], v = data.speedMps, T = data.durationSec
     const at = (sec: number) => g + v * sec
-    let pn = 0, sn = 0, rn = 0
+    const count: Record<string, number> = {}
     const obstacles = data.obstacles.map((o): PlacedObstacle => {
-      const tag = o.kind === 'pane' ? 'P' + ++pn : o.kind === 'shutter' ? 'S' + ++sn : 'R' + ++rn
-      const id = data.id + tag
-      return { ...o, id, s: at(o.crossingSec), run: i, armIds: o.kind === 'rotor' ? [id + 'a', id + 'b'] : undefined }
+      count[o.code] = (count[o.code] ?? 0) + 1
+      const id = data.id + o.code + count[o.code]
+      const unitIds = o.kind === 'hub' ? [id + 'a', id + 'b'] : [id]
+      return { ...o, id, s: at(o.crossingSec), run: i, unitIds }
     })
     const crystals = data.crystals.map((c): PlacedCrystal => ({ ...c, s: at(c.crossingSec), run: i }))
     const boost = data.boost ? { ...data.boost, id: data.id + 'B', s: at(data.boost.crossingSec), run: i } : null
-    const extras = (data.extras ?? []).map((x, j): PlacedExtra => ({ ...x, id: data.id + 'X' + (j + 1), s: at(x.crossingSec), run: i }))
     const nextGateS = g + v * (T - 0.4) + GATE_STOP
-    runs.push({ index: i, data, gateS: g, v, T, stopS: g + runDistance(T, v, T), nextGateS, obstacles, crystals, boost, extras })
+    runs.push({ index: i, data, gateS: g, v, T, stopS: g + runDistance(T, v, T), nextGateS, obstacles, crystals, boost })
     gateS.push(nextGateS)
   })
   const g8 = gateS[7]
-  const finalV = GATE_STOP / (1.2 - ACCEL_SEC * 0.5) // cross the threshold about 1.2 s after the doors open
+  const finalV = GATE_STOP / (1.2 - ACCEL_SEC * 0.5) // cross the threshold about 1.2 s after the wall clears
   const finalRestS = g8 + finalV * 1.6 + 0.5 * finalV * 1.0
   const prismS = finalRestS + 8.8
-  // deck: one continuous strip with short open-air gaps under every rotor, and floating gaps in the later runs
-  const gaps: [number, number][] = []
-  for (const r of runs) {
-    const keep: number[] = [r.gateS, r.nextGateS, ...r.obstacles.filter(o => o.kind !== 'rotor').map(o => o.s), ...r.extras.map(x => x.s)]
-    for (const o of r.obstacles) if (o.kind === 'rotor') gaps.push([o.s - 0.6, o.s + 0.6])
-    if (r.index >= 4) {
-      for (let s = r.gateS + 9; s < r.nextGateS - 6; s += 13) {
-        if (keep.every(k => Math.abs(k - s) > 2.2) && r.obstacles.every(o => o.kind !== 'rotor' || Math.abs(o.s - s) > 3)) gaps.push([s - 0.25, s + 0.25])
-      }
-    }
-  }
-  // open sky: from Run 2 on, one stretch of each run (about 46 m, well clear of both gates, as few machines as
-  // possible) has no room and no deck. Glass and crystals there float in open air; a sweeper or pendulum stands on its
-  // own floating island of deck. Its two ends are portal walls, so they keep 3 m clear of glass, crystals and the
-  // boost ring (2.4 m in the densest runs, where no 3 m pair fits).
-  const open: [number, number][] = []
-  for (const r of runs) {
-    if (r.index < 1) continue
-    const busy = [...r.obstacles.map(o => o.s), ...r.crystals.map(c => c.s), ...(r.boost ? [r.boost.s] : [])]
-    const lo = r.gateS + 11, hi = r.nextGateS - 11, mid = (r.gateS + r.nextGateS) / 2
-    // its ends can stand only where nothing is that close; take the pair that holds the fewest machines, runs longest
-    // (up to 46 m) and sits nearest the middle of the run
-    const pick = (room: number, step: number) => {
-      const ends: number[] = []
-      for (let z = lo; z <= hi; z += step) if (busy.every(b => Math.abs(b - z) > room)) ends.push(z)
-      let best: [number, number] | null = null, bestScore = Infinity
-      for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
-        const a = ends[i], b = ends[j], len = b - a
-        if (len < 16) continue
-        if (len > 46) break
-        const score = r.extras.filter(x => x.s > a - 1 && x.s < b + 1).length * 100 - len + Math.abs((a + b) / 2 - mid) * 0.05
-        if (score < bestScore) { bestScore = score; best = [a, b] }
-      }
-      return best
-    }
-    const best = pick(3, 0.5) ?? pick(2.4, 0.1)
-    if (!best) continue
-    const [a, b] = best
-    open.push([a, b])
-    // no deck in the open, except an island under each machine
-    let cur = a
-    for (const x of r.extras.filter(x => x.s > a && x.s < b).sort((p, q) => p.s - q.s)) {
-      if (x.s - 3.6 > cur) gaps.push([cur, x.s - 3.6])
-      cur = x.s + 3.6
-    }
-    if (b > cur) gaps.push([cur, b])
-  }
-  open.sort((a, b) => a[0] - b[0])
-  gaps.sort((a, b) => a[0] - b[0])
-  const trackStartS = -10, trackEndS = prismS - 5.5, tipEndS = prismS + 0.4
-  const segments: [number, number][] = []
-  let cur = trackStartS
-  for (const [a, b] of gaps) { if (a > cur) segments.push([cur, a]); cur = Math.max(cur, b) }
-  segments.push([cur, trackEndS])
+  const entranceS = 4
   return {
-    titleS: 0, playS: 1.5, missionS: 4.5, entranceS: 5.2, practicePaneS: 15, practiceStopS: 8, demoGateS: 28, warmS: [40, 50, 60, 70],
-    gateS: gateS.slice(0, 8), runs, finalRestS, prismS, prismY: 2.95, trackStartS, trackEndS, tipEndS, segments, open, finalV,
+    entranceS, practicePaneS: 15, practiceStopS: 8, demoGateS: 28, warmS: [40, 50, 60, 70],
+    gateS: gateS.slice(0, 8), runs, finalRestS, prismS, prismY: 2.6,
+    tunnelStartS: entranceS, tunnelEndS: prismS + 16, exitS: g8 + 2,
+    segments: [[-400, prismS + 16]], finalV,
   }
 }
 

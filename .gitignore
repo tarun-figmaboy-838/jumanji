@@ -5,3 +5,6 @@ node_modules/
 tools/qa/shots/
 tools/qa/out/
 *.log
+# the redesign brief and its reference kit (PDF, images, video): working material, never shipped
+tools/Prism_Break_Claude_Kit/
+tools/Prism_Break_Claude_Code*.md

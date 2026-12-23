@@ -1,10 +1,9 @@
 // Shared materials. The kit's GLBs name their Blender materials (Cobalt, Pearl, Accent, Glacier, Breakable, Edge,
 // Facet, Spark, Refill); each name maps to one cached Three.js material here, tuned to the brief's palette.
-// Breakable glass uses a small custom shader: a solid (not see-through) prism crystal, its face split into tilted
-// facets that each catch the light differently, with crisp lit facet edges, in a deep shade of its tint; a sky
-// reflection that grows at grazing angles, a bright keyline at the very edge (so the sheet reads over mist), a bright
-// rim just inside it, a faint diagonal glint, and an optional reflection sweep (the idle hint on the practice pane).
-// uFocus < 1 hazes it into the horizon colour (the far shutter of run 4 until the near one clears).
+// Breakable glass uses a small custom shader: a thick translucent prism (uAlpha), optionally cut into tilted facets,
+// in a deep shade of its tint; a low reflection of the tunnel's fixtures that grows at grazing angles, a precise bright
+// keyline at the very edge, a lit rim and bevel just inside it, and an optional reflection sweep (the idle hint on the
+// practice pane). uFocus < 1 hazes it into the air (every target but the nearest in Run 06).
 import * as THREE from 'three'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { edgeVectors, shapePts } from './shapes.ts'
@@ -43,6 +42,7 @@ uniform float uFade;
 uniform float uGlow;
 uniform float uPattern;
 uniform float uCrack;
+uniform float uAlpha;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormalW;
@@ -122,11 +122,11 @@ void main() {
   float glint = (1.0 - smoothstep(0.012, 0.05, band)) * 0.35 + (1.0 - smoothstep(0.004, 0.016, abs(band - 0.09))) * 0.25;
   float sweep = exp(-pow((g - uSweep) * 2.4, 2.0));
   vec3 deep = pow(uTint, vec3(1.8));
-  vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.12 + 0.5 * fres);
+  vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.08 + 0.38 * fres);
   // plain glass: lighter towards the top like a lit slab, with the sky's reflection sliding across its face
   float up = clamp(vLocal.y / max(0.2, 2.0 * uHalf.y) + 0.5, 0.0, 1.0);
   col = mix(col, col * mix(0.86, 1.14, up) + sky * 0.16 * smoothstep(0.2, 0.9, up), plain);
-  float a = 1.0;
+  float a = uAlpha + fres * 0.25;
   col = mix(col, uRim, rim * 0.85);
   col += vec3(0.16) * bevel;
   // facets that face the light flash; their edges catch it as thin bright lines
@@ -163,6 +163,8 @@ export class Materials {
   private named = new Map<string, THREE.Material>()
   private glassCache = new Map<string, THREE.ShaderMaterial>()
   private inst = new Map<THREE.Material, THREE.Material>()
+  /** materials made with std(): they take the environment map too */
+  private extra: THREE.MeshStandardMaterial[] = []
   env: THREE.Texture | null = null
   readonly ball: THREE.MeshStandardMaterial
   readonly ballPulse: THREE.MeshStandardMaterial
@@ -179,8 +181,8 @@ export class Materials {
       uSkyHor: { value: new THREE.Color('#F1F7FF') },
       uSun: { value: new THREE.Color('#FFF4E0') },
     }
-    this.ball = new THREE.MeshStandardMaterial({ color: '#EEF2F6', metalness: 0.9, roughness: 0.1, emissive: new THREE.Color('#5A6773'), emissiveIntensity: 0.5, envMapIntensity: 1.3 })
-    this.ballPulse = new THREE.MeshStandardMaterial({ color: '#FFE7B0', metalness: 0.9, roughness: 0.18, emissive: new THREE.Color('#FFB547'), emissiveIntensity: 0.55 })
+    this.ball = new THREE.MeshStandardMaterial({ color: '#F1FAFF', metalness: 1, roughness: 0.06, emissive: new THREE.Color('#2A3A50'), emissiveIntensity: 0.25, envMapIntensity: 1.6 })
+    this.ballPulse = new THREE.MeshStandardMaterial({ color: '#D8D2FF', metalness: 0.9, roughness: 0.12, emissive: new THREE.Color('#8C7CFF'), emissiveIntensity: 0.6, envMapIntensity: 1.4 })
     this.shard = new THREE.MeshStandardMaterial({ color: '#B4F0F6', metalness: 0.28, roughness: 0.04, envMapIntensity: 1.5, transparent: true, opacity: 1, vertexColors: true, depthWrite: false, side: THREE.DoubleSide })
     this.disk = new THREE.MeshStandardMaterial({ color: '#0F2C52', metalness: 0.35, roughness: 0.32 })
     this.diskRing = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.55 })
@@ -191,7 +193,7 @@ export class Materials {
 
   setEnv(env: THREE.Texture | null): void {
     this.env = env
-    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail]
+    const all: THREE.Material[] = [...this.named.values(), ...this.inst.values(), ...this.extra, this.ball, this.ballPulse, this.shard, this.disk, this.diskRing, this.metal, this.rail]
     for (const m of all) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { (m as THREE.MeshStandardMaterial).envMap = env; m.needsUpdate = true }
   }
 
@@ -208,20 +210,27 @@ export class Materials {
     return c
   }
 
+  /** a standard material that follows the environment map */
+  std(o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    const m = new THREE.MeshStandardMaterial({ envMap: this.env, ...o })
+    this.extra.push(m)
+    return m
+  }
+
   /** the cached replacement for a Blender material name */
   byName(name: string): THREE.Material {
     let m = this.named.get(name)
     if (m) return m
     const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ envMap: this.env, ...o })
     switch (name) {
-      case 'Cobalt': m = std({ color: '#1A2A3A', metalness: 0.35, roughness: 0.4 }); break
+      case 'Cobalt': m = std({ color: '#142D47', metalness: 0.35, roughness: 0.45 }); break
       case 'Pearl': m = std({ color: '#E2F6FF', metalness: 0.45, roughness: 0.22, emissive: new THREE.Color('#9FE8FF'), emissiveIntensity: 0.18 }); break
       case 'Accent': m = std({ color: '#7FF3FF', metalness: 0.1, roughness: 0.3, emissive: new THREE.Color('#7FF3FF'), emissiveIntensity: 0.9 }); break
       case 'Glacier': m = std({ color: '#93A2B0', metalness: 0.45, roughness: 0.16 }); break
       case 'Edge': m = std({ color: '#7DF3FF', metalness: 0.25, roughness: 0.16, emissive: new THREE.Color('#38C6D6'), emissiveIntensity: 0.35 }); break
       case 'Facet': m = std({ color: '#1BB2DC', metalness: 0.5, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0E86B0'), emissiveIntensity: 0.45 }); break
-      case 'Spark': m = std({ color: '#FFC35C', metalness: 0.55, roughness: 0.2, flatShading: true, emissive: new THREE.Color('#FF9E2C'), emissiveIntensity: 0.45 }); break
-      case 'Refill': m = std({ color: '#16D2BC', metalness: 0.38, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#0BA592'), emissiveIntensity: 0.5 }); break
+      case 'Spark': m = std({ color: '#B9AEFF', metalness: 0.55, roughness: 0.2, flatShading: true, emissive: new THREE.Color('#7B6BFF'), emissiveIntensity: 0.5 }); break
+      case 'Refill': m = std({ color: '#5FE6FF', metalness: 0.38, roughness: 0.16, flatShading: true, emissive: new THREE.Color('#1BA8D0'), emissiveIntensity: 0.5 }); break
       case 'Breakable': m = this.glass(2.11, 1.28); break
       default: m = std({ color: '#AFC6DA', metalness: 0.3, roughness: 0.4 })
     }
@@ -251,8 +260,10 @@ export class Materials {
         uGlow: { value: 0 },
         uPattern: { value: 0 },
         uCrack: { value: 0 },
+        uAlpha: { value: 0.7 },
       },
       fog: true,
+      transparent: true,
     })
     if (!own) this.glassCache.set(key, m)
     return m

@@ -31,10 +31,11 @@ for (const g of gates) {
     for (const p of fig.parts) if (p.t === 'text') assert(en[p.key], d + ' text key ' + p.key)
   }
 }
-// narration: the 36 lines of the kit's voice script, each recorded locally
-assert.equal(read('tools/voice-script.csv').toString().trim().split('\n').length, 37)
+// narration: the 31 clips the game plays, each recorded locally; the voice script lists exactly these, in order
 const voiced = ['s02Mission', 's03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
 assert.equal(voiced.length, 31)
+const script = read('tools/voice-script.csv').toString().trim().split('\n').slice(1).map(l => l.split(',')[0])
+assert.deepEqual(script, voiced, 'tools/voice-script.csv must list the 31 runtime clips')
 for (const k of voiced) { assert(k in en, k); assert(existsSync(new URL('../assets/VO/en/' + k + '.m4a', import.meta.url)), 'missing clip ' + k) }
 const gems = runs.flatMap(r => r.crystals)
 assert.equal(new Set(gems.map(c => c.id)).size, gems.length)
@@ -117,7 +118,7 @@ for (const level of runs) {
 // a player who takes every crystal ends rich; one who takes none still starts every run with the floor
 assert(ideal.balls > 200)
 assert.equal(noRefill.balls, e.runStartFloor - runs[runs.length - 1].cleanHits)
-for (const file of ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
+for (const file of ['kite', 'twin', 'star', 'reward']) {
   const bin = read('assets/models/' + file + '.glb')
   assert.equal(bin.readUInt32LE(0), 0x46546c67)
   assert.equal(bin.readUInt32LE(4), 2)
@@ -126,6 +127,6 @@ for (const file of ['track', 'pane', 'arm', 'kite', 'twin', 'star', 'reward']) {
   const gl = JSON.parse(bin.subarray(20, 20 + jsonSize).toString())
   assert(gl.meshes.length > 0)
 }
-console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 31 recorded VO lines / ${gems.length} crystals / 7 GLBs / obstacles per run ${runs.map(count).join('-')}`)
+console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 31 recorded VO lines / ${gems.length} crystals / 4 GLBs / obstacles per run ${runs.map(count).join('-')}`)
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')

@@ -16,7 +16,7 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://127.0.0.1:8080/'); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
+    pg.goto(os.environ.get('PRISM_URL', 'http://127.0.0.1:8080/')); pg.evaluate('localStorage.setItem("prismBreak.v1", JSON.stringify({prefs: {sound: false, voice: false, reducedMotion: false}, best: 0}))'); pg.reload()
     pg.wait_for_function('window.__prism && window.__prism.state().phase === "title"', timeout=30000)
     time.sleep(1.0); pg.screenshot(path=f'{OUT}/ui-title-{W}x{H}.png')
     # pause panel in a run
@@ -35,7 +35,7 @@ with sync_playwright() as p:
     jump(pg, 6, 400); pg.evaluate(SHOOTER)  # enough balls for its wasteful shooter through the 42 s run
     pg.wait_for_function('window.__prism.state().overlay === true', timeout=90000)
     time.sleep(0.5); pg.screenshot(path=f'{OUT}/ui-g8-{W}x{H}.png')
-    pg.locator('.gate-disks .switch').nth(2).click()
+    pg.locator('.gate-switches .switch').nth(2).click()
     pg.wait_for_function('window.__prism.state().phase === "finale" && window.__prism.state().finaleT >= 4.6', timeout=90000)
     time.sleep(0.4); pg.screenshot(path=f'{OUT}/ui-finale-{W}x{H}.png')
     print(W, H, 'errors:', errs[:6])

@@ -1,6 +1,9 @@
-// The heads-up display: the ammo counter top centre (a round disc holding 1-5 balls for the volley size, then the stock), gate progress (eight
-// facets) and the run bar on the left, pause and replay-voice on the right, the banked boost bottom left, the run
-// note, short toasts, floating +N labels and the 130 ms edge darkening on a collision. All text by key.
+// The heads-up display, laid out for 1280 x 720 with 24-36 px margins and the safe area: the ball count top left (a
+// disc showing 1-5 balls per tap, then the stock), the run bar in the centre, Pause in its own corner with the voice
+// replay beside it (the eight facets of progress and "Run 02 / 07" or "Gate 02 / 08" are for screen readers only)
+// at gates, the one banked boost bottom left, one short instruction near the lower edge (shown once, cleared once it
+// has been done), floating +N labels on pickups and the 130 ms edge shade on a collision. At a gate the combat HUD
+// parks. All text by key.
 import { gsap, enter, exit, pulse, floatLabel, d, Motion, EASE } from './motion.ts'
 import type { BoostKind } from '../game/reserve.mjs'
 
@@ -33,6 +36,9 @@ export class Hud {
   readonly pauseBtn = $('btn-pause') as HTMLButtonElement
   private fx = $('fx-layer')
   private edge = $('edge')
+  private countEl = $('run-count')
+  private hintEl = $('hint-line')
+  private hintKey = ''
   private facets: HTMLElement[] = []
   private shown = -1
   private volley = 1
@@ -90,17 +96,35 @@ export class Hud {
   resetLow(): void { this.lowArmed = true }
   pulseAmmo(): void { pulse(this.ammo, 1.12) }
 
-  /** at a gate only the tools stay (the gate label carries the progress) */
+  /** at a gate the combat HUD parks: the facets, the counter and the tools stay */
   gateMode(on: boolean): void { this.root.classList.toggle('is-gate', on); this.ammoMode(on ? 'off' : 'on') }
+  /** "Run 02 / 07" or "Gate 02 / 08", for screen readers (null: none) */
+  count(kind: 'run' | 'gate' | null, n = 0, total = 0): void {
+    this.countEl.textContent = kind ? T(kind === 'run' ? 'runCounter' : 'gateCounter', { n: String(n).padStart(2, '0'), total: String(total).padStart(2, '0') }) : ''
+  }
+  /** the one short instruction near the lower edge (null clears it) */
+  instruction(key: string | null): void {
+    if (key === this.hintKey) return
+    this.hintKey = key ?? ''
+    gsap.killTweensOf(this.hintEl)
+    if (key) {
+      this.hintEl.textContent = T(key)
+      this.hintEl.hidden = false
+      gsap.fromTo(this.hintEl, { opacity: 0, y: Motion.reduced ? 0 : 8 }, { opacity: 1, y: 0, duration: d(0.25), ease: EASE.OUT })
+    } else if (!this.hintEl.hidden) {
+      gsap.to(this.hintEl, { opacity: 0, duration: d(0.2), ease: EASE.IN, onComplete: () => { this.hintEl.hidden = true } })
+    }
+  }
+  get instructing(): boolean { return this.hintKey !== '' }
   progressVisible(on: boolean): void { this.progress.style.visibility = on ? '' : 'hidden'; if (on) for (const f of this.facets) gsap.set(f, { opacity: 1, scale: 1 }) }
   /** S20: facet i leaves the display for the prize */
   facetFlown(i: number, delay: number): void { gsap.to(this.facets[i], { opacity: 0, scale: 1.6, duration: d(0.18), delay: d(delay), ease: EASE.IN }) }
   setProgress(mask: number): void {
     let n = 0
-    this.facets.forEach((f, i) => { const on = !!(mask & (1 << i)); f.classList.toggle('is-on', on); f.classList.toggle('is-final', on && i === 7); if (on) n++ })
+    this.facets.forEach((f, i) => { const on = !!(mask & (1 << i)); f.classList.toggle('is-on', on); if (on) n++ })
     this.progress.setAttribute('aria-label', T('progressLabel', { n, total: 8 }))
   }
-  lightFacet(i: number): void { const f = this.facets[i]; if (f) { f.classList.add('is-on'); if (i === 7) f.classList.add('is-final'); pulse(f, 1.5) } }
+  lightFacet(i: number): void { const f = this.facets[i]; if (f) { f.classList.add('is-on'); pulse(f, 1.5) } }
   /** screen centre of progress facet i (S02 fold, S20 flight) */
   facetPoint(i: number): { x: number; y: number } {
     const r = this.facets[i].getBoundingClientRect()
@@ -161,6 +185,7 @@ export class Hud {
     }
   }
   clearTransient(): void {
+    this.instruction(null)
     this.toastLeft = -1
     gsap.killTweensOf(this.toastEl)
     gsap.set(this.toastEl, { opacity: 0 })

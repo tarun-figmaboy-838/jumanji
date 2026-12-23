@@ -32,11 +32,13 @@ async function boot(): Promise<void> {
   game.enterTitle()
   view.renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); fatal('webglTitle', 'webglBody') })
   let last = performance.now()
+  // the next frame is booked before this one runs, so one failing frame is logged and the game keeps going
+  let errors = 0
   const loop = (now: number) => {
+    requestAnimationFrame(loop)
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
     last = now
-    game.frame(dt)
-    requestAnimationFrame(loop)
+    try { game.frame(dt) } catch (e) { if (errors++ < 5) console.error(e) }
   }
   requestAnimationFrame(t => { last = t; loop(t) })
   // QA hooks: state plus the game object (used by tools/qa only)

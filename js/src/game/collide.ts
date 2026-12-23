@@ -98,3 +98,35 @@ export function boxLocal(px: number, py: number, pz: number, b: Box): [number, n
   const dx = px - b.cx, dy = py - b.cy, dz = pz - b.cz
   return [dx * b.ux + dy * b.uy + dz * b.uz, dx * b.vx + dy * b.vy + dz * b.vz, dx * b.wx + dy * b.wy + dz * b.wz]
 }
+
+/** A sphere moving p0 -> p1 against a part that moved from box b0 to box b1 over the same step (a sliding plate, a
+ *  turning vane). The ball's start is taken into b0's frame and its end into b1's, so the sweep happens in the part's
+ *  own frame and meets it where it really is when the ball arrives (a fast vane tip cannot pass through a ball, and a
+ *  ball cannot hit where the part used to be). The local contact point (u, v, w) is written into `local`; the normal
+ *  is turned back into the world with b1's axes. The result is the shared Hit object. */
+export function sweepMoving(p0x: number, p0y: number, p0z: number, p1x: number, p1y: number, p1z: number, r: number, b0: Box, b1: Box, local: number[]): Hit | null {
+  const a = boxLocal(p0x, p0y, p0z, b0), b = boxLocal(p1x, p1y, p1z, b1)
+  const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const h = [b1.hu + r, b1.hv + r, b1.hw + r]
+  let tmin = 0, tmax = 1, axis = -1, sign = 0
+  for (let i = 0; i < 3; i++) {
+    const o = a[i], d = e[i]
+    if (Math.abs(d) < 1e-12) { if (o < -h[i] || o > h[i]) return null; continue }
+    let t1 = (-h[i] - o) / d, t2 = (h[i] - o) / d, s = -1
+    if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; s = 1 }
+    if (t1 > tmin) { tmin = t1; axis = i; sign = s }
+    if (t2 < tmax) tmax = t2
+    if (tmin > tmax) return null
+  }
+  local[0] = a[0] + e[0] * tmin; local[1] = a[1] + e[1] * tmin; local[2] = a[2] + e[2] * tmin
+  if (axis < 0) {
+    const len = Math.hypot(p1x - p0x, p1y - p0y, p1z - p0z) || 1
+    _hit.t = 0; _hit.nx = -(p1x - p0x) / len; _hit.ny = -(p1y - p0y) / len; _hit.nz = -(p1z - p0z) / len
+    return _hit
+  }
+  _hit.t = tmin
+  if (axis === 0) { _hit.nx = b1.ux * sign; _hit.ny = b1.uy * sign; _hit.nz = b1.uz * sign }
+  else if (axis === 1) { _hit.nx = b1.vx * sign; _hit.ny = b1.vy * sign; _hit.nz = b1.vz * sign }
+  else { _hit.nx = b1.wx * sign; _hit.ny = b1.wy * sign; _hit.nz = b1.wz * sign }
+  return _hit
+}

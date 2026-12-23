@@ -1,9 +1,8 @@
 // Small synthesized UI sounds (Web Audio only: no files), ported from the studio's previous game: a soft woody tap for
 // every button, a low falling "not yet" for a wrong answer, a two-note glass chime for a right one, a rising chime as
-// each answer appears, and a three-note flourish when a reward lands; a rushing whoosh through each doorway between
-// rooms, a soft bloop when a panel or button arrives, a bright tick for counting, a rising note per star and a pop for
-// confetti. Each sound schedules its own nodes from `t` into `out` and lets them go when they end.
-export type SynthName = 'tap' | 'wrong' | 'right' | 'gem' | 'badge' | 'whoosh' | 'bloop' | 'tick' | 'star' | 'pop'
+// each answer appears, and a three-note flourish when a reward lands; a bright tick for counting and a rising note per
+// star. Each sound schedules its own nodes from `t` into `out` and lets them go when they end.
+export type SynthName = 'tap' | 'wrong' | 'right' | 'gem' | 'badge' | 'tick' | 'star'
 
 const FLOOR = 0.0001
 /** a five-note scale in cents above D4 (the chimes climb it) */
@@ -96,24 +95,6 @@ export function synth(ctx: BaseAudioContext, out: AudioNode, name: SynthName, t:
       chime(ctx, note(9 + up), t + 0.11, 0.95, 0.13, pan(ctx, 0.15, out))
       break
     }
-    case 'whoosh': { // air rushing past: band-passed noise sweeping up and away
-      const src = ctx.createBufferSource()
-      src.buffer = whiteNoise(ctx); src.loop = true
-      const bp = ctx.createBiquadFilter()
-      bp.type = 'bandpass'; bp.Q.value = 1.4
-      bp.frequency.setValueAtTime(380, t)
-      bp.frequency.exponentialRampToValueAtTime(2400, t + 0.42)
-      const g = voice(ctx, out, t, 0.16, 0.16, 0.42)
-      src.connect(bp).connect(g)
-      src.start(t); src.stop(t + 0.7)
-      src.onended = () => { src.disconnect(); bp.disconnect() }
-      break
-    }
-    case 'bloop': {
-      const o = tone(ctx, 'sine', 420, t, t + 0.18, voice(ctx, out, t, 0.11, 0.004, 0.12))
-      o.frequency.exponentialRampToValueAtTime(760, t + 0.12)
-      break
-    }
     case 'tick': {
       const o = tone(ctx, 'triangle', 1320, t, t + 0.1, voice(ctx, out, t, 0.05, 0.002, 0.08))
       o.frequency.exponentialRampToValueAtTime(1760, t + 0.06)
@@ -126,10 +107,6 @@ export function synth(ctx: BaseAudioContext, out: AudioNode, name: SynthName, t:
       chime(ctx, f * 2, t + 0.02, 0.5, 0.05, out)
       break
     }
-    case 'pop':
-      hiss(ctx, t, 0.06, 'bandpass', 1800, voice(ctx, out, t, 0.14, 0.001, 0.05))
-      wood(ctx, 660, t, 0.06, out, 0.05)
-      break
     case 'gem': {
       const f = note(10 + Math.min(k, 9))
       tone(ctx, 'sine', f, t, t + 0.3, voice(ctx, out, t, 0.13, 0.002, 0.22))

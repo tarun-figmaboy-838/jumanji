@@ -65,10 +65,42 @@ gl_Position = projectionMatrix * mvPosition;
 
 interface Turn { a: number; b: number; kx: number; ky: number }
 
+/** the camera's limits on a bend (the brief): bank at most 3 degrees, pitch at most 2 */
+export const MAX_BANK = 0.052
+export const MAX_PITCH = 0.0349
+/** the highest a crest lifts the road (m) */
+export const MAX_CREST = 0.35
+
+/** each run's authored course, as fractions of its free stretch (8 m past its gate to 16 m before the next):
+ *  lateral turns [from, to, curvature 1/m] and crests [from, to, height m]. Run 01: straight with one shallow rise;
+ *  Run 02: an S-bend; Run 07: level and straight (a level horizon to the last gate) */
+const COURSE: { turns: [number, number, number][]; crests: [number, number, number][] }[] = [
+  { turns: [], crests: [[0.22, 0.78, 0.3]] },
+  { turns: [[0.12, 0.44, -0.0085], [0.5, 0.82, 0.0085]], crests: [] },
+  { turns: [[0.18, 0.66, 0.0065]], crests: [[0.6, 0.95, 0.22]] },
+  { turns: [[0.1, 0.42, -0.0075], [0.55, 0.88, 0.006]], crests: [] },
+  { turns: [[0.14, 0.5, 0.0085]], crests: [[0.52, 0.94, 0.3]] },
+  { turns: [[0.1, 0.4, -0.008], [0.46, 0.84, 0.0085]], crests: [] },
+  { turns: [], crests: [] },
+]
+
+/** the peak height (m) of a crest made of windows +k, -2k, +k over [a, b] with unit k (numerically) */
+function crestPeak(L: number): number {
+  const h = 0.05, q = L / 4
+  let t = 0, y = 0, peak = 0
+  for (let s = 0; s < L; s += h) {
+    const w = (u: number, a: number, b: number) => (u > a && u < b ? Math.sin((Math.PI * (u - a)) / (b - a)) ** 2 : 0)
+    const k = w(s, 0, q) - w(s, q, 3 * q) * 1 + w(s, 3 * q, L)
+    t += k * h; y += t * h
+    peak = Math.max(peak, y)
+  }
+  return peak
+}
+
 /** the course's curvature and the camera's view of it */
 export class Bend {
   private turns: Turn[] = []
-  /** 0 (straight, reduced motion keeps a gentle 0.6) .. 1 */
+  /** 0 (straight) .. 1: how much of the course's curve is drawn (0 for the opening flight, blending in after) */
   scale = 1
   /** the camera's bank (rad), yaw and pitch into the bend, this frame */
   roll = 0
@@ -84,18 +116,16 @@ export class Bend {
   private lastScale = NaN
 
   constructor(route: RouteLayout) {
-    // straight over every gate stop, gate and the first 8 m past it; turns and gentle rises inside each run
+    // straight over every gate stop, gate and the first 8 m past it; each run's own turns and crests in between
     route.runs.forEach((r, i) => {
-      const a = r.gateS + 8, b = r.nextGateS - 16
-      const L = b - a
+      const a = r.gateS + 8, b = r.nextGateS - 16, L = b - a
       if (L < 12) return
-      const side = i % 2 === 0 ? -1 : 1
-      const hill = [0.0035, -0.004, 0.003, -0.0035, 0.004, -0.003, 0.0035][i % 7]
-      if (L < 34) {
-        this.turns.push({ a, b, kx: side * 0.011, ky: hill })
-      } else {
-        const m = a + L * 0.5
-        this.turns.push({ a, b: m - 1, kx: side * 0.012, ky: hill }, { a: m + 1, b, kx: -side * 0.01, ky: -hill * 0.8 })
+      const c = COURSE[i % COURSE.length]
+      for (const [f0, f1, k] of c.turns) this.turns.push({ a: a + L * f0, b: a + L * f1, kx: k, ky: 0 })
+      for (const [f0, f1, hgt] of c.crests) {
+        const ca = a + L * f0, cl = L * (f1 - f0), q = cl / 4
+        const k = Math.min(hgt, MAX_CREST) / crestPeak(cl)
+        this.turns.push({ a: ca, b: ca + q, kx: 0, ky: k }, { a: ca + q, b: ca + 3 * q, kx: 0, ky: -k }, { a: ca + 3 * q, b: ca + cl, kx: 0, ky: k })
       }
     })
   }
@@ -112,9 +142,10 @@ export class Bend {
     this.kx = kx * this.scale; this.ky = ky * this.scale
   }
 
-  /** rebuild the offset table for a camera at distance s (nothing to do if it has not moved) */
-  update(s: number, reduced: boolean): void {
-    const scale = reduced ? 0.6 : 1
+  /** rebuild the offset table for a camera at distance s (nothing to do if it has not moved). `amount` fades the
+   *  whole curve (0 = a straight course: the opening flight sees the tunnel from outside) */
+  update(s: number, reduced: boolean, amount = 1): void {
+    const scale = (reduced ? 0.6 : 1) * amount
     if (s === this.lastS && scale === this.lastScale) return
     this.lastS = s; this.lastScale = scale
     this.scale = scale
@@ -132,12 +163,14 @@ export class Bend {
     }
     for (let j = 0; j < N; j++) { const i = Math.min(n - 1, (j * STEP) / h); table[j * 2] = this.ox[i]; table[j * 2 + 1] = this.oy[i] }
     this.kappaInto(s, near)
-    // the camera banks into every bend, as a game camera does (none with reduced motion)
-    this.roll = reduced ? 0 : Math.max(-0.12, Math.min(0.12, -this.kx * 9))
+    // the drone banks gently into a bend (at most 3 degrees; none with reduced motion: a level horizon)
+    this.roll = reduced ? 0 : Math.max(-MAX_BANK, Math.min(MAX_BANK, -this.kx * 5.5))
     const look = 10
     this.yaw = -Math.atan2(this.at(look, 0), look) * 0.45
-    this.pitch = Math.atan2(this.at(look, 1), look) * 0.35
+    this.pitch = reduced ? 0 : Math.max(-MAX_PITCH, Math.min(MAX_PITCH, Math.atan2(this.at(look, 1), look) * 0.35))
   }
+  /** the turns (tests) */
+  get list(): readonly Turn[] { return this.turns }
 
   /** offset (m) on axis 0 = x, 1 = y at d metres ahead (the same interpolation as the shader) */
   at(d: number, axis: 0 | 1): number {

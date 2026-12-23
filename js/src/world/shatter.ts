@@ -1,32 +1,30 @@
-// Glass destruction, driven by the real contact point. Timeline per hit (ms after contact):
-//    0 -  45  uneven radial fissures grow out from the hit; a white flash and a spray of glitter leave the contact
-//   45        the sheet is swapped for its fracture cells, still in place (thin see-through glass, bright edges); every
-//             big cell is cut again across its radial line, so the sheet bursts into many shards, small near the hit
-//   ~60 - 100 the innermost cells and a handful of small chips leave: a hole is open by 100 ms
-//  100 - 250  every other cell detaches, nearest first: the whole sheet or arm is clear by 250 ms
-//  250 - 750  the pieces tumble with spin and gravity; those over the deck land, chip smaller with a glint, bounce
-//             once, skid and lie flat
-//  after      debris stays on the deck until the camera has passed it (at most 2.6 s), then fades in 0.5 s
-// 12-24 cells per hit, cut into up to 44 shards, plus 14-20 chips. Slots are pooled: each is one draw call whose vertices are rewritten on the
-// CPU only while a piece in it moves. Glitter is one shared point cloud; the flash is a pooled sprite.
+// Glass destruction, driven by the real contact point (the hit is consumed once; the part's collider is gone at once).
+// Timeline per hit (ms after contact):
+//    0 -  45  uneven radial cracks grow out from the hit; a small white flash at the contact
+//   45        the sheet is swapped for its fracture cells, still in place (thin see-through glass, bright edges),
+//             clipped to the part's convex outline: a few large shards
+//   50 - 120  the pieces nearest the hit separate
+//  120 - 300  the rest detach, nearest first: the centre of the lane is clear by 350 ms
+//  after      the shards tumble with the impact's direction and gravity (9.8); those over the floor bounce once,
+//             skid and lie flat; everything fades between 1.6 and 2.4 s (sooner once the camera is past it)
+// 7-12 cells per hit, cut into at most 18 shards. Slots are pooled (a bounded pool): each is one draw call whose
+// vertices are rewritten on the CPU only while a piece in it moves. The mounts and frames are never touched.
 import * as THREE from 'three'
 import { fracture, mulberry32 } from '../game/fracture.ts'
 import type { Materials } from './materials.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 
-const MAX_CELLS = 44
-const MAX_CHIPS = 20
+const MAX_CELLS = 18
 const MAX_POLY = 12
 const CELL_VERTS = (MAX_POLY - 2) * 3 * 2 + MAX_POLY * 6
-const CHIP_VERTS = 3 * 2 + 3 * 6
-const SLOT_VERTS = MAX_CELLS * CELL_VERTS + MAX_CHIPS * CHIP_VERTS
-/** half the deck's width (the simulation's deck test uses the same) */
-const DECK_HALF = 3.5
-/** debris lies on the deck at most this long (s) */
-const LINGER = 2.6
-const FADE = 0.5
+const SLOT_VERTS = MAX_CELLS * CELL_VERTS
+/** half the floor's width between the tunnel walls */
+const DECK_HALF = 3.75
+/** debris starts to fade this long after contact (s), and is gone FADE later */
+const LINGER = 1.6
+const FADE = 0.8
 /** how see-through a shard is (the intact sheet is denser) */
-const SHARD_ALPHA = 0.72
+const SHARD_ALPHA = 0.5
 /** shards are thin, whatever the sheet's thickness (m, half) */
 const SHARD_HALF = 0.018
 const GRAV = 9.8
@@ -39,7 +37,7 @@ interface Frag {
   local: Float32Array  // vertex positions relative to the piece's centre (sheet axes)
   nrm: Float32Array    // normals (sheet axes)
   shade: number        // face brightness: every facet catches the light a little differently
-  scale: number        // shrinks as the piece chips on landing
+  scale: number        // size (1)
   rest: number         // height of its centre when it lies flat on the deck
   pos: THREE.Vector3
   q: THREE.Quaternion
@@ -48,6 +46,7 @@ interface Frag {
   spin: THREE.Vector3
   release: number      // seconds after contact
   st: St
+  bounced: boolean     // a piece bounces on the floor once
 }
 
 interface Slot {
@@ -64,6 +63,7 @@ interface Slot {
   swapAt: number
   fadeAt: number
   hitZ: number
+  linger: number
   onSwap: (() => void) | null
 }
 
@@ -92,6 +92,13 @@ export class Shatter {
       geo.setDrawRange(0, 0)
       const mat = mats.shard.clone()
       mat.envMap = mats.env
+      // thick glass: its faces stay see-through, its edges and grazing faces catch the light
+      mat.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float sFr = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.2);
+          totalEmissiveRadiance += vec3(0.55, 0.9, 1.0) * sFr * 0.9;`)
+      }
+      mat.customProgramCacheKey = () => 'shardRim'
       mat.depthWrite = true
       const mesh = new THREE.Mesh(geo, mat)
       mesh.frustumCulled = false
@@ -105,7 +112,7 @@ export class Shatter {
       lines.visible = false
       lines.renderOrder = 4
       scene.add(mesh, lines)
-      this.slots.push({ mesh, geo, mat, lines, lineMat, lineCount: 0, frags: [], used: 0, t: 0, active: false, swapAt: 0.045, fadeAt: -1, hitZ: 0, onSwap: null })
+      this.slots.push({ mesh, geo, mat, lines, lineMat, lineCount: 0, frags: [], used: 0, t: 0, active: false, swapAt: 0.045, fadeAt: -1, hitZ: 0, linger: LINGER, onSwap: null })
     }
     this.sparks = new Sparks(scene)
     const tex = flashTexture()
@@ -120,10 +127,10 @@ export class Shatter {
 
   setEnv(env: THREE.Texture | null): void { for (const s of this.slots) { s.mat.envMap = env; s.mat.needsUpdate = true } }
 
-  /** glitter and a flash at a point (a crystal pickup uses it without breaking any glass) */
+  /** a few motes and a flash at a point (a crystal pickup uses it without breaking any glass) */
   sparkle(at: THREE.Vector3, push: THREE.Vector3, count: number, color?: THREE.Color): void {
-    this.sparks.emit(at, push, this.reduced ? Math.ceil(count * 0.4) : count, this.rnd, color)
-    this.flash(at, 0.9)
+    this.sparks.emit(at, push, Math.min(10, this.reduced ? Math.ceil(count * 0.15) : Math.ceil(count * 0.3)), this.rnd, color)
+    this.flash(at, 0.8)
   }
 
   private flash(at: THREE.Vector3, size: number): void {
@@ -146,7 +153,7 @@ export class Shatter {
     const M = src.sheet.matrixWorld
     const inv = _m.copy(M).invert()
     const local = _v.copy(hitWorld).applyMatrix4(inv)
-    const fr = fracture(src.w, src.h, local.x, local.y, seed, 12, 24, src.shape)
+    const fr = fracture(src.w, src.h, local.x, local.y, seed, 7, 12, src.shape)
     const cells = shards(fr.cells, fr.hx, fr.hy, src.w * src.h, this.rnd)
     const sheetQ = new THREE.Quaternion()
     const sheetP = new THREE.Vector3()
@@ -161,34 +168,18 @@ export class Shatter {
       const pts: number[] = []
       for (let i = 0; i < n; i++) pts.push(c.pts[i * 2] - c.cx, c.pts[i * 2 + 1] - c.cy)
       const near = 1 - c.dist / maxD
-      const release = c.ring === 0 ? 0.06 + r() * 0.035 : 0.1 + 0.15 * Math.min(1, c.dist / maxD)
+      // the nearest pieces separate by 120 ms; the rest follow, nearest first, all gone from the sheet by 300 ms
+      const release = c.ring === 0 ? 0.05 + r() * 0.06 : 0.12 + 0.18 * Math.min(1, c.dist / maxD)
       const f = this.piece(pts, half, c.cx, c.cy, M, sheetQ, off, release)
-      // outward in the sheet plane, forward along the hit, and off the route sideways
+      // outward in the sheet plane a little, mostly along the impact, then gravity
       const out = _a.set(c.cx - fr.hx, c.cy - fr.hy, 0)
       if (out.lengthSq() < 1e-6) out.set(r() - 0.5, r() - 0.5, 0)
       out.normalize().applyQuaternion(sheetQ)
-      f.vel.copy(out).multiplyScalar(1.1 + near * 2.4 + r() * 0.9)
-      f.vel.addScaledVector(push, (crash ? 2.6 : 1.5) + r() * 1.8)
-      f.vel.x += Math.sign(f.pos.x || r() - 0.5) * (0.5 + r() * 1.0)
-      f.vel.y += 0.4 + r() * 0.9
-      f.spin.set(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(4 + r() * 9)
-      slot.frags.push(f)
-      off += f.n
-    }
-    // small chips thrown straight out of the contact
-    const chips = this.reduced ? 6 : 14 + Math.floor(r() * 7)
-    for (let i = 0; i < chips; i++) {
-      const a = r() * Math.PI * 2, d = r() * 0.1
-      const cx = fr.hx + Math.cos(a) * d, cy = fr.hy + Math.sin(a) * d
-      const size = 0.025 + r() * 0.055, a0 = r() * Math.PI * 2
-      const pts = [0, 1, 2].map(k => a0 + k * 2.1 + r() * 0.5).flatMap(t => {
-        const rr = size * (0.6 + r() * 0.6)
-        return [Math.cos(t) * rr, Math.sin(t) * rr]
-      })
-      const f = this.piece(pts, Math.min(half, 0.02), cx, cy, M, sheetQ, off, 0.05 + r() * 0.03)
-      f.vel.set(r() - 0.5, r() - 0.3, r() - 0.5).normalize().multiplyScalar(1.5 + r() * 2.5).addScaledVector(push, 2.5 + r() * 3.5)
-      f.vel.y += 0.8 + r() * 1.2
-      f.spin.set(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(10 + r() * 16)
+      f.vel.copy(out).multiplyScalar(0.5 + near * 1.3 + r() * 0.5)
+      f.vel.addScaledVector(push, (crash ? 2.2 : 1.3) + r() * 1.1)
+      f.vel.y += 0.3 + r() * 0.6
+      // large shards tumble slowly
+      f.spin.set(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(1.6 + r() * 4)
       slot.frags.push(f)
       off += f.n
     }
@@ -211,6 +202,7 @@ export class Shatter {
     slot.lineMat.opacity = 0.95
     slot.t = 0
     slot.fadeAt = -1
+    slot.linger = LINGER + r() * 0.4
     slot.hitZ = hitWorld.z
     slot.active = true
     slot.swapAt = this.reduced ? 0.02 : 0.045
@@ -219,13 +211,12 @@ export class Shatter {
     slot.mat.opacity = SHARD_ALPHA
     // the pieces keep the glass's own tint, a little deeper so they read against a bright sky
     const tint = ((src.sheet as THREE.Mesh).material as THREE.ShaderMaterial).uniforms?.uTint?.value as THREE.Color | undefined
-    if (tint) slot.mat.color.setRGB(tint.r, tint.g, tint.b, THREE.LinearSRGBColorSpace).lerp(_white, 0.2)
+    if (tint) slot.mat.color.setRGB(tint.r, tint.g, tint.b, THREE.LinearSRGBColorSpace).lerp(_white, 0.05)
     // a little of its own light, so a piece turned away from the sun never goes dark
-    slot.mat.emissive.copy(slot.mat.color).multiplyScalar(0.12)
+    slot.mat.emissive.copy(slot.mat.color).multiplyScalar(0.3)
     this.write(slot, true)
-    // glitter and a white flash at the contact
-    this.sparks.emit(hitWorld, push, this.reduced ? 14 : crash ? 70 : 54, r)
-    this.flash(hitWorld, crash ? 1.5 : 1.15)
+    // a small white flash at the contact (no glitter)
+    this.flash(hitWorld, crash ? 0.9 : 0.7)
   }
 
   /** one extruded piece: front and back faces (fan) and its rim */
@@ -251,7 +242,7 @@ export class Shatter {
     return {
       off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.82 + r() * 0.34, scale: 1, rest: th + 0.004,
       pos: new THREE.Vector3(cx, cy, 0).applyMatrix4(M), q: sheetQ.clone(), flat: new THREE.Quaternion(), vel: new THREE.Vector3(), spin: new THREE.Vector3(),
-      release: this.reduced ? release * 0.6 : release, st: St.Wait,
+      release: this.reduced ? release * 0.6 : release, st: St.Wait, bounced: false,
     }
   }
 
@@ -309,12 +300,10 @@ export class Shatter {
           else this.skid(f, dt)
         }
         if (moved) this.write(s, false)
-        if (settled && s.fadeAt < 0 && s.t > 0.75) {
-          // everything has landed or gone: keep the debris until the camera is past it
-          if (s.hitZ > camZ + 2) { this.retire(s); continue }
-        }
+        // everything has landed and the camera is past it: fade now (no pop)
+        if (settled && s.fadeAt < 0 && s.t > 0.75 && s.hitZ > camZ + 2) s.fadeAt = s.t
       }
-      if (s.fadeAt < 0 && (s.t > LINGER || s.hitZ > camZ + 6)) s.fadeAt = s.t
+      if (s.fadeAt < 0 && (s.t > s.linger || s.hitZ > camZ + 6)) s.fadeAt = s.t
       if (s.fadeAt >= 0) {
         const k = (s.t - s.fadeAt) / FADE
         s.mat.opacity = SHARD_ALPHA * Math.max(0, 1 - k)
@@ -337,14 +326,16 @@ export class Shatter {
     f.pos.addScaledVector(f.vel, dt)
     const a = f.spin.length() * dt
     if (a > 0) { _q.setFromAxisAngle(_n.copy(f.spin).normalize(), a); f.q.premultiply(_q) }
+    // the tunnel's walls turn a piece back
+    if (Math.abs(f.pos.x) > DECK_HALF - 0.05 && Math.sign(f.vel.x) === Math.sign(f.pos.x)) f.vel.x *= -0.3
     if (f.pos.y >= f.rest) return
     if (f.pos.y > -0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
       f.pos.y = f.rest
-      if (f.vel.y < -1.4) {
-        // one lively bounce, losing most of its energy and spin; the piece chips smaller and throws a glint
+      if (f.vel.y < -1.4 && !f.bounced) {
+        // one bounce, losing most of its energy and spin
+        f.bounced = true
         f.vel.y *= -0.24; f.vel.x *= 0.55; f.vel.z *= 0.55
         f.spin.multiplyScalar(0.4)
-        if (f.scale > 0.6) { f.scale *= 0.72; this.sparks.emit(f.pos, _up, this.reduced ? 1 : 3, this.rnd) }
       } else {
         f.vel.y = 0
         f.st = St.Skid
@@ -499,7 +490,7 @@ function flashTexture(): THREE.Texture {
 
 const _m = new THREE.Matrix4(), _mf = new THREE.Matrix4(), _mr = new THREE.Matrix4()
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3()
-const _q = new THREE.Quaternion(), _white = new THREE.Color('#FFFFFF'), _sc = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0)
+const _q = new THREE.Quaternion(), _white = new THREE.Color('#FFFFFF'), _sc = new THREE.Vector3()
 
 interface CellLike { pts: number[]; cx: number; cy: number; ring: number; dist: number; area: number }
 /** the part of a convex polygon on one side of the line n.p = d (side 1: n.p >= d) */
@@ -528,7 +519,7 @@ function cellOf(pts: number[], parent: CellLike, hx: number, hy: number): CellLi
 /** real glass does not break into a few big wedges: cut the biggest cell across its longer axis (near its middle, a
  *  little askew) again and again until every shard is small or there are MAX_CELLS of them */
 function shards(cells: CellLike[], hx: number, hy: number, sheetArea: number, r: () => number): CellLike[] {
-  const amax = Math.max(0.04, sheetArea / 36)
+  const amax = Math.max(0.09, sheetArea / 12)
   const out = cells.slice(), stuck = new Set<CellLike>()
   for (let guard = 0; guard < 120 && out.length < MAX_CELLS; guard++) {
     let bi = -1, ba = amax

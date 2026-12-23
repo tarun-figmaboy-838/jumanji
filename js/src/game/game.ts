@@ -1,30 +1,29 @@
-// The one authoritative game state and the director of all twenty screens:
-// boot -> S01 title -> S02 mission -> S03 practice -> S04 demo gate -> gate arrival -> question -> shot -> feedback
-// -> opening -> passage -> run -> next arrival ... -> S20 reward. One camera moves along one open course; nothing
-// is ever reloaded between gates. Sequences are async functions guarded by a generation token; their waits count
-// unpaused game time (a pause or a hidden tab freezes everything together).
+// The one authoritative game state and the director of all twenty screens, filmed by one camera that never cuts:
+// S01 title (high over the facility) -> the opening flight (S02 mission on the way, the entrance unlocks) -> S03
+// practice pane -> S04 demo gate -> warm-up -> Gate 1 -> Run 1 -> ... -> Gate 8 -> S20 through the last threshold to
+// the prism. Nothing is reloaded between gates. Sequences are async functions guarded by a generation token; their
+// waits count unpaused game time on the fixed 1/120 s clock (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
 import { LEVELS, PRAISE, type GateData } from '../core/data.ts'
-import { diagramOutline } from '../ui/diagram.ts'
-import { buildRoute, EYE, GATE_STOP, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, type RouteLayout, type PlacedObstacle } from '../core/route.ts'
+import { buildRoute, EYE, GATE_STOP, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
 import { Store } from '../core/store.ts'
 import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
-import { Sim, STEP, LAUNCH_SPEED, GRAVITY, type Ball } from './sim.ts'
-import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal } from './collide.ts'
+import { Sim, STEP, LAUNCH_SPEED, GRAVITY, BALL_R, type Ball } from './sim.ts'
+import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal, type Box } from './collide.ts'
 import { Input, type InputTarget } from './input.ts'
+import { Flight, FLIGHT, FLIGHT_REDUCED, UNLOCK_AT, MISSION_AT, HUD_AT } from './cinematic.ts'
 import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
-import { Sky, PALETTES } from '../world/sky.ts'
-import { buildTrack, Scenery } from '../world/course.ts'
+import { Env } from '../world/env.ts'
+import { Tunnel } from '../world/tunnel.ts'
+import { Facility } from '../world/facility.ts'
+import { ZONES, zoneAt } from '../world/palette.ts'
 import type { Kit } from '../world/assets.ts'
-import { PaneObstacle, RotorObstacle, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
-import { SweeperObstacle, PendulumObstacle, RollerObstacle } from '../world/hazards.ts'
-import { insideShape, shapePts, type ShapeKind } from '../world/shapes.ts'
-import { Bend, BENDS, installBend } from '../world/bend.ts'
+import { buildObstacle, Target, Hub, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
+import { insideShape, type ShapeKind } from '../world/shapes.ts'
+import { Bend, BENDS, installBend, MAX_PITCH } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
-import { GateModel, TRY_AGAIN, RIGHT } from '../world/gate.ts'
-import { Realms } from '../world/realms.ts'
-import { Entrance } from '../world/entrance.ts'
+import { GateWall, type GatePhase } from '../world/gateWall.ts'
 import { Shatter } from '../world/shatter.ts'
 import { BallView } from '../world/balls.ts'
 import { Reward } from '../world/reward.ts'
@@ -33,7 +32,6 @@ import { GateOverlay } from '../ui/gateOverlay.ts'
 import { Screens } from '../ui/screens.ts'
 import { GhostHand } from '../ui/ghostHand.ts'
 import { gsap, Motion, d, EASE } from '../ui/motion.ts'
-import { confettiBurst, confettiRain, confettiClear } from '../ui/confetti.ts'
 import { AudioSys } from '../audio/audio.ts'
 import { Music } from '../audio/music.ts'
 import { Voice } from '../audio/voice.ts'
@@ -41,32 +39,31 @@ import { Voice } from '../audio/voice.ts'
 type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'warmup' | 'gate' | 'run' | 'fail' | 'finale'
 type Move =
   | { kind: 'hold' }
+  | { kind: 'flight'; t: number; res: () => void }
   | { kind: 'glide'; g: Glide; t: number; res: () => void; toGate: boolean }
   | { kind: 'run' }
   | { kind: 'finale' }
 const ECON = LEVELS.economy
 const FAN = [0, 1.5, -1.5, 3, -3].map(a => (a * Math.PI) / 180)
+/** where balls leave from: low right of the view (there is no gun model) */
 const MUZZLE = new THREE.Vector3(0.22, -0.24, -0.8)
-/** the success moment (the right-answer chime and confetti) plays out before the hold */
-const CONFIRM_SEC = 0.73
-/** the open-sky barrel roll: one full turn over about this long (s) at cruising speed */
-const ROLL_SEC = 7
-/** with narration off: how long the solved equation stays before the 500 ms hold */
+/** with narration off: how long the praise and working stay before the 500 ms hold */
 const SILENT_READ_SEC = 1.8
-/** the camera stops this far before a closed entrance until its pairs are clear */
-const ENTRANCE_HOLD = 1.2
-/** the entrance starts to open when the approaching camera is this close */
-const ENTRANCE_TRIGGER = 5.0
-
-/** nothing farther ahead is drawn: Fog(9, 96) has already hidden it (0 changed pixels even at 110 m) */
-const DRAW_AHEAD = 130
-const _white = new THREE.Color('#FFFFFF')
-/** the warm-up: glide speed (m/s, near Run 1's 4.8) and each prism's sideways offset and tint (index into TINTS) */
+/** the right answer's proof (relationship, then the working) takes about this long */
+const PROOF_SEC = 1.5
+/** nothing farther ahead is drawn: the fog (14-120 m) has hidden it */
+const DRAW_AHEAD = 140
+/** the warm-up: glide speed (m/s, near Run 1's 4.8), each target's sideways offset and cut */
 const WARM_V = 4.6
-const WARM_X = [0, -0.6, 0.6, 0]
-const WARM_TINT = [2, 4, 1, 3]
+const WARM_X = [0, -0.7, 0.7, 0]
+const WARM_SHAPE: ShapeKind[] = ['tri', 'triE', 'triR', 'tri']
+/** the plaza's glass monoliths ring as the drone passes them (flight seconds, pan) */
+const RESONANCE: [number, number][] = [[7.4, 1], [7.9, -1], [8.6, 1], [9.4, -1]]
+/** the demo gate opens upward, like Gate 1 */
+const DEMO_RELEASE = { dir: 'up' as const, sec: 1.3 }
+const ENTRANCE_RELEASE = { dir: 'up' as const, sec: 1.3 }
 
-interface RunWorld { group: THREE.Group; obstacles: Obstacle[]; extras: Obstacle[]; all: Obstacle[]; units: GlassUnit[]; crystals: Crystal[]; ring: BoostRing | null; from: number; to: number; cull: { node: THREE.Object3D; s: number }[] }
+interface RunWorld { group: THREE.Group; obstacles: Obstacle[]; units: GlassUnit[]; crystals: Crystal[]; ring: BoostRing | null; from: number; to: number; cull: { node: THREE.Object3D; s: number }[] }
 
 class Waits {
   t = 0
@@ -83,47 +80,29 @@ class Waits {
   clear(): void { this.list = []; this.conds = [] }
 }
 
-const _look = new THREE.Vector3(), _burst = new THREE.Vector3(), _burstPush = new THREE.Vector3()
-
-/** how far (m) beside a rotor blade's outline a ball still breaks it (the blade turns while the ball is in flight) */
-const ARM_HIT_MARGIN = 0.55
-
 /** ?dev=1 jump targets */
 export type DevTarget = { kind: 'title' } | { kind: 'finale' } | { kind: 'gate' | 'run' | 'fail'; k: number; balls?: number }
 
 export class Game implements InputTarget {
   readonly route: RouteLayout
   readonly mats = new Materials()
-  readonly sky: Sky
+  readonly env: Env
   readonly bend: Bend
-  private scenery: Scenery
-  private realms: Realms
-  private lastCamS = 0
-  /** times this run has been lost in a row: every retry starts with more balls, so no run can block the way */
-  private runFails = 0
-  private retryFloor(): number { return Math.min(80, (ECON.runStartFloor ?? ECON.checkpointRetryFloor) + 15 * this.runFails) }
-  /** the free entrance on the opening approach */
-  readonly entrance: Entrance
-  /** one id per answer attempt: a stale impact callback never judges */
-  private attempt = 0
+  readonly tunnel: Tunnel
+  readonly facility: Facility
+  /** the travel shutter in the facade: passive markings, no sockets, opened early and for free */
+  readonly entrance: GateWall
+  readonly demoGate: GateWall
+  readonly gates: GateWall[]
+  private practice: Target
+  /** the warm-up targets between the demo gate and Gate 1 (free throws; one bumped through costs nothing) */
+  private warm: Target[] = []
+  private warmLast = -9
+  readonly runs: RunWorld[] = []
+  private reward: Reward
   private shatter: Shatter
   private ballView: BallView
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
-  readonly gates: GateModel[]
-  private demoGate: GateModel
-  private practice: PaneObstacle
-  /** the warm-up prisms between the demo gate and Gate 1 (free throws; one bumped through costs nothing) */
-  private warm: PaneObstacle[] = []
-  private warmLast = -9
-  /** right answers so far this play: which praise comes next */
-  private praiseN = 0
-  /** the drone's speed, fast and slow followers (m/s): their gap is its acceleration, which tips its nose */
-  private droneVf = 0
-  private droneVs = 0
-  private droneLastS = 0
-  private warmTapped = false
-  readonly runs: RunWorld[] = []
-  private reward: Reward
   readonly hud = new Hud()
   readonly overlay = new GateOverlay()
   readonly screens = new Screens()
@@ -133,6 +112,14 @@ export class Game implements InputTarget {
   readonly store = new Store()
   readonly input: Input
   private ray = new THREE.Raycaster()
+  private hand = new GhostHand()
+  /** the opening flight (title pose, then the shot) */
+  private flight = new Flight(FLIGHT)
+  flightT = 0
+  private flightCues = new Set<string>()
+  private drone: ReturnType<Music['drone']> = null
+  /** how much of the course's curve is drawn (0 during the opening flight, eased to 1 inside) */
+  private bendAmt = 0
 
   phase: Phase = 'boot'
   private gen = 0
@@ -140,7 +127,17 @@ export class Game implements InputTarget {
   paused = false
   camS = 0
   private move: Move = { kind: 'hold' }
-  private titleT = 0
+  /** times this run has been lost in a row: every retry starts with more balls, so no run can block the way */
+  private runFails = 0
+  private retryFloor(): number { return Math.min(80, (ECON.runStartFloor ?? ECON.checkpointRetryFloor) + 15 * this.runFails) }
+  /** one id per answer attempt: a stale impact callback never judges */
+  private attempt = 0
+  /** right answers so far this play: which praise comes next */
+  private praiseN = 0
+  // the drone's speed, fast and slow followers (m/s): their gap is its acceleration, which tips its nose a little
+  private droneVf = 0
+  private droneVs = 0
+  private droneLastS = 0
   // run state
   runIdx = -1
   runT = 0
@@ -152,13 +149,7 @@ export class Game implements InputTarget {
   solved = 0
   private halt = 1
   private halting = false
-  /** run failure: the camera lifts out of the player's eyes into a game view, up, back and to one side
-   * (0 .. 1 over 1.5 s), then keeps a slow sway while the result shows */
-  private thrown = 0
-  private throwing = false
-  private throwSide = 1
-  private orbitT = 0
-  /** a glass hit: a short jolt of the camera (s left) */
+  /** a crash: a short, small jolt of the camera (s left; never with reduced motion) */
   private kick = 0
   private flowFresh = false
   private prevActive: string | null = null
@@ -166,20 +157,24 @@ export class Game implements InputTarget {
   private firstDouble = true
   private hums: { o: Obstacle; h: ReturnType<Music['hum']> }[] = []
   private railSign: number[] = []
+  private railX: number[] = []
   private railK = 0
+  /** the run's one instruction ("Tap the glass before you reach it.") has been shown and done */
+  private runHintDone = false
   // gate state
   curGate = -1
   wrongCount = 0
   /** gates answered right first time (bit k), and how many in a row */
   private firstTry = 0
   private rightRun = 0
+  /** the wall being read: its cells light toward `light`, its lines glow toward `done` */
+  private lit: { wall: GateWall; light: number; done: number } | null = null
   // practice
   private practiceWaiting = false
   private practiceIdle = 0
-  /** the drawn hint hand (S03: taps the practice prism every few seconds of waiting; S04: presses the middle disk) */
-  private hand = new GhostHand()
-  private handWait = 0
+  private handUsed = false
   private practiceDone: (() => void) | null = null
+  private warmTapped = false
   // finale
   finaleT = 0
   farthest = 0
@@ -191,134 +186,83 @@ export class Game implements InputTarget {
     const scene = view.scene
     installBend()
     this.route = buildRoute(LEVELS)
-    this.bend = new Bend(this.route)
+    const R = this.route
+    this.bend = new Bend(R)
     BENDS.current = this.bend
-    this.sky = new Sky(scene, view.renderer, this.mats)
-    const lowDetail = Math.min(window.innerWidth, window.innerHeight) < 500 || (navigator.hardwareConcurrency || 8) <= 4
-    this.realms = new Realms(scene, this.route)
-    buildTrack(scene, kit.track, this.route, this.mats, this.realms.mat)
-    this.scenery = new Scenery(scene, this.route, this.mats, lowDetail)
-    if (!lowDetail) view.enableGlow()
-    this.entrance = new Entrance(this.mats, this.route.entranceS)
-    scene.add(this.entrance.group)
+    this.env = new Env(scene, view.renderer, this.mats)
+    this.tunnel = new Tunnel(R, this.mats, [R.entranceS, R.demoGateS, ...R.gateS])
+    scene.add(this.tunnel.group)
+    this.facility = new Facility(this.mats)
+    scene.add(this.facility.group)
     this.music = new Music(this.audio)
     this.voice = new Voice(this.audio)
-    // practice pane, demo gate and the eight real gates
-    this.practice = new PaneObstacle({ kind: 'pane', crossingSec: 0, centerXM: 0, id: 'PRACTICE', s: this.route.practicePaneS, run: -1 } as PlacedObstacle, kit.pane, this.mats, true)
-    this.practice.setShape('tri')
+    // the entrance, the demo gate and the eight gate walls
+    this.entrance = new GateWall(this.mats, R.entranceS, 9, ENTRANCE_RELEASE, false)
+    this.demoGate = new GateWall(this.mats, R.demoGateS, 0, DEMO_RELEASE)
+    this.gates = R.gateS.map((s, i) => new GateWall(this.mats, s, i + 1, LEVELS.gates[i].release))
+    for (const w of [this.entrance, this.demoGate, ...this.gates]) {
+      scene.add(w.group)
+      w.onPhase = p => this.gateSound(w, p)
+    }
+    this.practice = new Target('PRACTICE', R.practicePaneS, this.mats, 'practice')
     scene.add(this.practice.group)
-    this.warm = this.route.warmS.map((s, i) => {
-      const o = new PaneObstacle({ kind: 'pane', crossingSec: 0, centerXM: WARM_X[i % WARM_X.length], id: 'WARM' + (i + 1), s, run: -1 } as PlacedObstacle, kit.pane, this.mats, true)
-      scene.add(o.group)
-      return o
+    this.warm = R.warmS.map((s, i) => {
+      const t = new Target('WARM' + (i + 1), s, this.mats, 'warm', WARM_X[i % WARM_X.length], WARM_SHAPE[i % WARM_SHAPE.length])
+      scene.add(t.group)
+      return t
     })
-    this.demoGate = new GateModel(this.mats, this.route.demoGateS)
-    scene.add(this.demoGate.group)
-    // each door's pattern is tiled from its own question's triangle (the middle figure where there are three)
-    this.gates = this.route.gateS.map((s, i) => {
-      const ids = LEVELS.gates[i]?.diagrams ?? []
-      const g = new GateModel(this.mats, s, diagramOutline(ids[Math.floor(ids.length / 2)] ?? '') as [number, number][] | null)
-      scene.add(g.group)
-      return g
-    })
-    // the seven runs, placed in advance
-    for (const r of this.route.runs) {
+    // the seven runs, built in advance; each run's glass in its own zone's light
+    for (const r of R.runs) {
       const group = new THREE.Group()
-      const obstacles: Obstacle[] = r.obstacles.map(o => (o.kind === 'rotor' ? new RotorObstacle(o, kit.arm, this.mats) : new PaneObstacle(o, kit.pane, this.mats, true)))
-      const extras: Obstacle[] = r.extras.map(x => (x.kind === 'sweeper' ? new SweeperObstacle(x, this.mats) : x.kind === 'roller' ? new RollerObstacle(x, this.mats) : new PendulumObstacle(x, this.mats)))
-      const all = [...obstacles, ...extras]
-      for (const o of all) group.add(o.group)
-      // culled one by one; crystals and the ring hide themselves when taken, so each sits in its own holder
-      const cull: RunWorld['cull'] = all.map(o => ({ node: o.group, s: o.s }))
+      let shutters = 0
+      const obstacles = r.obstacles.map(o => buildObstacle(o, this.mats, o.kind === 'shutter' && r.index === 3 ? shutters++ % 2 : 0))
+      const cull: RunWorld['cull'] = obstacles.map(o => ({ node: o.group, s: o.s }))
+      for (const o of obstacles) group.add(o.group)
       const hold = (node: THREE.Object3D, s: number) => { const h = new THREE.Group(); h.add(node); group.add(h); cull.push({ node: h, s }) }
       const crystals = r.crystals.map(c => { const k = new Crystal(c, kit[c.kind], this.mats); hold(k.group, k.s); return k })
       const ring = r.boost ? new BoostRing(r.boost, this.mats) : null
       if (ring) hold(ring.group, ring.s)
       scene.add(group)
-      for (const o of obstacles) if (o instanceof RotorObstacle) o.onSwish = k => { if (this.runIdx === r.index && this.phase === 'run') this.music.swish(Math.max(-1, Math.min(1, o.units[k].box.cx / 3))) }
-      this.runs.push({ group, obstacles, extras, all, units: all.flatMap(o => o.units), crystals, ring, from: r.gateS - 8, to: r.nextGateS + 6, cull })
-    }
-    // no two obstacles alike: each breakable obstacle on the course gets its own triangle prism, cut and tint. Standing
-    // panes are triangles on a flat base (for their feet) that still cover the player's path; hanging shutters and
-    // pendulums hang point-down from a flat top; arms are long triangular blades; bars slant (two triangles).
-    // glass a step more saturated than the pale haze behind it, so its edges read against a bright sky, and never in
-    // the hue of its run's walls (at least 55 degrees round the colour wheel away), so it never melts into the room
-    // icy neon glass, as in a futuristic world: cyan, aqua-mint, lilac, ice blue, pale frost, orchid, sea-green, lime
-    const TINTS = ['#7FE9FF', '#8FF5D8', '#B6A6FF', '#86C6FF', '#DDF3FF', '#E9A6FF', '#7FF0D0', '#C6F58A']
-    const hsl = { h: 0, s: 0, l: 0 }
-    const hue = (c: string) => new THREE.Color(c).getHSL(hsl).h * 360
-    const apart = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d) }
-    const SHAPES: Record<string, ShapeKind[]> = {
-      // every kind of triangle a worksheet names: isosceles, scalene, right-angled and equilateral (marks drawn on each)
-      pane: ['tri', 'triR', 'triS', 'triE', 'triSL', 'triRL'], shutter: ['triDown', 'triDownR', 'triDownS', 'triDownSL'],
-      rotor: ['wedge'], sweeper: ['para'], pendulum: ['triDown', 'triDownSL', 'triDownR', 'triDownS'],
-    }
-    const shapeN: Record<string, number> = {}
-    let look = 0
-    this.runs.forEach((rw, ri) => { const wall = hue(PALETTES[ri].solid); for (const o of [...rw.all].sort((a, b) => a.s - b.s)) {
-      const list = SHAPES[o.kind]
-      if (list && o.setShape) {
-        let n = shapeN[o.kind] ?? 0
-        if (o instanceof PaneObstacle && o.kind === 'pane') {
-          // the shape must still stand in the player's way
-          const cx = (o.data as PlacedObstacle).centerXM ?? 0
-          for (let tries = 0; tries < list.length && !insideShape(shapePts(list[n % list.length], 2.11, 1.28), -cx, EYE - 1.41, -0.2); tries++) n++
-        }
-        o.setShape(list[n % list.length])
-        shapeN[o.kind] = n + 1
+      const tint = new THREE.Color(ZONES[r.index + 1].light).lerp(new THREE.Color('#FFFFFF'), 0.35)
+      for (const o of obstacles) {
+        for (const u of o.units) { u.material.uniforms.uTint.value.copy(tint); u.material.uniforms.uRim.value.set('#F1FAFF') }
+        if (o instanceof Hub) o.onSwish = k => { if (this.runIdx === r.index && this.phase === 'run') this.music.swish(Math.max(-1, Math.min(1, o.units[k].box.cx / 3))) }
       }
-      let ti = (look * 3) % 8
-      for (let tries = 0; tries < 8 && apart(hue(TINTS[ti]), wall) < 55; tries++) ti = (ti + 3) % 8
-      for (const m of new Set(o.units.map(u => u.material))) { m.uniforms.uPattern.value = 0; m.uniforms.uTint.value.set(TINTS[ti]).lerp(_white, 0.3); m.uniforms.uRim.value.set('#FFFFFF') }
-      look++
-    } })
-    // the warm-up prisms: a cut each that still covers the eye, tints that read against the pale teal sky
-    this.warm.forEach((o, i) => {
-      const cx = WARM_X[i % WARM_X.length], list = SHAPES.pane
-      let n = i
-      for (let tries = 0; tries < list.length && !insideShape(shapePts(list[n % list.length], 2.11, 1.28), -cx, EYE - 1.41, -0.2); tries++) n++
-      o.setShape(list[n % list.length])
-      o.material.uniforms.uPattern.value = 0
-      o.material.uniforms.uTint.value.set(TINTS[WARM_TINT[i % WARM_TINT.length]]).lerp(_white, 0.3)
-      o.material.uniforms.uRim.value.set('#FFFFFF')
-    })
-    // in the open sky there is no deck: whatever stands there (off a door or machine's island) loses its feet and
-    // shadows, and its posts reach down into the drop
-    const onDeck = (s: number) => this.route.segments.some(([a, b]) => s >= a && s <= b)
-    for (const rw of this.runs) for (const o of rw.all) {
-      const foot = o.s + (o.kind === 'rotor' ? 0.8 : 0)
-      if (this.route.open.some(([a, b]) => o.s > a && o.s < b) && !onDeck(foot)) o.openAir?.()
+      this.runs.push({ group, obstacles, units: obstacles.flatMap(o => o.units), crystals, ring, from: r.gateS - 8, to: r.nextGateS + 6, cull })
     }
-    this.reward = new Reward(kit.reward, this.mats, this.route.prismS, this.route.prismY, glowTexture())
+    for (const t of [this.practice, ...this.warm]) { t.unit.material.uniforms.uTint.value.set('#BFEFFF'); t.unit.material.uniforms.uRim.value.set('#F1FAFF') }
+    this.reward = new Reward(kit.reward, this.mats, R.prismS, R.prismY, glowTexture())
     this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
     this.ballView = new BallView(scene, this.mats)
     this.sim = new Sim<GlassUnit, Crystal, BoostRing>({
-      glass: (u, at, dir, ball) => this.onGlass(u, at, dir, ball),
+      glass: (u, at, dir, ball, local) => this.onGlass(u, at, dir, ball, local),
       crystal: (c, ball) => this.onCrystal(c, ball),
       ring: r => this.onRing(r),
       bounce: () => undefined,
     })
-    this.sim.deck = (_x, z) => { const s = -z; return this.route.segments.some(([a, b]) => s >= a && s <= b) }
-    this.shatter.deck = this.sim.deck
-    this.ballView.deck = this.sim.deck
+    // inside the tunnel: the floor, both walls and the roof turn a ball back
+    this.sim.walls = { halfW: TUNNEL_HALF_W, roof: TUNNEL_H, inside: z => -z > R.tunnelStartS && -z < R.tunnelEndS }
     this.sim.onExpire = (p, v) => this.ballView.settle(p, v)
     scene.add(view.camera)
-    this.sky.refreshEnv(true)
     this.shatter.setEnv(this.mats.env)
-    // shards kept the first, disposed map; the glossy rooms and sky blocks reflect the realm's sky too
-    const glossy = (env: THREE.Texture | null) => { for (const m of [this.realms.mat, this.scenery.blockMat]) { if (!m.envMap !== !env) m.needsUpdate = true; m.envMap = env } }
-    glossy(this.mats.env)
-    this.sky.onEnv = env => { this.shatter.setEnv(env); glossy(env) }
+    // the title prism hangs in the first frame of the flight, 44 m down its line of sight
+    // (a little below the frame's centre, between the subtitle and Play), its end face square to the lens
+    const p0 = new THREE.Vector3(...FLIGHT[0].p), l0 = new THREE.Vector3(...FLIGHT[0].l)
+    const basis = new THREE.Matrix4().lookAt(p0, l0, new THREE.Vector3(0, 1, 0))
+    const camUp = new THREE.Vector3().setFromMatrixColumn(basis, 1)
+    this.facility.prism.position.copy(p0).addScaledVector(l0.sub(p0).normalize(), 44).addScaledVector(camUp, -2.4)
+    this.facility.prism.up.copy(camUp)
+    this.facility.prism.lookAt(p0)
     this.input = new Input(view.renderer.domElement, this)
     this.applyPrefs()
     view.onResize = () => this.relayout()
+    document.fonts?.addEventListener?.('loadingdone', () => this.relayout())
     this.wireUi()
     this.resetWorld()
-    view.compile() // all the programs now (some used to compile in the intro and practice)
-    // the hidden pools (shards, glitter, flashes, balls) upload behind the title, so the first break does not stall
+    view.compile()
+    // the hidden pools (shards, balls) upload behind the title, so the first break does not stall
     view.prewarm(view.scene.children.filter(o => !o.visible && !(o instanceof THREE.Group)))
-    this.warmRuns(0)
   }
 
   // ======================================================================== preferences and UI wiring
@@ -333,8 +277,7 @@ export class Game implements InputTarget {
   private wireUi(): void {
     const S = this.screens
     const on = (id: string, f: () => void) => document.getElementById(id)!.addEventListener('click', e => { e.preventDefault(); f() })
-    // gold sparks fly off the play button as it is pressed (the studio's play burst)
-    on('btn-play', () => { const r = S.play.getBoundingClientRect(); confettiBurst(r.left + r.width / 2, r.top + r.height / 2, 16); this.play() })
+    on('btn-play', () => this.play())
     on('btn-skip', () => this.skipIntro())
     on('btn-pause', () => this.togglePause())
     on('btn-voice', () => { if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
@@ -345,15 +288,15 @@ export class Game implements InputTarget {
     on('btn-replay', () => { this.resume(); if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
     on('btn-startover', () => { S.closeNow(S.pausePanel); S.openNow(S.confirmPanel) })
     on('btn-cancel', () => { S.closeNow(S.confirmPanel); if (this.phase === 'fail' && !this.paused) S.openNow(S.failPanel); else S.openNow(S.pausePanel) })
-    on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; gsap.globalTimeline.resume(); this.audio.resume(); this.toTitle() })
+    on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; this.acc = 0; gsap.globalTimeline.resume(); this.audio.resume(); this.toTitle() })
     on('btn-retry', () => this.retryRun())
-    on('btn-again', () => { confettiClear(); this.screens.hideFinal(); this.toTitle() })
+    on('btn-again', () => { this.screens.hideFinal(); this.toTitle() })
     S.resumeTap.addEventListener('click', () => this.resume())
     this.hud.boostBtn.addEventListener('click', e => { e.preventDefault(); this.useBoost() })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         if (this.phase === 'title' || this.phase === 'boot') { this.audio.suspend(); return }
-        if (!this.paused) { this.pause(true) }
+        if (!this.paused) this.pause(true)
       } else if (this.phase === 'title') this.audio.resume()
     })
   }
@@ -365,20 +308,21 @@ export class Game implements InputTarget {
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
     for (const o of this.warm) { o.reset(); o.group.visible = true }
-    this.entrance.setClosed()
-    this.demoGate.setClosed(); this.demoGate.showDisks(false); this.demoGate.setMarks(true)
-    for (const g of this.gates) { g.setClosed(); g.showDisks(false); g.setMarks(true) }
+    this.entrance.cancel(); this.entrance.setClosed()
+    this.demoGate.cancel(); this.demoGate.setClosed()
+    for (const g of this.gates) { g.cancel(); g.setClosed() }
     for (const r of this.runs) this.resetRun(r)
     this.reward.reset()
-    this.sky.glint.visible = false
-    this.sky.setScene(0, true)
+    this.lit = null
     this.view.gateBlend = 0
+    this.view.flightFov = null
   }
   private resetRun(r: RunWorld, ringEnabled = true): void {
-    for (const o of r.all) { o.reset(); o.update(-passSeconds(this.route.runs[this.runs.indexOf(r)]?.v ?? 5)) }
+    const k = this.runs.indexOf(r)
+    for (const o of r.obstacles) { o.reset(); o.update(-passSeconds(this.route.runs[k]?.v ?? 5)) }
+    for (const u of r.units) u.material.uniforms.uFocus.value = 1
     for (const c of r.crystals) c.reset()
     r.ring?.reset(ringEnabled)
-    for (const o of r.obstacles) if (o instanceof PaneObstacle) o.material.uniforms.uFocus.value = 1
   }
 
   /** stop everything that belongs to the current game (start over, play again) */
@@ -392,21 +336,25 @@ export class Game implements InputTarget {
     this.screens.killAll()
     this.hud.clearTransient()
     this.halting = false; this.halt = 1
-    this.thrown = 0; this.throwing = false; this.kick = 0; this.orbitT = 0; this.screens.failGlow(false)
+    this.kick = 0
+    this.screens.failGlow(false)
     this.audio.stopAll()
     this.music.pedal(false)
+    this.drone?.stop(); this.drone = null
     this.rules = null
   }
 
-  // ======================================================================== S01
+  // ======================================================================== S01 title
   enterTitle(): void {
     this.cancelAll()
     this.hand.stop()
-    confettiClear()
     this.resetWorld()
     this.phase = 'title'
-    this.camS = this.route.titleS
     this.move = { kind: 'hold' }
+    this.flight = new Flight(FLIGHT)
+    this.flightT = 0
+    this.flightCues.clear()
+    this.bendAmt = 0
     this.reserve = fresh(ECON)
     this.entry = fresh(ECON)
     this.solved = 0
@@ -417,27 +365,33 @@ export class Game implements InputTarget {
     this.farthest = 0
     this.firstRefill = true
     this.firstDouble = true
+    this.runHintDone = false
+    this.handUsed = false
     this.hud.visible(false)
     this.hud.setBoost(null, null, 0, 5, false)
     this.hud.voiceBtn.hidden = true
+    this.hud.count(null)
+    this.hud.setProgress(0)
     this.screens.showSkip(false)
     this.screens.showTitle()
-    if (this.audio.ctx) this.music.setMode('title', 1.5)
+    this.placeFlight(0, 1)
+    if (this.audio.ctx) { this.music.setMode('title', 1.5); this.music.machinery(true) }
   }
   private toTitle(): void {
     this.screens.closeNow(this.screens.failPanel)
     this.screens.closeNow(this.screens.pausePanel)
     this.screens.resumeTap.hidden = true
     this.paused = false
+    this.acc = 0
     this.enterTitle()
   }
 
   private startAudio(): void {
-    void this.audio.unlock().then(() => this.music.glassNote())
+    void this.audio.unlock().then(() => { this.music.glassNote(); this.music.machinery(this.phase === 'intro' || this.phase === 'title') })
     this.audio.setMuted(!this.store.prefs.sound)
   }
 
-  /** PLAY: a short glass note, then a push forward over 0.55 s straight into the mission and the practice */
+  /** Play: a short glass note, and the drone lifts off from the title frame into the opening flight */
   play(): void {
     if (this.phase !== 'title') return
     this.startAudio()
@@ -448,83 +402,103 @@ export class Game implements InputTarget {
     void this.intro(g)
   }
 
+  // ======================================================================== the opening flight, S02, S03, S04
   private async intro(g: number): Promise<void> {
-    const R = this.route
+    const reduced = Motion.reduced
+    const at = reduced ? { m: MISSION_AT.reduced, u: UNLOCK_AT.reduced, h: HUD_AT.reduced } : { m: MISSION_AT.full, u: UNLOCK_AT.full, h: HUD_AT.full }
     this.screens.showSkip(true)
-    const arrive = this.glide(this.camS, R.practiceStopS, 2.2, 0.55, 1.1, false)
-    await this.wait(0.55); if (g !== this.gen) return
-    // ---- S02 mission
-    this.music.setMode('intro', 1.5)
-    this.music.missionPulse()
-    this.hud.visible(true)
-    this.hud.gateMode(false)
-    this.hud.ammoMode('off')
-    this.hud.setProgress(0)
-    this.hud.progressVisible(false)
-    this.revealGlint()
-    const said = this.voice.say('s02Mission')
-    await this.screens.mission(Array.from({ length: 8 }, (_, i) => this.hud.facetPoint(i))); if (g !== this.gen) return
-    this.hud.progressVisible(true)
-    await said; if (g !== this.gen) return
-    // ---- S03 first hit
+    if (reduced) {
+      // reduced motion: a short fade into a short, level glide from the plaza
+      const fade = document.getElementById('fade')!
+      await new Promise<void>(res => { gsap.timeline().to(fade, { opacity: 1, duration: 0.18, ease: EASE.IN }).add(res) }); if (g !== this.gen) return
+      this.flight = new Flight(FLIGHT_REDUCED)
+      this.flightT = 0
+      this.placeFlight(0, 1)
+      gsap.to(fade, { opacity: 0, duration: 0.25, ease: EASE.OUT })
+    }
+    this.drone = this.music.drone()
+    this.music.setMode('title', 0.5)
+    const done = new Promise<void>(res => { this.move = { kind: 'flight', t: this.flightT, res } })
+    // the soundtrack builds as the drone comes down
+    void this.untilFlight(reduced ? 0.5 : 3).then(() => { if (g === this.gen) this.music.setMode('intro', reduced ? 1 : 3) })
+    // ---- S02: the mission line, eight facets light, empty and fade
+    void this.untilFlight(at.m).then(async () => {
+      if (g !== this.gen) return
+      this.music.missionPulse()
+      this.hud.visible(true)
+      this.hud.gateMode(false)
+      this.hud.ammoMode('off')
+      this.hud.setProgress(0)
+      this.hud.progressVisible(false)
+      const said = this.voice.say('s02Mission')
+      await this.screens.mission(); if (g !== this.gen) return
+      this.hud.progressVisible(true)
+      await said
+    })
+    // ---- the entrance unlocks as the drone pushes in (free: no question, no sockets)
+    void this.untilFlight(at.u).then(() => { if (g === this.gen) void this.entrance.release(reduced) })
+    // ---- the HUD settles in as the drone levels inside
+    void this.untilFlight(at.h).then(() => {
+      if (g !== this.gen) return
+      this.hud.ammoMode('on')
+      this.hud.setBalls(this.reserve.balls, 1, false)
+    })
+    await done; if (g !== this.gen) return
+    this.view.flightFov = null
+    this.drone?.stop(); this.drone = null
+    this.music.machinery(false)
+    // ---- S03: the practice pane
     this.phase = 'practice'
-    this.hud.ammoMode('on')
-    this.hud.setBalls(this.reserve.balls, 1, false)
-    void this.voice.say('s03Practice')
-    await arrive; if (g !== this.gen) return
+    this.camS = this.route.practiceStopS
+    this.move = { kind: 'hold' }
+    void this.voice.say('s03Practice', 0.4, false)
+    this.hud.instruction('s03Practice')
     this.practiceIdle = 0
-    this.handWait = 0.8
     this.practiceWaiting = true
     await new Promise<void>(res => { this.practiceDone = res }); if (g !== this.gen) return
-    await this.wait(0.5); if (g !== this.gen) return
-    // ---- S04 demo gate
+    this.hud.instruction(null)
+    await this.wait(0.6); if (g !== this.gen) return
+    // ---- S04: the demo gate
     this.phase = 'demo'
-    const demoStop = R.demoGateS - GATE_STOP
-    const toDemo = this.glide(this.camS, demoStop, 6, 0.5, 0.8, true)
-    const dur = this.move.kind === 'glide' ? this.move.g.duration : 0
-    await this.wait(Math.max(0, dur - 1.4)); if (g !== this.gen) return
-    const say = this.voice.say('s04Demo', 0.4, false) // the gate's box shows these words: no caption as well
-    await toDemo; if (g !== this.gen) return
     const m = this.demoGate
-    m.setMarks(false)
-    m.layoutDisks(this.view)
-    m.showDisks(true)
+    const toDemo = this.glide(this.camS, this.route.demoGateS - GATE_STOP, 4.6, 0.5, 0.8, true)
+    const mv = this.move as Move
+    const dur = mv.kind === 'glide' ? mv.g.duration : 0
+    await this.wait(Math.max(0, dur - 1.2)); if (g !== this.gen) return
+    const say = this.voice.say('s04Demo', 0.4, false) // the wall shows these words: no caption as well
+    await toDemo; if (g !== this.gen) return
+    m.lock()
+    this.music.mech('latch', 0, true, 0.6)
     this.overlay.mount(null, -1)
-    this.overlay.onFigures = o => m.setBlocks(this.view, o)
     this.overlay.layout(this.view, m)
+    m.showSockets(true)
+    this.lit = { wall: m, light: 1, done: 0 }
     await this.overlay.introduce(); if (g !== this.gen) return
     await say; if (g !== this.gen) return
-    // the hand presses the middle disk, and its press sends a neutral demonstration shot there in 0.3 s
-    const at = m.disks[1].group.getWorldPosition(new THREE.Vector3())
-    const sp = this.view.project(at)
-    await new Promise<void>(res => { void this.hand.tap(sp.x, sp.y, 1, () => this.guidedShot(at, 0.3, () => res())) }); if (g !== this.gen) return
-    this.pressDisk(m, 1)
+    // the hand presses the middle switch; its press sends one free guided shot there (0.3 s); no progress
+    const key = m.keyWorld(1, new THREE.Vector3())
+    const sp = this.overlay.switchPoint(1) ?? this.view.project(key)
+    await new Promise<void>(res => { void this.hand.tap(sp.x, sp.y, 1, () => this.guidedShot(key, 0.3, () => res())) }); if (g !== this.gen) return
+    m.press(1)
     this.overlay.pressVisual(1)
-    await this.wait(0.3); if (g !== this.gen) return
-    await this.overlay.retract(m); if (g !== this.gen) return
-    this.overlay.unmount()
-    m.showDisks(false)
-    m.setMarks(true)
+    this.music.mech('latch', 0, true, 0.5)
+    await this.wait(0.35); if (g !== this.gen) return
+    void this.overlay.retract()
     await this.openGate(m); if (g !== this.gen) return
+    this.overlay.unmount()
     void this.warmup(g)
   }
+  private untilFlight(t: number): Promise<void> { return this.until(() => this.flightT >= t || this.phase !== 'intro') }
 
-  /** the warm-up: on along the open deck at run pace, smashing the prisms on the way, to the first real gate. Skip
-   *  intro lands here too: it skips the lessons, never the smashing */
+  /** the warm-up: on at run pace, smashing the four targets on the way, to the first real gate. Skip intro lands here
+   *  too: it skips the lessons, never the smashing */
   private async warmup(g: number): Promise<void> {
     this.screens.showSkip(false)
     this.phase = 'warmup'
     this.warmTapped = false
-    await this.glide(this.camS, this.route.gateS[0] - GATE_STOP, WARM_V, 0.8, 1.0, true); if (g !== this.gen) return
+    if (!this.runHintDone) this.hud.instruction('runHint')
+    await this.glide(this.camS, this.route.gateS[0] - GATE_STOP, WARM_V, 0.5, 0.8, true); if (g !== this.gen) return
     void this.gateStage(0, g)
-  }
-
-  private revealGlint(): void {
-    const sp = this.sky.glint
-    sp.visible = true
-    const mat = sp.material as THREE.SpriteMaterial
-    gsap.fromTo(mat, { opacity: 0 }, { opacity: 1, duration: d(0.8), ease: EASE.OUT })
-    gsap.fromTo(sp.scale, { x: 2, y: 2 }, { x: 10, y: 10, duration: d(0.8), ease: EASE.OUT })
   }
 
   skipIntro(): void {
@@ -538,17 +512,24 @@ export class Game implements InputTarget {
     this.screens.showSkip(false)
     this.practiceWaiting = false
     this.hand.stop()
+    this.hud.instruction(null)
     const fade = document.getElementById('fade')!
     gsap.timeline()
       .to(fade, { opacity: 1, duration: d(0.2), ease: EASE.IN })
       .add(() => {
         if (g !== this.gen) return
         this.sim.clear(); this.shatter.clear(); this.ballView.clearRest()
-        this.practice.units[0].intact = false
-        this.practice.group.visible = false
+        this.practice.unit.intact = false
+        this.practice.unit.visual.visible = false
         for (const o of this.warm) { o.reset(); o.group.visible = true }
         this.entrance.setOpen()
-        this.demoGate.showDisks(false); this.demoGate.setMarks(true); this.demoGate.setOpen()
+        this.demoGate.setOpen()
+        this.lit = null
+        this.drone?.stop(); this.drone = null
+        this.music.machinery(false)
+        this.music.setMode('intro', 0.6)
+        this.view.flightFov = null
+        this.bendAmt = 1
         this.camS = this.route.demoGateS - GATE_STOP // before the open demo gate: the warm-up runs from here
         this.move = { kind: 'hold' }
         this.view.gateBlend = 0
@@ -559,9 +540,6 @@ export class Game implements InputTarget {
         this.hud.setBalls(this.reserve.balls, 1, false)
         this.hud.progressVisible(true)
         this.hud.setProgress(0)
-        this.sky.glint.visible = true
-        ;(this.sky.glint.material as THREE.SpriteMaterial).opacity = 1
-        this.sky.glint.scale.setScalar(10)
         this.placeCamera()
         void this.warmup(g)
       })
@@ -573,29 +551,30 @@ export class Game implements InputTarget {
     for (const p of [this.screens.failPanel, this.screens.pausePanel, this.screens.confirmPanel]) this.screens.closeNow(p)
     this.screens.hideFinal()
     this.paused = false
+    this.acc = 0
     gsap.globalTimeline.resume()
     this.enterTitle()
     if (to.kind === 'title') return
+    this.view.flightFov = null
     this.startAudio()
+    this.music.machinery(false)
     const g = ++this.gen
     void this.screens.hideTitle()
     const k = to.kind === 'finale' ? 7 : to.k
-    this.sky.glint.visible = true
-    ;(this.sky.glint.material as THREE.SpriteMaterial).opacity = 1
-    this.sky.glint.scale.setScalar(10)
     this.reserve = { ...fresh(ECON), balls: 'balls' in to && to.balls !== undefined ? to.balls : 60 }
     this.entry = { ...this.reserve }
     this.solved = to.kind === 'gate' ? (1 << k) - 1 : to.kind === 'finale' ? 255 : (1 << (k + 1)) - 1
-    this.firstTry = this.solved & 0b01011011 // a mix of gold and helped facets for the finale preview
-    this.practice.units[0].intact = false
-    this.practice.group.visible = false
+    this.firstTry = this.solved & 0b01011011 // a mix of first-time and helped facets for the finale preview
+    this.practice.unit.intact = false
+    this.practice.unit.visual.visible = false
     this.clearWarm()
     this.entrance.setOpen()
     this.demoGate.setOpen()
     for (let i = 0; i < (to.kind === 'gate' ? k : k + 1); i++) this.gates[i].setOpen()
+    this.bendAmt = 1
+    this.runHintDone = true
     this.camS = this.route.gateS[k] - GATE_STOP
     this.farthest = this.camS
-    this.sky.setScene(k, true)
     this.hud.visible(true)
     this.hud.progressVisible(true)
     this.hud.setProgress(this.solved)
@@ -611,12 +590,13 @@ export class Game implements InputTarget {
   // ======================================================================== S03 practice
   private practiceTap(x: number, y: number): void {
     if (!this.practiceWaiting) return
-    const p = this.view.unprojectToZ(x, y, -this.route.practicePaneS)
-    if (!insideShape(this.practice.units[0].shape!, p.x, p.y - 1.41)) return // only the prism accepts the free throw
+    const unit = this.practice.unit
+    const p = this.view.unprojectToZ(x, y, unit.box.cz)
+    const l = boxLocal(p.x, p.y, p.z, unit.box)
+    if (!insideShape(unit.shape, l[0], l[1], 0.15)) return // only the pane accepts the free throw
     this.practiceWaiting = false
     this.hand.stop()
-    this.practice.material.uniforms.uSweep.value = -99
-    const unit = this.practice.units[0]
+    unit.material.uniforms.uSweep.value = -99
     const from = this.muzzle(new THREE.Vector3())
     this.audio.play('throw', { gain: 0.7, pan: 0.25 })
     const g = this.gen
@@ -630,9 +610,10 @@ export class Game implements InputTarget {
   }
 
   // ======================================================================== gates
+  /** a gate's phases after the approach: lock -> reveal -> answer (-> wrong ...) -> correct -> release -> pass */
   private async gateStage(k: number, g: number): Promise<void> {
     const gate = LEVELS.gates[k]
-    const model = this.gates[k]
+    const wall = this.gates[k]
     this.phase = 'gate'
     this.curGate = k
     this.wrongCount = 0
@@ -643,144 +624,144 @@ export class Game implements InputTarget {
     this.move = { kind: 'hold' }
     this.music.run = -1
     this.music.setMode(k === 7 ? 'hush' : 'think', k === 7 ? 1.2 : 1.5)
+    this.hud.instruction(null)
+    // ---- 1 approach and lock: at rest, the latches engage; the camera is level and still
+    this.view.gateBlend = 1
+    this.placeCamera()
+    wall.lock()
+    this.music.mech('latch', 0, true, 0.7)
     this.hud.gateMode(true)
     this.hud.runBar(false)
-    this.view.gateBlend = 1
-    this.view.updateFov()
-    this.placeCamera()
-    model.setMarks(false)
-    model.layoutDisks(this.view)
-    model.showDisks(true)
-    // the answers arrive one by one, 0.24 s apart, each with a rising chime
-    model.popDisks(0.55)
-    for (let i = 0; i < 3; i++) this.audio.synth('gem', { when: this.audio.now + 0.55 + i * 0.24, k: 1 + i * 2, gain: 0.7 })
+    this.hud.count('gate', k + 1, 8)
+    // ---- 2 reveal: the words and sockets laid out on the wall from one projection; the cells light up
     this.overlay.mount(gate, k)
-    this.overlay.onFigures = o => model.setBlocks(this.view, o)
     this.overlay.onPick = i => this.pick(i)
-    this.overlay.layout(this.view, model)
+    this.overlay.layout(this.view, wall)
+    wall.showSockets(true)
+    this.lit = { wall, light: 1, done: 0 }
     this.music.arrive()
+    for (let i = 0; i < 3; i++) this.audio.synth('gem', { when: this.audio.now + 0.35 + i * 0.12, k: 1 + i * 2, gain: 0.45 })
     await this.overlay.introduce(); if (g !== this.gen) return
     this.warmRuns(k) // calm: the player reads the question (gate k opens into run k)
     this.voice.preload(gate.hints[0], gate.hints[1], PRAISE[this.praiseN % PRAISE.length])
     this.hud.voiceBtn.hidden = false
-    // the switches answer as soon as the panel is up (no dead taps); picking one cuts the narration short
-    const asked = this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
+    // ---- 3 answer: the switches answer as soon as the words are up; picking one cuts the narration short
+    void this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
     this.overlay.enable(true)
-    void asked.then(() => this.nudgeIdle(k, g))
-  }
-
-  /** nobody has picked for a while: every answer still open swells together with a soft bloop (5 s after the line,
-   *  then every 6 s, three times at most; it never points at the right one and never repeats the voice) */
-  private async nudgeIdle(k: number, g: number): Promise<void> {
-    const a = this.attempt
-    for (let n = 0; n < 3; n++) {
-      await this.wait(n ? 6 : 5)
-      if (g !== this.gen || this.attempt !== a || this.phase !== 'gate' || this.curGate !== k || !this.overlay.isEnabled) return
-      this.gates[k].pulseDisks(this.overlay.ruledOut)
-      this.audio.synth('bloop', { gain: 0.6 })
-    }
   }
 
   /** keys 1/2/3 (held-key repeats are dropped by the input layer) */
   answer(i: number): void { if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i) }
 
-  /** one answer attempt: lock synchronously, one free guided ball over 300 ms, judged once at impact */
+  /** one answer attempt: inputs lock in the same tick, one free guided ball over 300 ms, judged once at impact */
   private pick(i: number): void {
     if (this.phase !== 'gate' || !this.overlay.canPick(i) || this.paused) return
     this.overlay.enable(false) // locked at once: double taps, touch + key together and repeats do nothing
     const attempt = ++this.attempt
     this.voice.cancel()
-    const k = this.curGate, model = this.gates[k], g = this.gen
-    // the next attempt starts: the old amber mark goes; the hint text stays until it is replaced
+    const k = this.curGate, wall = this.gates[k], g = this.gen
     this.overlay.clearWrong()
-    model.tintDisks(null)
-    for (const j of this.overlay.ruledOut) model.greyDisk(j)
     this.audio.play('throw', { gain: 0.7, pan: 0.25 })
-    this.guidedShot(model.disks[i].group.getWorldPosition(new THREE.Vector3()), 0.3, () => {
+    this.guidedShot(wall.keyWorld(i, new THREE.Vector3()), 0.3, () => {
       if (g === this.gen && attempt === this.attempt && this.phase === 'gate' && this.curGate === k) void this.judge(k, i, g, attempt)
     })
   }
 
   private async judge(k: number, i: number, g: number, attempt: number): Promise<void> {
     const gate: GateData = LEVELS.gates[k]
-    const model = this.gates[k]
+    const wall = this.gates[k]
     const live = () => g === this.gen && attempt === this.attempt
-    this.pressDisk(model, i)
+    wall.press(i)
     if (i !== gate.correctIndex) {
-      // a mistake: the gate stays shut and the camera stays still; no stock, progress or restart change
+      // ---- 4 wrong: the key turns amber and sinks, it stays disabled; "Try again." and the next hint take the top
+      // line from the question, which comes back once the hint has been read; a geometric cue on the drawing (stronger
+      // the second time, never the answer). No penalty: nothing else changes
       this.wrongCount++
       this.rightRun = 0
       const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
+      wall.setKey(i, 'wrong')
       this.overlay.wrong(i)
-      model.tintDisks(TRY_AGAIN, i)
       this.audio.synth('wrong')
-      model.wobble(i)
-      // "Try again." shows at once; the hint's words light up as they are spoken, and the marks start on their words
       const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
       const light = this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint', lead)
-      this.overlay.hintMarks((w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
-      const said = this.voice.say(hk, 0.4, false, light) // the words are in the strip: no caption
+      this.overlay.hintMarks(this.wrongCount > 1, (w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
+      // the words are on the wall: no caption. Spoken or silent (then it waits a reading time), the hint holds 1.6 s
+      // more before the question returns, unless the player has already tried again
+      void this.voice.say(hk, 0.4, false, light).then(() => this.wait(1.6))
+        .then(() => { if (live() && this.phase === 'gate') this.overlay.showQuestion() })
       await this.wait(0.4); if (!live()) return
-      this.overlay.enable(true) // the hint stays visible
-      void said.then(() => this.nudgeIdle(k, g))
+      this.overlay.enable(true)
       return
     }
-    // correct: green check in 160 ms, praise in the strip (well done, amazing work, great job in turn), one facet
+    // ---- 5 correct: the key turns mint and stands forward in 160 ms, the relationship animates, then the compact working; one facet;
+    // +3 first time or +1 after a hint; the praise in turn. No modal: it all happens on the wall
+    wall.setKey(i, 'right')
     this.overlay.right(i)
-    model.tintDisks(RIGHT, i)
-    for (const j of this.overlay.ruledOut) model.greyDisk(j)
+    for (let j = 0; j < 3; j++) if (j !== i && !this.overlay.ruledOut.has(j)) wall.setKey(j, 'out')
     if (this.wrongCount === 0) { this.firstTry |= 1 << k; this.rightRun++ }
-    // the chime climbs with every first-try answer in a row
     this.audio.synth('right', { k: Math.max(0, this.rightRun - 1) })
     this.music.success(k)
-    this.overlay.successMarks()
+    this.lit = { wall, light: 1, done: 1 }
     const praise = PRAISE[this.praiseN++ % PRAISE.length]
+    const bonus = this.wrongCount === 0 ? 3 : 1
+    await this.wait(0.16); if (!live()) return
+    this.overlay.successMarks()
     const lightOk = this.overlay.message(T(praise), 'ok', 0)
     this.solved |= 1 << k
     this.hud.lightFacet(k)
     this.hud.setProgress(this.solved)
-    const bonus = this.wrongCount === 0 ? 3 : 1
     this.reserve = { ...this.reserve, balls: Math.min(9999, this.reserve.balls + bonus) }
-    // the reward rises from the switch that earned it, clear of the diagram
-    const sw = this.overlay.switches[i]?.getBoundingClientRect()
-    if (sw) confettiBurst(sw.left + sw.width / 2, sw.top + sw.height / 2, this.wrongCount === 0 ? 40 : 22)
-    this.hud.plus(bonus, sw ? sw.left + sw.width / 2 : this.view.width / 2, sw ? sw.top - 8 : this.view.height * .8, 'crystal')
-    this.audio.synth('badge', { when: this.audio.now + 0.35, gain: 0.8 })
-    // finish the success moment and the spoken line (which has its own bounded fallback), then hold 500 ms
-    // with narration off or muted there is nothing to finish: a short read of the strip instead of a silent wait
     const said = this.voice.say(praise, 0.2, false, lightOk)
-    await (this.voice.enabled && !this.audio.muted ? Promise.all([said, this.wait(CONFIRM_SEC)]) : this.wait(SILENT_READ_SEC)); if (!live()) return
-    this.sky.bakeEnv(k) // the next realm's reflections, baked while nothing moves (passInto / finale ease to k)
+    // the praise holds the top line for a moment, then gives way to the compact working
+    void this.wait(1.1).then(() => { if (live()) this.overlay.working(gate.working.map(w => T(w))) })
+    // hold for the longer of the proof and the praise, then 500 ms
+    await (this.voice.enabled && !this.audio.muted ? Promise.all([said, this.wait(PROOF_SEC)]) : this.wait(Math.max(PROOF_SEC, SILENT_READ_SEC))); if (!live()) return
     await this.wait(0.5); if (!live()) return
     this.hud.voiceBtn.hidden = true
-    await this.overlay.retract(model); if (!live()) return
+    // ---- 6 release: the words leave, the switches withdraw, the light runs into the latches, the mass moves
+    void this.overlay.retract()
+    if (k === 7) this.music.setMode('hush', 0.5)
+    await this.openGate(wall); if (!live()) return
     this.overlay.unmount()
-    model.showDisks(false)
-    model.setMarks(true)
-    if (k === 7) { this.music.setMode('hush', 0.5); await this.wait(0.5); if (!live()) return }
-    await this.openGate(model); if (!live()) return
+    // ---- 7 pass: only once every moving part is clear of the drone's corridor
     if (k < 7) void this.passInto(k, g, false)
     else void this.finale(g)
   }
 
-  /** upload runs k and k + 1 (room and machines) ahead of time: a room appears all at once 130 m before its run,
-   *  in the middle of the run before, so it is warmed at the gate before that */
+  /** upload runs k and k + 1 ahead of time (at the gate before them, while the player reads) */
   private warmRuns(k: number): void {
-    for (const r of [k, k + 1]) if (r < this.runs.length) this.view.prewarm([this.realms.worldGroup(r), this.runs[r].group])
+    for (const r of [k, k + 1]) if (r < this.runs.length) this.view.prewarm([this.runs[r].group])
   }
 
-  private pressDisk(model: GateModel, i: number): void {
-    const face = model.disks[i].face
-    gsap.timeline().to(face.position, { z: -0.1, duration: 0.08, ease: EASE.OUT }).to(face.position, { z: 0, duration: 0.16, ease: EASE.OUT })
+  /** release a wall and wait until its tiles have all gone and the corridor is clear */
+  private async openGate(wall: GateWall): Promise<void> {
+    await wall.release(Motion.reduced)
+    await this.until(() => wall.verifyClear())
+    if (this.lit?.wall === wall) this.lit = null
   }
-  private async openGate(model: GateModel): Promise<void> {
-    this.audio.play('slide', { gain: 0.6 })
-    await model.open()
-    if (!model.verifyOpen()) console.warn('[gate] the door is still in the passage after opening')
+  /** each release phase has its own sound (the entrance's are lower and quieter); the crystal wall leaves to a
+   *  cascade of glass notes over its own move time, climbing for walls that open upward */
+  private gateSound(w: GateWall, p: GatePhase): void {
+    if (this.phase === 'title') return
+    const quiet = w === this.entrance ? 0.6 : 1
+    const rel = w === this.entrance ? ENTRANCE_RELEASE : w === this.demoGate ? DEMO_RELEASE : LEVELS.gates[this.gates.indexOf(w)]?.release ?? DEMO_RELEASE
+    const sec = Motion.reduced ? Math.min(0.9, rel.sec) : rel.sec
+    switch (p) {
+      case 'withdraw': if (w !== this.entrance) this.music.mech('servo', 0, true, quiet); break
+      case 'trace': if (w !== this.entrance) this.music.mech('trace', 0, true, quiet); break
+      case 'unlatch': this.music.mech('latch', 0, true, quiet); break
+      case 'move': {
+        this.music.mech('shimmer', sec, rel.dir === 'up', quiet)
+        for (let i = 0; i < 6; i++) this.audio.synth('gem', { when: this.audio.now + (i * sec) / 7, k: rel.dir === 'up' ? i : 5 - i, gain: 0.32 * quiet })
+        break
+      }
+      case 'open': this.music.mech('settle', 0, true, quiet * 0.8); break
+      default: break
+    }
   }
 
   // ======================================================================== runs
-  /** from rest at a gate stop: ease forward 0.5 s, cruise through the gate; the run clock is 0 at the threshold */
+  /** from rest at a gate stop: accelerate 0.5 s, cruise through the opening; the run clock is 0 at the threshold */
   private async passInto(k: number, g: number, retry: boolean): Promise<void> {
     const run = this.route.runs[k]
     this.phase = 'run'
@@ -790,11 +771,12 @@ export class Game implements InputTarget {
     this.runT = -this.passDur
     this.runReal = 0
     this.halt = 1; this.halting = false
-    this.thrown = 0; this.throwing = false; this.kick = 0; this.orbitT = 0; this.screens.failGlow(false)
+    this.kick = 0
+    this.screens.failGlow(false)
     if (!retry) { this.entry = { ...this.reserve }; this.runFails = 0 }
     this.rules = startRun(retry ? { ...ECON, checkpointRetryFloor: this.retryFloor() } : ECON, { ...this.entry }, retry)
     const topUp = this.rules.snapshot().balls - this.entry.balls
-    if (topUp > 0 && !retry) this.hud.plus(topUp, this.view.width / 2, 96, 'crystal')
+    if (topUp > 0 && !retry) this.hud.plus(topUp, this.view.width * 0.12, 110, 'crystal')
     this.prevActive = this.rules.snapshot().active
     this.flowFresh = false
     const rw = this.runs[k]
@@ -803,14 +785,15 @@ export class Game implements InputTarget {
     this.hud.gateMode(false)
     this.hud.ammoMode('on')
     this.hud.resetLow()
+    this.hud.count('run', k + 1, 7)
     this.syncHud(false)
     this.hud.runBar(true, 0)
     this.music.run = k
-    this.music.setMode('travel', 1.6)
+    this.music.setMode(k === 6 ? 'intro' : 'travel', 1.6) // Run 07 is quiet
     this.railSign = rw.obstacles.map(() => 0)
+    this.railX = rw.obstacles.map(o => o.x())
+    if (!this.runHintDone) this.hud.instruction('runHint')
     await this.until(() => this.runT >= 0); if (g !== this.gen) return
-    // the threshold: colours ease over 1.2 s
-    this.sky.setScene(k)
     if (k === 6) this.music.pedal(true)
     this.startHums(k)
   }
@@ -823,6 +806,13 @@ export class Game implements InputTarget {
     void this.gateStage(k + 1, this.gen)
   }
 
+  /** is any intact glass of run k within reach of the drone at course distance s (its volume plus a margin)? */
+  private glassAt(k: number, s: number): boolean {
+    for (const u of this.runs[k]?.units ?? []) if (u.intact && sphereBox(0, EYE, -s, PLAYER_R + 0.35, u.body)) return true
+    return false
+  }
+
+  /** out of balls: the run eases to rest, the edges shade deep navy, the result band rises (the camera stays put) */
   private fail(): void {
     if (this.phase !== 'run') return
     this.phase = 'fail'
@@ -833,15 +823,11 @@ export class Game implements InputTarget {
     this.music.pedal(false)
     this.hud.runBar(false)
     const g = this.gen
-    // the run eases to rest (350 ms) and the screen edges shade deep navy; the camera lifts out into the game view, and the result
-    // shows as it settles
-    this.throwSide = Math.random() < 0.5 ? -1 : 1
     this.screens.failGlow(true)
     void this.wait(0.35).then(() => {
       if (g !== this.gen) return
-      this.throwing = !Motion.reduced
-      this.audio.play('bump', { gain: 0.6, rate: 0.7 })
-      return this.wait(Motion.reduced ? 0.1 : 0.9)
+      this.audio.play('bump', { gain: 0.5, rate: 0.7 })
+      return this.wait(Motion.reduced ? 0.1 : 0.5)
     }).then(() => {
       if (g !== this.gen) return
       const best = this.store.reach(this.farthest)
@@ -849,13 +835,14 @@ export class Game implements InputTarget {
     })
   }
 
-  /** Retry run: the same run from its gate, with max(retry floor, entry stock), one ball per tap and the entry layout;
-   *  the floor rises 15 balls with every loss in a row (20, 35, 50 ... 80) */
+  /** Retry run: the same run from its gate, deterministic (the same layout and timings), with max(retry floor, entry
+   *  stock); the floor rises 15 balls with every loss in a row (20, 35, 50 ... 80) */
   retryRun(): void {
     if (this.phase !== 'fail') return
     const k = this.runIdx
     this.screens.closeNow(this.screens.failPanel)
-    this.thrown = 0; this.throwing = false; this.kick = 0; this.orbitT = 0; this.screens.failGlow(false)
+    this.kick = 0
+    this.screens.failGlow(false)
     const g = ++this.gen
     this.waits.clear()
     this.voice.cancel()
@@ -867,9 +854,8 @@ export class Game implements InputTarget {
         this.sim.clear(); this.shatter.clear(); this.ballView.clearRest()
         this.resetRun(this.runs[k], this.entry.bank === null)
         this.gates[k].setOpen()
-        if (this.gates[k + 1]) this.gates[k + 1].setClosed()
+        if (this.gates[k + 1]) { this.gates[k + 1].cancel(); this.gates[k + 1].setClosed() }
         this.camS = this.route.gateS[k] - GATE_STOP
-        this.sky.setScene(k, true)
         this.view.gateBlend = 1
         this.reserve = { ...this.entry }
         this.placeCamera()
@@ -889,16 +875,15 @@ export class Game implements InputTarget {
     this.move = { kind: 'finale' }
     this.hud.ammoMode('off')
     this.hud.gateMode(false)
+    this.hud.count(null)
     this.hud.progressVisible(true)
     this.music.setMode('finale', 1.6)
+    // through the last threshold first
     await this.until(() => this.finaleT >= 0); if (g !== this.gen) return
-    // 0-1.6 s: the glint grows into the prism; wind softens into a warm chord
-    this.sky.setScene(7)
     this.reward.grow()
     this.music.finaleChord()
-    gsap.to(this.sky.glint.material as THREE.SpriteMaterial, { opacity: 0, duration: d(1.6), ease: 'power1.in' })
     await this.until(() => this.finaleT >= 1.6); if (g !== this.gen) return
-    // 1.6-2.6 s: eight facets to their sockets, one every 115 ms
+    // the eight facets gather into the prism from the top centre, one every 115 ms
     this.audio.play('prism', { bus: 'ui', gain: 0.9 })
     const camZ = this.view.camera.position.z
     for (let i = 0; i < 8; i++) {
@@ -909,50 +894,31 @@ export class Game implements InputTarget {
     }
     await this.until(() => this.finaleT >= 2.6); if (g !== this.gen) return
     this.reward.lock()
-    // the facets fold home: a chime, a warm flash and three bursts of glints round the prize
     this.audio.synth('badge')
-    this.celebrate()
     await this.until(() => this.finaleT >= 3.4); if (g !== this.gen) return
     this.hud.visible(false)
     this.screens.finalText()
     this.store.reach(this.farthest)
     void this.voice.say('s20Voice', 0, false)
-    // the result, with no words: eight facets (gold where the answer was right first time, one rising chime each),
-    // the balls kept count up, then three stars (all eight first time: 3; five or more: 2; else 1) and a confetti rain
+    // stars: 1 for completing, 2 for five to seven right first time, 3 for all eight
     let first = 0
     for (let i = 0; i < 8; i++) if (this.firstTry & (1 << i)) first++
     const stars = first === 8 ? 3 : first >= 5 ? 2 : 1
+    await this.wait(0.9); if (g !== this.gen) return
     await this.screens.finalResult(this.reserve.balls, this.firstTry, stars, {
-      onFacet: (i, gold) => this.audio.synth('gem', { k: gold ? i + 2 : i, gain: 0.7 }),
-      onTick: () => this.audio.synth('tick', { gain: 0.6 }),
-      onTotal: () => { this.audio.synth('right'); this.celebrate(1) },
+      onFacet: (i, gold) => this.audio.synth('gem', { k: gold ? i + 2 : i, gain: 0.6 }),
+      onTick: () => this.audio.synth('tick', { gain: 0.5 }),
+      onTotal: () => this.audio.synth('right'),
       onStar: (i, on) => { if (on) this.audio.synth('star', { k: i }) },
     })
     if (g !== this.gen) return
-    confettiRain(90)
-    this.audio.synth('badge', { gain: 0.9 })
-    await this.wait(0.6); if (g !== this.gen) return
-    this.audio.synth('bloop')
+    await this.wait(0.4); if (g !== this.gen) return
     this.screens.finalButton()
     this.music.setMode('title', 3)
   }
 
-  /** bursts of gold and cyan glints round the prize (n bursts, 0.18 s apart) and a warm flash */
-  private celebrate(n = 3): void {
-    if (Motion.reduced) return
-    const at = this.reward.group.position
-    const cols = [new THREE.Color('#FFD27A'), new THREE.Color('#9BF3FF'), new THREE.Color('#FFFFFF')]
-    for (let i = 0; i < n; i++) {
-      gsap.delayedCall(i * 0.18, () => {
-        this.shatter.sparkle(at.clone().add(_burst.set((i - 1) * 0.5, 0, 0.3)), _burstPush.set((i - 1) * 1.5, 2.2, 1.2), 60, cols[i % cols.length])
-      })
-    }
-    const fl = document.getElementById('fade')
-    if (fl) { fl.classList.add('fade--warm'); gsap.fromTo(fl, { opacity: 0.35 }, { opacity: 0, duration: 0.5, ease: 'power2.out', onComplete: () => fl.classList.remove('fade--warm') }) }
-  }
-
   // ======================================================================== shooting
-  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' }
+  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' }
 
   /** a warm-up throw: free (the ball count carries into Gate 1 untouched), at most one every 0.2 s */
   private warmTap(x: number, y: number): void {
@@ -964,7 +930,7 @@ export class Game implements InputTarget {
     this.sim.spawn(this.muzzle(new THREE.Vector3()), this.aim(x, y, new THREE.Vector3()), false)
     this.audio.play('throw', { gain: 0.65, pan: 0.25, rate: 0.97 + Math.random() * 0.06 })
   }
-  private clearWarm(): void { for (const o of this.warm) { o.units[0].intact = false; o.group.visible = false } }
+  private clearWarm(): void { for (const o of this.warm) { o.unit.intact = false; o.unit.visual.visible = false } }
   tap(x: number, y: number): void {
     if (this.paused) return
     if (this.phase === 'practice') { this.practiceIdle = 0; this.practiceTap(x, y); return }
@@ -991,40 +957,59 @@ export class Game implements InputTarget {
   }
 
   /** launch velocity: converge on the tapped ray at 8 m, or on the first target it meets (out to 40 m), lifted for
-   *  gravity. The ray is the one drawn on screen: on a curving course it is walked in 1 m steps and each step is
-   *  mapped back onto the straight course where the simulation lives. */
+   *  gravity, so the ball lands where the reticle (or the finger) is. The ray is the one drawn on screen: on a curving
+   *  course it is walked in 1 m steps and each step is mapped back onto the straight course where the simulation
+   *  lives. A moving part is led: the ball goes to the tapped point of that part where the part will be when the ball
+   *  arrives (the sim then sweeps the real moving shape at contact). */
   aim(x: number, y: number, out: THREE.Vector3): THREE.Vector3 {
     const cam = this.view.camera
     this.ray.setFromCamera(_ndc.set((x / this.view.width) * 2 - 1, -(y / this.view.height) * 2 + 1), cam)
     const o = this.ray.ray.origin, dir = this.ray.ray.direction, camZ = cam.position.z
     const at = (t: number, v: THREE.Vector3) => this.bend.unapply(v.copy(dir).multiplyScalar(t).add(o), camZ)
     let D = -1
+    let hit: GlassUnit | null = null
     for (let t0 = 0; t0 < 40 && D < 0; t0 += 1) {
       const a = at(t0, _a), b = at(t0 + 1, _b)
-      let best = 2
+      let best = 2, bu: GlassUnit | null = null
       for (const u of this.sim.units) {
         if (!u.intact) continue
         const h = sweepBox(a.x, a.y, a.z, b.x, b.y, b.z, 0, u.box)
-        if (h) best = Math.min(best, h.t)
+        if (h && h.t < best) { best = h.t; bu = u }
       }
       for (const c of this.sim.crystals) {
         if (!c.alive) continue
         const p = c.group.position
         const t = sweepSphere(a.x, a.y, a.z, b.x, b.y, b.z, p.x, p.y, p.z, c.radius)
-        if (t !== null) best = Math.min(best, t)
+        if (t !== null && t < best) { best = t; bu = null }
       }
-      if (best <= 1) D = Math.max(1.5, t0 + best)
+      if (best <= 1) { D = Math.max(1.5, t0 + best); hit = bu }
     }
-    if (D < 0 || D > 40) D = 8
+    if (D < 0 || D > 40) { D = 8; hit = null }
     const from = this.muzzle(_m)
     const target = at(D, _t)
+    if (hit) this.lead(hit, target, from)
     const tau = target.distanceTo(from) / LAUNCH_SPEED
     target.y += 0.5 * GRAVITY * tau * tau
     return out.copy(target).sub(from).normalize().multiplyScalar(LAUNCH_SPEED)
   }
+  /** move an aim point on a part of the live run to where that point of the part will be when a ball from `from`
+   *  gets there (three refinements; the course clock runs slower in Focus and while easing to rest) */
+  private lead(u: GlassUnit, target: THREE.Vector3, from: THREE.Vector3): void {
+    if (this.phase !== 'run' || !this.rules) return
+    const rw = this.runs[this.runIdx]
+    if (!rw || !rw.units.includes(u)) return
+    const L = boxLocal(target.x, target.y, target.z, u.box)
+    const rate = (this.rules.snapshot().active === 'focus' ? 0.55 : 1) * this.halt
+    for (let i = 0; i < 3; i++) {
+      const tau = target.distanceTo(from) / LAUNCH_SPEED
+      const b = u.owner.boxAt(u, this.runT + tau * rate, _lead)
+      target.set(b.cx + b.ux * L[0] + b.vx * L[1] + b.wx * L[2], b.cy + b.uy * L[0] + b.vy * L[1] + b.wy * L[2], b.cz + b.uz * L[0] + b.vz * L[1] + b.wz * L[2])
+    }
+  }
   private muzzle(out: THREE.Vector3): THREE.Vector3 { this.view.camera.updateMatrixWorld(); return out.copy(MUZZLE).applyMatrix4(this.view.camera.matrixWorld) }
 
-  /** a guided ball from the lower right to a point (gate switches, the practice throw, the demo) */
+  /** a guided ball from the lower right to a point (gate switches, the practice throw, the demo): free and
+   *  deterministic */
   private guidedShot(to: THREE.Vector3, dur: number, onArrive: (b: Ball) => void): void {
     this.sim.guided(this.muzzle(new THREE.Vector3()), to, dur, onArrive)
   }
@@ -1035,28 +1020,22 @@ export class Game implements InputTarget {
   }
 
   // ======================================================================== contacts
-  /** the player's centre is within the prism's outline (or the unit is a plain box) */
+  /** the player's centre is within the part's outline (its empty corners let the drone through) */
   private inShape(u: GlassUnit, p: THREE.Vector3): boolean {
-    if (!u.shape) return true
     const l = boxLocal(p.x, p.y, p.z, u.body)
     return insideShape(u.shape, l[0], l[1], PLAYER_R * 0.6)
   }
-  private onGlass(u: GlassUnit, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball): 'miss' | 'bounce' | void {
-    if (u.shape) {
-      // a spinning rotor blade is a thin sliver that moves on while the ball flies: a near miss still counts
-      const l = boxLocal(at.x, at.y, at.z, u.box)
-      if (!insideShape(u.shape, l[0], l[1], u.kind === 'arm' ? ARM_HIT_MARGIN : 0.075)) return 'miss'
-    }
-    if (u.owner.absorb?.(u)) {
-      this.audio.play('bump', { gain: 0.45, rate: 1.6 })
-      return 'bounce'
-    }
+  /** a ball met a glass part's box: it breaks only if the contact is inside the part's real outline (in the part's
+   *  own frame at that moment); the hit is consumed once and the part's collider goes with it */
+  private onGlass(u: GlassUnit, at: THREE.Vector3, dir: THREE.Vector3, ball: Ball, local: number[]): 'miss' | void {
+    // (the simulation has already marked u as hit, so that it is resolved once: do not test u.intact here)
+    if (!insideShape(u.shape, local[0], local[1], BALL_R)) return 'miss'
     this.breakUnit(u, at, dir, false)
+    if (!this.runHintDone && (this.phase === 'run' || this.phase === 'warmup')) { this.runHintDone = true; this.hud.instruction(null) }
     if (ball.pulse) {
       // Burst: other live glass within 1.35 m of this contact breaks once
       for (const o of this.sim.units) {
         if (!o.intact || o === u || boxDistance(at.x, at.y, at.z, o.box) > 1.35) continue
-        o.intact = false
         const l = boxLocal(at.x, at.y, at.z, o.box)
         const cu = Math.max(-o.box.hu, Math.min(o.box.hu, l[0])), cv = Math.max(-o.box.hv, Math.min(o.box.hv, l[1]))
         const p = new THREE.Vector3(o.box.cx + o.box.ux * cu + o.box.vx * cv, o.box.cy + o.box.uy * cu + o.box.vy * cv, o.box.cz)
@@ -1074,8 +1053,7 @@ export class Game implements InputTarget {
     if (!c.alive || !this.rules) return
     c.collect()
     c.settled = true
-    // the crystal bursts into glitter in its own colour
-    this.shatter.sparkle(c.group.position, _fwd, c.kind === 'star' ? 46 : 30, (c.glow.material as THREE.SpriteMaterial).color)
+    this.shatter.sparkle(c.group.position, _fwd, 20, (c.glow.material as THREE.SpriteMaterial).color)
     const before = this.rules.volleySize()
     const n = this.rules.crystal({ id: c.id, kind: c.kind }, true)
     if (n > 0) {
@@ -1102,8 +1080,8 @@ export class Game implements InputTarget {
     this.breakUnit(u, this.view.camera.position.clone().setZ(u.box.cz), _fwd, true)
     this.audio.play('bump', { gain: 0.9 })
     this.hud.edgeHit()
-    if (!Motion.reduced) this.kick = 0.28
-    if (loss > 0) this.hud.cost(loss, this.view.width / 2, this.view.height * 0.42)
+    if (!Motion.reduced) this.kick = 0.22
+    if (loss > 0) this.hud.cost(loss, this.view.width * 0.12, 110)
     this.syncHud(true)
   }
 
@@ -1114,7 +1092,7 @@ export class Game implements InputTarget {
     this.hud.setBoost(r.bank, r.active, r.remaining, ECON.boostDurationSec, this.phase === 'run' && !r.active && r.balls > 0)
   }
 
-  // ======================================================================== hums and rail notes (sound design per run)
+  // ======================================================================== hums and rail ticks (sound per run)
   private startHums(k: number): void {
     this.stopHums()
     for (const o of this.runs[k].obstacles) if (o.kind === 'shutter' && k !== 3) this.hums.push({ o, h: this.music.hum() })
@@ -1142,6 +1120,7 @@ export class Game implements InputTarget {
   resume(): void {
     if (!this.paused) return
     this.paused = false
+    this.acc = 0 // no burst of steps for the time spent paused
     this.screens.resumeTap.hidden = true
     gsap.globalTimeline.resume()
     this.screens.close(this.screens.pausePanel)
@@ -1168,18 +1147,18 @@ export class Game implements InputTarget {
   private fixed(h: number): void {
     this.waits.update(h)
     const R = this.route
-    // ---- the free entrance opens as the camera approaches; the camera crosses only once it is clear
-    const ent = this.entrance
-    if (ent.state === 'closed' && this.phase !== 'title' && this.phase !== 'boot' && ent.s - this.camS <= ENTRANCE_TRIGGER && this.camS < ent.s) {
-      ent.open(Motion.reduced)
-      this.audio.play('slide', { gain: 0.45, rate: 1.15 })
-    }
-    ent.update(h)
     // ---- camera travel
     const m = this.move
-    if (m.kind === 'glide') {
-      const holdAt = ent.s - ENTRANCE_HOLD
-      if (ent.clear() || this.camS >= ent.s || m.g.at(m.t + h).s < holdAt) m.t += h
+    if (m.kind === 'flight') {
+      // the flight holds short of the entrance until it has opened (it always has: this is a guard)
+      const ent = this.entrance
+      const next = Math.min(this.flight.duration, this.flightT + h)
+      this.flight.at(next, _p, _l)
+      if (ent.isOpen || -_p.z < R.entranceS - 2.5 || _p.y > TUNNEL_H + 1) this.flightT = next
+      this.cueFlight()
+      if (this.flightT >= this.flight.duration) { this.move = { kind: 'hold' }; this.camS = -this.view.camera.position.z; m.res() }
+    } else if (m.kind === 'glide') {
+      m.t += h
       const st = m.g.at(m.t)
       this.camS = st.s
       if (m.toGate) this.view.gateBlend = smooth((m.t - (m.g.duration - 0.8)) / 0.8)
@@ -1190,10 +1169,14 @@ export class Game implements InputTarget {
       if (this.halting) this.halt = Math.max(0, this.halt - h / 0.35)
       const snap = this.rules?.snapshot()
       const focus = this.runT >= 0 && snap?.active === 'focus' ? 0.55 : 1
-      this.runT = Math.min(run.T, this.runT + h * focus * this.halt * (this.halting ? 1 : 1))
-      this.runReal += h
       const stop = run.gateS - GATE_STOP
-      this.camS = this.runT < 0 ? stop + launchDistance(this.runT + this.passDur, run.v) : run.gateS + runDistance(this.runT, run.v, run.T)
+      const at = (t: number) => (t < 0 ? stop + launchDistance(t + this.passDur, run.v) : run.gateS + runDistance(t, run.v, run.T))
+      const nextT = Math.min(run.T, this.runT + h * focus * this.halt)
+      // easing to rest after a fail: never into intact glass (the course's clock stops, so moving glass stops too)
+      if (this.halting && nextT > this.runT && this.glassAt(k, at(nextT))) this.halt = 0
+      else this.runT = nextT
+      this.runReal += h
+      this.camS = at(this.runT)
       this.view.gateBlend = this.runT < 0 ? 1 - smooth((this.runT + this.passDur) / 0.8) : smooth((this.runT - (run.T - 0.8)) / 0.8)
     } else if (m.kind === 'finale') {
       this.finaleT += h
@@ -1205,51 +1188,62 @@ export class Game implements InputTarget {
     const vNow = (this.camS - this.droneLastS) / h
     this.droneLastS = this.camS
     if (Math.abs(vNow) < 40) { this.droneVf += (vNow - this.droneVf) * Math.min(1, h * 8); this.droneVs += (vNow - this.droneVs) * Math.min(1, h * 1.5) }
-    if (this.phase !== 'title') this.farthest = Math.max(this.farthest, this.camS)
-    if (this.throwing) { this.thrown = Math.min(1, this.thrown + h / 1.5); if (this.thrown >= 1) this.orbitT += h }
+    if (this.phase !== 'title' && this.phase !== 'intro') this.farthest = Math.max(this.farthest, this.camS)
     if (this.kick > 0) this.kick = Math.max(0, this.kick - h)
-    this.placeCamera()
-    // ---- hazards: the current run on its clock; the next one frozen at its pass start
+    // the course's curve comes in once the drone is inside (over 1.5 s)
+    if (this.phase !== 'title' && this.phase !== 'intro') this.bendAmt = Math.min(1, this.bendAmt + h / 1.5)
+    if (this.phase === 'title' || (this.phase === 'intro' && this.flightT < this.flight.duration)) this.placeFlight(this.flightT, h)
+    else this.placeCamera()
+    // ---- the walls on the game clock; the wall being read lights up
+    this.entrance.update(h)
+    this.demoGate.update(h)
+    for (const g of this.gates) if (Math.abs(g.s - this.camS) < 160) g.update(h)
+    if (this.lit) {
+      const w = this.lit.wall, u = w.faceMat.uniforms
+      w.light += (this.lit.light - w.light) * Math.min(1, h * 3.5)
+      u.uDone.value += (this.lit.done - u.uDone.value) * Math.min(1, h * 3)
+    }
+    // ---- hazards: the current run on its clock; the next ones frozen at their pass start
     for (let k = 0; k < this.runs.length; k++) {
       const run = R.runs[k]
       const t = k === this.runIdx && (this.phase === 'run' || this.phase === 'fail') ? this.runT : k > this.runIdx ? -passSeconds(run.v) : null
       if (t === null) continue
       const rw = this.runs[k]
       if (rw.from > this.camS + 220) continue
-      for (const o of rw.all) o.update(t)
-      this.realms.tick(k, t)
+      for (const o of rw.obstacles) o.update(t)
     }
     // ---- projectiles against the live window
     const k = this.runIdx
     const active = this.phase === 'run' || this.phase === 'fail' ? k : -1
     const near = [active, active + 1].filter(i => i >= 0 && i < this.runs.length).map(i => this.runs[i])
     this.sim.units = near.flatMap(r => r.units)
-    if (this.phase === 'warmup') for (const o of this.warm) if (o.units[0].intact) this.sim.units.push(o.units[0])
+    if (this.phase === 'warmup') for (const o of this.warm) if (o.unit.intact) this.sim.units.push(o.unit)
     this.sim.crystals = active >= 0 ? this.runs[active].crystals : []
     this.sim.rings = near.flatMap(r => (r.ring ? [r.ring] : []))
-    this.sim.solids = near.flatMap(r => r.all.flatMap(o => o.solids))
-    for (const i of [active, active + 1]) if (i >= 0 && i < this.runs.length) this.sim.solids.push(...this.realms.solids(i))
-    for (const g of this.gates) if (g.state === 'closed' && Math.abs(g.s - this.camS) < 120) this.sim.solids.push(...g.solids)
-    if (this.demoGate.state === 'closed') this.sim.solids.push(...this.demoGate.solids)
+    this.sim.solids = near.flatMap(r => r.obstacles.flatMap(o => o.solids))
+    for (const g of this.gates) if (!g.isOpen && Math.abs(g.s - this.camS) < 120) this.sim.solids.push(...g.solids)
+    if (!this.demoGate.isOpen) this.sim.solids.push(...this.demoGate.solids)
+    if (this.phase === 'warmup' || this.phase === 'practice') for (const o of [this.practice, ...this.warm]) this.sim.solids.push(...o.solids)
     this.sim.step(h)
     if (this.phase === 'warmup') {
-      // a warm-up prism the camera reaches still standing breaks against it: a bump, no balls lost
+      // a warm-up target the camera reaches still standing breaks against it: a bump, no balls lost
       const cp = this.view.camera.position
       for (const o of this.warm) {
-        const u = o.units[0]
+        const u = o.unit
         if (!u.intact || !sphereBox(cp.x, cp.y, cp.z, PLAYER_R, u.body) || !this.inShape(u, cp)) continue
         this.breakUnit(u, cp.clone().setZ(u.box.cz), _fwd, true)
         this.audio.play('bump', { gain: 0.7 })
         this.hud.edgeHit()
-        if (!Motion.reduced) this.kick = 0.22
+        if (!Motion.reduced) this.kick = 0.18
       }
     }
     if (this.phase !== 'run' || !this.rules) return
     const rules = this.rules
     const rw = this.runs[k], run = R.runs[k]
-    // ---- the player's travel volume against intact glass
+    // ---- the player's travel volume against intact glass (its real outline)
     const cp = this.view.camera.position
-    for (const u of rw.units) if (u.intact && sphereBox(cp.x, cp.y, cp.z, PLAYER_R, u.body) && this.inShape(u, cp)) this.crash(u)
+    _c.set(cp.x, EYE, cp.z)
+    for (const u of rw.units) if (u.intact && sphereBox(_c.x, _c.y, _c.z, PLAYER_R, u.body) && this.inShape(u, _c)) this.crash(u)
     // ---- crystals passed uncollected break the chain
     for (const c of rw.crystals) if (c.alive && !c.settled && this.camS > c.s + 0.6) { c.settled = true; rules.crystal({ id: c.id, kind: c.kind }, false); this.syncHud(false) }
     if (this.runT >= 0 && !this.halting) {
@@ -1274,119 +1268,93 @@ export class Game implements InputTarget {
     }
   }
 
-  /** each chamber rolls the camera its own way, a little more each time (a slow sway, a long rock, a wide lean),
-   *  easing in after the gate and out before the next one, so every question is asked with a level horizon */
-  private chamberRoll(): number {
-    const k = this.runIdx, run = this.route.runs[k]
-    if (!run || this.runT <= 0) return 0
-    const t = this.runT, env = smooth(Math.min(1, t / 1.6)) * smooth(Math.min(1, Math.max(0, (run.T - t) / 1.6)))
-    const a = [0.09, 0.15, 0.22, 0.18, 0.32, 0.26, 0.4][k % 7], p = [9, 7, 11, 5.5, 12, 8, 13][k % 7]
-    return a * Math.sin((2 * Math.PI * t) / p + (k % 2 ? Math.PI : 0)) * env
+  /** the flight's cues on its own clock: the monoliths ring as the drone passes them */
+  private cueFlight(): void {
+    if (Motion.reduced) return
+    for (const [t, pan] of RESONANCE) {
+      const key = 'r' + t
+      if (this.flightT >= t && !this.flightCues.has(key)) { this.flightCues.add(key); this.music.resonance(pan) }
+    }
   }
 
-  /** the open sky: the camera makes one slow, full 360 degree barrel roll there, about ROLL_SEC long at cruising speed
-   *  (a short stretch lends it the rooms either side, through its portal walls), easing in and out, centred on the
-   *  stretch and clear of both gates, so the horizon is level at every gate; every other run rolls the other way.
-   *  Taps still aim true (they unproject through the rolled camera) */
-  private skyRoll(): number {
-    const run = this.route.runs[this.runIdx]
-    if (!run || this.runT <= 0) return 0
-    const sky = this.route.open.find(([a]) => a > run.gateS && a < run.nextGateS)
-    if (!sky) return 0
-    const minS = run.gateS + run.v, maxS = run.stopS - run.v * 1.5
-    const L = Math.min(maxS - minS, Math.max(sky[1] - sky[0], run.v * ROLL_SEC))
-    const a = Math.max(minS, Math.min(maxS - L, (sky[0] + sky[1]) / 2 - L / 2))
-    if (L <= 0 || this.camS <= a || this.camS >= a + L) return 0
-    return (this.runIdx % 2 ? -1 : 1) * Math.PI * 2 * smooth((this.camS - a) / L)
-  }
-
-  /** run failure: the game view. The camera swings up, back and out to one side round a point on the road ahead,
-   * banking through the swing and levelling out, then sways slowly while the result shows (ease in-out, 1.5 s) */
-  private placeGameView(): void {
+  /** the title frame and the opening flight: the shot's own pose and lens; the course is straight from out here */
+  private placeFlight(t: number, h: number): void {
     const cam = this.view.camera
-    const t = this.thrown, e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
-    const side = this.throwSide, sway = Math.sin(this.orbitT * 0.5)
-    const th = side * (0.36 * e + 0.05 * sway * e)
-    const R = 5 + 3.8 * e, ahead = 5
-    const back = Math.cos(th) * R - ahead
-    const s = this.camS - back
-    this.bend.update(s, false)
-    const d = Math.cos(th) * R
-    _look.set(this.bend.at(d, 0), EYE + (0.7 - EYE) * e + this.bend.at(d, 1), -(this.camS + ahead))
-    cam.position.set(Math.sin(th) * R, EYE + (4.3 - EYE) * e, -s)
-    cam.up.set(0, 1, 0)
-    cam.lookAt(_look)
-    cam.rotateZ(side * 0.22 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 0.015 * sway * e)
+    const fov = this.flight.pose(t, h, cam, Motion.reduced)
+    this.view.flightFov = this.view.flightLens(fov)
+    this.bend.update(-cam.position.z, Motion.reduced, 0)
     this.view.updateFov()
     cam.updateMatrixWorld()
+    // the drone's sound follows its speed
+    if (this.drone && h > 0) {
+      const sp = cam.position.distanceTo(_lastCam) / h
+      _lastCam.copy(cam.position)
+      this.drone.set(Math.min(1, sp / 40), 0)
+    }
   }
 
+  /** first person: 1.7 m up, level, facing along the course; a bank into bends of at most 3 degrees and a pitch of at
+   *  most 2 (none with reduced motion); no head bob, no roll at a gate */
   private placeCamera(): void {
     const cam = this.view.camera
-    let x = 0, yaw = 0, y = EYE
-    if (this.phase === 'title') {
-      // a subtle six-second idle drift
-      const a = (this.titleT / 6) * Math.PI * 2
-      x = Motion.reduced ? 0 : Math.sin(a) * 0.12
-      yaw = Motion.reduced ? 0 : Math.sin(a + 1.1) * 0.012
-      y = EYE + (Motion.reduced ? 0 : Math.sin(a * 2) * 0.02)
+    let x = 0, y = EYE, pitch = 0, roll = 0
+    const full = !Motion.reduced
+    if (full && (this.phase === 'run' || this.phase === 'warmup' || this.phase === 'finale' || this.phase === 'demo')) {
+      // the nose dips a touch as the drone speeds up and lifts as it brakes (gone at rest)
+      const f = 1 - this.view.gateBlend
+      pitch += Math.max(-0.012, Math.min(0.012, -(this.droneVf - this.droneVs) * 0.01)) * f
     }
-    let pitch = 0, roll = 0
-    if (this.thrown > 0) { this.placeGameView(); return }
-    if (this.phase === 'run' && this.runIdx >= 0 && !Motion.reduced) roll += this.chamberRoll() + this.skyRoll()
-    if (!Motion.reduced && (this.phase === 'intro' || this.phase === 'practice' || this.phase === 'demo' || this.phase === 'warmup' || this.phase === 'run' || this.phase === 'finale')) {
-      // a drone, not a runner: a slow hover on two drifting waves, a little side drift and sway, the nose dipping as
-      // it speeds up and lifting as it brakes; all of it settles to still at a gate (the question is laid out on it)
-      const t = this.waits.t, f = 1 - this.view.gateBlend
-      y += (Math.sin(t * 2.6) * 0.035 + Math.sin(t * 1.15 + 1.3) * 0.025) * f
-      x += Math.sin(t * 0.9 + 0.4) * 0.05 * f
-      roll += Math.sin(t * 1.3 + 2) * 0.012 * f
-      pitch += Math.max(-0.07, Math.min(0.07, -(this.droneVf - this.droneVs) * 0.03)) * f
-    }
-    if (this.kick > 0) {
-      // a glass hit: a quick jolt that dies away in 280 ms
-      const a = (this.kick / 0.28) * 0.045, t = this.kick * 70
-      x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.7; roll += Math.sin(t) * a * 0.5
+    if (full && this.kick > 0) {
+      // a crash: a quick, small jolt that dies away in 220 ms
+      const a = (this.kick / 0.22) * 0.03, t = this.kick * 70
+      x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.6; roll += Math.sin(t) * a * 0.4
     }
     cam.position.set(x, y, -this.camS)
-    this.bend.update(this.camS, Motion.reduced)
-    cam.rotation.set(this.bend.pitch + pitch, yaw + this.bend.yaw, this.bend.roll + roll)
+    this.bend.update(this.camS, Motion.reduced, this.bendAmt)
+    cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)), this.bend.yaw, this.bend.roll + roll)
     this.view.updateFov()
     cam.updateMatrixWorld()
   }
 
   private update(dt: number): void {
     const time = this.waits.t
-    if (this.phase === 'title') { this.titleT += dt; this.placeCamera() }
+    const cam = this.view.camera
     this.input.update(dt)
     this.voice.update(dt)
     this.hud.update(dt)
-    this.sky.update(dt, time, this.view.camera)
-    this.realms.update(this.camS, this.sky.solidColor, this.sky.glowColor, this.paused ? 0 : dt)
-    // a rush of air through every doorway between rooms
-    if (this.phase === 'run' && this.camS > this.lastCamS) {
-      for (const d of this.realms.doorways) if (d + 0.6 > this.lastCamS && d + 0.6 <= this.camS) this.audio.synth('whoosh')
-    }
-    this.lastCamS = this.camS
-    this.scenery.update(this.sky, (this.view.scene.fog as THREE.Fog).color)
-    // culling: only what is near the camera is drawn
-    const ahead = this.camS + DRAW_AHEAD
+    // the air and light: the hall while the drone is outside, then each zone's light blended across its gate
+    const hall = Math.max(smooth((cam.position.y - 4) / 30), smooth((cam.position.z - 6) / 40))
+    this.env.setHall(this.phase === 'title' || this.phase === 'intro' ? hall : 0)
+    const z = zoneAt(this.route, this.camS)
+    this.env.setZone(z.a, z.b, z.k)
+    // the facility is drawn only while the drone is outside; the tunnel only as far as the fog reaches (from the hall,
+    // only the stretch its first straight wraps)
+    const p = cam.position
+    const inTunnel = p.z < -3 && Math.abs(p.x) < TUNNEL_HALF_W + 1 && p.y < TUNNEL_H + 0.5
+    const outside = (this.phase === 'title' || this.phase === 'intro') && !inTunnel
+    this.facility.group.visible = outside
+    if (outside) this.facility.update(dt)
+    const aerial = (this.phase === 'title' || this.phase === 'intro') && this.env.hall > 0.3
+    const s = Math.max(0, -cam.position.z)
+    this.tunnel.limit(aerial ? 56 : s + DRAW_AHEAD + 30)
+    // culling: only what is near the camera is drawn; nothing of the course during the aerial shots
+    const ahead = s + DRAW_AHEAD
     for (const rw of this.runs) {
-      rw.group.visible = rw.to > this.camS - 6 && rw.from < ahead
-      if (rw.group.visible) for (const c of rw.cull) c.node.visible = c.s > this.camS - 6 && c.s < ahead
+      rw.group.visible = !aerial && rw.to > s - 6 && rw.from < ahead
+      if (rw.group.visible) for (const c of rw.cull) c.node.visible = c.s > s - 6 && c.s < ahead
     }
-    for (const g of this.gates) { g.group.visible = g.s > this.camS - 8 && g.s < ahead; g.update(dt, Motion.reduced) }
-    this.demoGate.group.visible = this.route.demoGateS > this.camS - 8
-    this.demoGate.update(dt, Motion.reduced)
-    this.entrance.group.visible = this.camS < this.entrance.s + 3
-    this.practice.group.visible = this.practice.group.visible && this.route.practicePaneS > this.camS - 8
-    for (const o of this.warm) o.group.visible = o.group.visible && o.s > this.camS - 8
-    // the warm-up's first prism: if nobody has thrown yet as it comes near, the hand taps it once
+    for (const g of this.gates) g.group.visible = !aerial && g.s > s - 8 && g.s < ahead
+    this.demoGate.group.visible = !aerial && this.route.demoGateS > s - 8
+    this.entrance.group.visible = s < this.entrance.s + 3
+    this.practice.group.visible = !aerial && this.practice.unit.visual.visible && this.route.practicePaneS > s - 8
+    for (const o of this.warm) o.group.visible = !aerial && o.unit.visual.visible && o.s > s - 8
+    this.reward.group.visible = this.reward.group.visible && !aerial
+    // the warm-up's first target: if nobody has thrown yet as it comes near, the hand taps it once
     if (this.phase === 'warmup' && !this.warmTapped && !this.hand.busy) {
-      const u = this.warm[0]?.units[0]
+      const u = this.warm[0]?.unit
       if (u?.intact && -u.box.cz - this.camS < 11 && -u.box.cz - this.camS > 6) {
         this.warmTapped = true
-        const sp = this.view.project(new THREE.Vector3(u.box.cx, 1.2, u.box.cz))
+        const sp = this.view.project(_v.set(u.box.cx, u.box.cy, u.box.cz))
         if (sp.front) void this.hand.tap(sp.x, sp.y, 1)
       }
     }
@@ -1396,37 +1364,33 @@ export class Game implements InputTarget {
       rw.ring?.update(dt, time)
     }
     this.updateRunSounds()
-    // the practice pane's idle hint: one reflection sweep every few seconds of waiting
+    // the practice pane's idle hint: one light sweep every few seconds of waiting, and once, the hand taps it
     if (this.practiceWaiting) {
       this.practiceIdle += dt
-      const u = this.practice.material.uniforms.uSweep
-      if (this.practiceIdle >= 4 && u.value < -50) { u.value = -3.5 }
+      const u = this.practice.unit.material.uniforms.uSweep
+      if (this.practiceIdle >= 3 && u.value < -50) u.value = -3.5
       if (u.value > -50) { u.value += dt * 6.5; if (u.value > 4) { u.value = -99; this.practiceIdle = 0 } }
-      // and the hand taps the prism: first after a moment, then every few seconds while nobody has
-      if (!this.hand.busy && (this.handWait -= dt) <= 0) {
-        this.handWait = 3.2
-        const pts = this.practice.units[0].shape!, n = pts.length / 2
-        let cx = 0, cy = 0
-        for (let i = 0; i < n; i++) { cx += pts[2 * i] / n; cy += pts[2 * i + 1] / n }
-        const c = new THREE.Vector3(cx, 1.41 + cy, -this.route.practicePaneS)
-        const sp = this.view.project(c)
-        if (sp.front) void this.hand.tap(sp.x, sp.y)
+      if (!this.handUsed && !this.hand.busy && this.practiceIdle > 2.4) {
+        this.handUsed = true
+        const b = this.practice.unit.box
+        const sp = this.view.project(_v.set(b.cx, b.cy - 0.1, b.cz))
+        if (sp.front) void this.hand.tap(sp.x, sp.y, 1)
       }
     }
-    this.shatter.update(dt, this.view.camera.position.z, this.view.height * this.view.dpr / (2 * Math.tan((this.view.camera.fov * Math.PI) / 360)))
+    this.shatter.update(dt, cam.position.z, this.view.height * this.view.dpr / (2 * Math.tan((cam.fov * Math.PI) / 360)))
     this.reward.update(dt, Motion.reduced)
     this.ballView.begin()
     for (const b of this.sim.balls) this.ballView.add(b.p, b.v, b.pulse)
-    this.ballView.end(dt, this.view.camera.position.z)
+    this.ballView.end(dt, cam.position.z)
     if (this.rules && this.phase === 'run') {
       const run = this.route.runs[this.runIdx]
       this.hud.runBar(true, Math.max(0, this.runT) / run.T)
-      const s = this.rules.snapshot()
-      this.hud.setBoost(s.bank, s.active, s.remaining, ECON.boostDurationSec, !s.active && s.balls > 0)
+      const sn = this.rules.snapshot()
+      this.hud.setBoost(sn.bank, sn.active, sn.remaining, ECON.boostDurationSec, !sn.active && sn.balls > 0)
     }
   }
 
-  /** shutter hum, R4 rail notes, R4 depth contrast, R7 pedal */
+  /** shutter hums, Run 04's two rail ticks, Run 06's nearest-target contrast, Run 07's pedal */
   private updateRunSounds(): void {
     if (this.phase !== 'run' || this.runIdx < 0) return
     const k = this.runIdx, rw = this.runs[k]
@@ -1435,39 +1399,43 @@ export class Game implements InputTarget {
       h.h?.set(h.o.x(), near)
     }
     if (k === 3) {
+      // each shutter ticks as its carriage turns at the end of its rail: the two rails have their own pitch
       rw.obstacles.forEach((o, i) => {
-        const x = o.x(), prev = this.railSign[i]
-        const sgn = Math.sign(x - ((o as unknown as { _lx?: number })._lx ?? x))
-        ;(o as unknown as { _lx?: number })._lx = x
-        if (sgn !== 0 && prev !== 0 && sgn !== prev && o.units[0].intact && this.runT > -0.5) this.music.railNote(this.railK++, Math.max(-1, Math.min(1, x / 3)))
+        if (o.kind !== 'shutter') return
+        const x = o.x(), sgn = Math.sign(x - this.railX[i]), prev = this.railSign[i]
+        this.railX[i] = x
+        if (sgn !== 0 && prev !== 0 && sgn !== prev && o.units[0].intact && this.runT > -0.5 && Math.abs(o.s - this.camS) < 40) this.music.railNote(this.railK++, Math.max(-1, Math.min(1, x / 3)))
         if (sgn !== 0) this.railSign[i] = sgn
       })
-      // the nearer shutter has more contrast; the far one comes into focus as the near one clears
-      const [nearO, farO] = rw.obstacles as PaneObstacle[]
-      const cleared = !nearO.units[0].intact || this.camS > nearO.s
-      const u = farO.material.uniforms.uFocus
-      u.value += ((cleared ? 1 : 0.55) - u.value) * 0.08
+    }
+    if (k === 5) {
+      // the benchmark: only the nearest target ahead is at full contrast
+      let nearest: Obstacle | null = null
+      for (const o of rw.obstacles) if (o.s > this.camS - 0.5 && o.units.some(u => u.intact) && (!nearest || o.s < nearest.s)) nearest = o
+      for (const o of rw.obstacles) for (const u of o.units) {
+        const f = u.material.uniforms.uFocus
+        f.value += ((o === nearest ? 1 : 0.5) - f.value) * 0.08
+      }
     }
     if (k === 6) {
-      const rotor = rw.obstacles.find(o => o.kind === 'rotor')
-      if (rotor && (rotor.units.every(u => !u.intact) || this.camS > rotor.s + 1)) this.music.pedal(false)
+      const last = rw.obstacles[rw.obstacles.length - 1]
+      if (last && (last.units.every(u => !u.intact) || this.camS > last.s + 1)) this.music.pedal(false)
     }
   }
 
   relayout(): void {
-    if (this.overlay.mounted) {
-      const m = this.curGate >= 0 ? this.gates[this.curGate] : this.demoGate
-      this.placeCamera()
-      m.layoutDisks(this.view)
-      this.overlay.layout(this.view, m)
-    }
+    if (!this.overlay.mounted) return
+    const w = this.curGate >= 0 ? this.gates[this.curGate] : this.demoGate
+    this.placeCamera()
+    this.overlay.layout(this.view, w)
   }
   /** for QA (tools/qa): plain state */
   state(): Record<string, unknown> {
     const r = this.rules ? this.rules.snapshot() : this.reserve
     return {
       phase: this.phase, paused: this.paused, camS: +this.camS.toFixed(3), runIdx: this.runIdx, runT: +this.runT.toFixed(3), curGate: this.curGate,
-      entrance: this.entrance.state, gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
+      flightT: +this.flightT.toFixed(3), entrance: this.entrance.phase, gatePhase: this.curGate >= 0 ? this.gates[this.curGate].phase : null,
+      gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
       solved: this.solved, balls: r.balls, streak: r.streak, bank: r.bank, active: r.active, remaining: r.remaining, wrong: this.wrongCount,
       inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
       fps: Math.round(this.view.fps), dpr: this.view.dpr, voice: this.voice.lastSource, shards: this.shatter.activeCount(),
@@ -1485,13 +1453,15 @@ function glowTexture(): THREE.Texture {
   const g = c.getContext('2d')!
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32)
   grd.addColorStop(0, 'rgba(255,255,255,1)')
-  grd.addColorStop(0.3, 'rgba(255,230,180,0.5)')
-  grd.addColorStop(1, 'rgba(255,200,120,0)')
+  grd.addColorStop(0.3, 'rgba(180,240,255,0.5)')
+  grd.addColorStop(1, 'rgba(101,232,255,0)')
   g.fillStyle = grd
   g.fillRect(0, 0, 64, 64)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
-const _a = new THREE.Vector3(), _b = new THREE.Vector3()
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _lastCam = new THREE.Vector3()
+/** the aim's look-ahead box (written by Obstacle.boxAt) */
+const _lead = {} as Box
 const _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

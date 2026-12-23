@@ -50,15 +50,15 @@ export class Reward {
       const node = scene.getObjectByName('Shard0' + i)!
       if (!node) throw new Error('reward.glb is missing Shard0' + i)
       this.ring.add(node)
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#FFD27A', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#9FE8FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
       glow.scale.setScalar(0.5)
       node.add(glow)
       this.shards.push({ node, restP: node.position.clone(), restQ: node.quaternion.clone(), from: new THREE.Vector3(), ctrl: new THREE.Vector3(), t: -1, start: 0, glow })
-      const dg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#FFE2A8', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }))
+      const dg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#C4F4FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }))
       dg.scale.set(0.9, 0.35, 1)
       this.deckGlow.push(dg)
     }
-    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#FFC46A', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#7FE0FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
     this.glow.scale.setScalar(4.5)
     this.group.add(this.glow)
     this.reset()

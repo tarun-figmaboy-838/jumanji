@@ -1,6 +1,7 @@
 // The one input dispatcher. Pointer (touch, mouse, pen) on the canvas: one pointer-down is one tap, never a click
-// (no duplicates). Keyboard: arrows aim a reticle, Space throws, 1/2/3 answer, B uses the banked boost, P or Escape
-// pauses. Keys pressed on a focused button belong to that button.
+// (no duplicates); extra fingers during a gesture, pointercancel and lost focus never throw. Keyboard: arrows aim a
+// reticle, Space throws, 1/2/3 answer, B uses the banked boost, P or Escape pauses. Keys pressed on a focused button
+// belong to that button.
 export interface InputTarget {
   tap(x: number, y: number): void
   release(): void
@@ -26,7 +27,10 @@ export class Input {
       if (e.button > 0) return
       e.preventDefault()
       try { canvas.setPointerCapture(e.pointerId) } catch { /* old browsers */ }
+      // a second finger while one is down is part of the same gesture: it never throws again
+      const extra = this.pointers.size > 0
       this.pointers.add(e.pointerId)
+      if (extra) return
       this.held = true
       this.x = e.clientX; this.y = e.clientY
       this.kb.on = false
@@ -43,7 +47,10 @@ export class Input {
     canvas.addEventListener('contextmenu', e => e.preventDefault())
     window.addEventListener('keydown', e => this.key(e, true))
     window.addEventListener('keyup', e => this.key(e, false))
-    window.addEventListener('blur', () => { this.keys.clear(); this.pointers.clear(); if (this.held) { this.held = false; this.game.release() } })
+    // focus or the tab lost: drop every held key and pointer (nothing fires when it comes back)
+    const drop = () => { this.keys.clear(); this.pointers.clear(); if (this.held) { this.held = false; this.game.release() } }
+    window.addEventListener('blur', drop)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) drop() })
   }
 
   private key(e: KeyboardEvent, down: boolean): void {

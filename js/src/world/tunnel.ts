@@ -1,0 +1,305 @@
+// The modular tunnel: one enclosed corridor from the entrance in the facility hall to the bright exit after Gate 8.
+// Every 7 m a thick translucent blue rib carries a graphite frame recessed inside it and a fine lit edge; between the
+// ribs the bays alternate deep and shallow. Light bars run along both upper chamfers (none over the middle: the
+// central sightline stays dark), cyan rails run at waist height, and the glossy floor carries broad strokes of
+// reflected light that end beneath their sources. Supports have bevels and contact shadows.
+// Everything is instanced (about a dozen draw calls for the whole tunnel); colours come per module from its zone.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
+import { ZONES, zoneAt } from './palette.ts'
+import type { Materials } from './materials.ts'
+
+export const MODULE = 7
+/** the roof's chamfered corners (m) */
+export const CHAMFER = 0.7
+const RIB_D = 0.55
+
+/** the tunnel's cross-section grown by e (counter-clockwise, x/y); the floor edge sits a little lower */
+export function profile(e: number, floorDrop = 0.05): THREE.Vector2[] {
+  const W = TUNNEL_HALF_W + e, H = TUNNEL_H + e, c = CHAMFER + e * 0.4142, y0 = -e - floorDrop
+  return [new THREE.Vector2(-W, y0), new THREE.Vector2(W, y0), new THREE.Vector2(W, H - c), new THREE.Vector2(W - c, H), new THREE.Vector2(-W + c, H), new THREE.Vector2(-W, H - c)]
+}
+/** a closed frame between two grown profiles, `depth` deep, centred on z = 0. With `pin`, the floor run of both
+ *  profiles stays under the floor plate (a rib standing proud of the walls and roof leaves no sill across the floor) */
+export function ring(e0: number, e1: number, depth: number, bevel = 0, pin = false): THREE.BufferGeometry {
+  const shape = new THREE.Shape(profile(e1, pin ? -e1 + 0.3 : 0.05))
+  shape.holes.push(new THREE.Path(profile(e0, pin ? -e0 + 0.06 : 0.05).reverse()))
+  const g = new THREE.ExtrudeGeometry(shape, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 1 })
+  g.translate(0, 0, -(depth - bevel * 2) / 2)
+  return paint(g, '#FFFFFF')
+}
+/** give a geometry a flat vertex colour (merged parts keep their own shades) */
+export function paint(g: THREE.BufferGeometry, c: string, k = 1): THREE.BufferGeometry {
+  const col = new THREE.Color(c).multiplyScalar(k)
+  const n = g.getAttribute('position').count
+  const a = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3))
+  return g
+}
+/** a coloured box, non-indexed (so it merges with extrusions), turned about z, then placed */
+export function box(w: number, h: number, d: number, x: number, y: number, z: number, c: string, rz = 0, k = 1): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d).toNonIndexed()
+  if (rz) g.rotateZ(rz)
+  g.translate(x, y, z)
+  return paint(g, c, k)
+}
+export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts.map(p => { if (p.index) p = p.toNonIndexed(); if (!p.getAttribute('uv')) p.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.getAttribute('position').count * 2), 2)); return p }))
+  if (!g) throw new Error('tunnel: geometry merge failed')
+  for (const p of parts) p.dispose()
+  return g
+}
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  draw(c.getContext('2d')!)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 4
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+/** floor plates: dark, with fine seams along the plate edges and two faint lane margins near the walls */
+function floorTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 256, g => {
+    g.fillStyle = '#5A6E88'
+    g.fillRect(0, 0, 256, 256)
+    const grd = g.createLinearGradient(0, 0, 256, 0)
+    grd.addColorStop(0, 'rgba(255,255,255,0.10)'); grd.addColorStop(0.18, 'rgba(255,255,255,0)'); grd.addColorStop(0.82, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(255,255,255,0.10)')
+    g.fillStyle = grd
+    g.fillRect(0, 0, 256, 256)
+    g.fillStyle = 'rgba(10,20,40,0.85)'
+    g.fillRect(0, 0, 256, 3) // the seam at each rib
+    g.fillStyle = 'rgba(160,230,255,0.22)'
+    g.fillRect(18, 0, 2, 256); g.fillRect(236, 0, 2, 256)
+  })
+}
+/** a reflected stroke of light: bright at the wall edge, fading toward the centre, soft at both ends */
+function strokeTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 256, g => {
+    const img = g.createImageData(128, 256)
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) {
+      const u = x / 127, v = y / 255
+      const across = Math.pow(u, 1.8) // x = 1 at the wall
+      const along = Math.pow(Math.sin(Math.PI * v), 0.6)
+      const a = across * along
+      const i = (y * 128 + x) * 4
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255
+      img.data[i + 3] = Math.round(a * 255)
+    }
+    g.putImageData(img, 0, 0)
+  })
+}
+/** the bay glazing: a column of crystal facets (grey: the zone colour tints it), lit edges down both sides */
+function crystalTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 512, g => {
+    const grd = g.createLinearGradient(0, 0, 0, 512)
+    grd.addColorStop(0, 'rgb(70,70,70)'); grd.addColorStop(0.5, 'rgb(40,40,40)'); grd.addColorStop(1, 'rgb(58,58,58)')
+    g.fillStyle = grd
+    g.fillRect(0, 0, 256, 512)
+    // facets: a zigzag column of triangles, each its own shade, with fine bright seams
+    const shades = [0.34, 0.6, 0.26, 0.48, 0.72, 0.3, 0.52, 0.4]
+    const rows = 4, h = 512 / rows
+    for (let r = 0; r < rows; r++) {
+      const y = r * h
+      const tris: [number, number][][] = [
+        [[0, y], [128, y + h / 2], [0, y + h]], [[256, y], [128, y + h / 2], [256, y + h]],
+        [[0, y], [256, y], [128, y + h / 2]], [[0, y + h], [256, y + h], [128, y + h / 2]],
+      ]
+      tris.forEach((t, i) => {
+        const v = Math.round(255 * shades[(r * 3 + i) % shades.length] * 0.55)
+        g.fillStyle = `rgb(${v},${v},${v})`
+        g.beginPath(); g.moveTo(t[0][0], t[0][1]); g.lineTo(t[1][0], t[1][1]); g.lineTo(t[2][0], t[2][1]); g.closePath(); g.fill()
+        g.strokeStyle = 'rgba(235,235,235,0.55)'; g.lineWidth = 2; g.stroke()
+      })
+    }
+    g.fillStyle = 'rgb(240,240,240)'
+    g.fillRect(0, 0, 4, 512); g.fillRect(252, 0, 4, 512)
+  })
+}
+/** the instanced material lit by its zone: its emissive is multiplied by the instance colour, and `rim` adds a
+ *  fresnel glow at grazing angles (thick glass catching light along its edges) */
+function zoneGlow(m: THREE.MeshStandardMaterial, base: number, rim: number): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef USE_COLOR
+      float zFr = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+      totalEmissiveRadiance = totalEmissiveRadiance * vColor.rgb * ${base.toFixed(3)} + vColor.rgb * zFr * ${rim.toFixed(3)};
+      #endif`)
+  }
+  m.customProgramCacheKey = () => `zoneGlow${base}_${rim}`
+  return m
+}
+export function shadowTexture(): THREE.CanvasTexture {
+  return canvasTexture(64, 64, g => {
+    const grd = g.createRadialGradient(32, 32, 2, 32, 32, 31)
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.55, 'rgba(255,255,255,0.4)'); grd.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = grd
+    g.fillRect(0, 0, 64, 64)
+  })
+}
+
+/** one module's graphite (bays, wall skirts, chamfers, roof with its dark central channel), bay depth d */
+function graphiteModule(d: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const W = TUNNEL_HALF_W, H = TUNNEL_H, c = CHAMFER, L = MODULE - RIB_D - 0.05, zc = -MODULE / 2
+  const deep = d > 0.3
+  for (const sd of [-1, 1]) {
+    parts.push(box(0.12, 4.0, L, sd * (W + d + 0.06), 2.4, zc, deep ? '#1C3B60' : '#17324F'))
+    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 0.34, zc, '#0F243F'))
+    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 4.46, zc, '#0F243F'))
+    for (const ez of [-RIB_D / 2 - 0.06, -MODULE + RIB_D / 2 + 0.06]) parts.push(box(d + 0.12, 4.0, 0.12, sd * (W + d / 2 + 0.06), 2.4, ez, '#10263F'))
+    parts.push(box(0.1, 0.4, L, sd * (W + 0.05), 0.2, zc, '#0C1E36'))
+    parts.push(box(0.1, 0.12, L, sd * (W + 0.05), 4.46, zc, '#0C1E36'))
+    // the chamfer panel (its light bar is in the fixtures)
+    const mx = sd * (W - c / 2) + sd * 0.05 * Math.SQRT1_2, my = H - c / 2 + 0.05 * Math.SQRT1_2
+    parts.push(box(0.1, c * Math.SQRT2 + 0.04, L, mx, my, zc, '#142D47', sd > 0 ? Math.PI / 4 : -Math.PI / 4))
+    // roof plates, either side of the dark central channel
+    parts.push(box(W - c - 0.55, 0.1, L, sd * (0.55 + (W - c - 0.55) / 2), H + 0.05, zc, '#0F2442'))
+    parts.push(box(0.08, 0.34, L, sd * 0.55, H + 0.17, zc, '#0A1A30'))
+  }
+  parts.push(box(1.1, 0.1, L, 0, H + 0.38, zc, '#040A16'))
+  return merge(parts)
+}
+/** the glazed back of each bay: crystal panels facing the corridor, 4 m tall, the facets about 2 m wide */
+function glazingModule(d: number): THREE.BufferGeometry {
+  const L = MODULE - RIB_D - 0.05
+  return merge([-1, 1].map(sd => {
+    const p = new THREE.PlaneGeometry(L, 4.0)
+    const uv = p.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (L / 2))
+    p.rotateY(-sd * Math.PI / 2).translate(sd * (TUNNEL_HALF_W + d - 0.008), 2.4, -MODULE / 2)
+    return p
+  }))
+}
+/** fixtures in the zone's light colour: the chamfer light bars, the waist-high rails and the floor's edge lines */
+function fixtureModule(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const W = TUNNEL_HALF_W, H = TUNNEL_H, c = CHAMFER, zc = -MODULE / 2
+  for (const sd of [-1, 1]) {
+    const mx = sd * (W - c / 2) - sd * 0.035 * Math.SQRT1_2, my = H - c / 2 - 0.035 * Math.SQRT1_2
+    parts.push(box(0.05, 0.16, MODULE - 1.0, mx, my, zc, '#FFFFFF', sd > 0 ? Math.PI / 4 : -Math.PI / 4))
+    parts.push(box(0.05, 0.05, MODULE - RIB_D - 0.1, sd * (W - 0.06), 0.95, zc, '#FFFFFF', 0, 0.75))
+    parts.push(box(0.09, 0.03, MODULE - RIB_D - 0.1, sd * (W - 0.12), 0.015, zc, '#FFFFFF'))
+  }
+  return merge(parts)
+}
+/** bay light in the zone's second colour: a tall strip in deep bays, a long low line in shallow ones */
+function bayLightModule(d: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const W = TUNNEL_HALF_W
+  for (const sd of [-1, 1]) {
+    if (d > 0.3) { parts.push(box(0.04, 3.2, 0.08, sd * (W + d - 0.005), 2.4, -MODULE / 2 - 1.2, '#FFFFFF')); parts.push(box(0.04, 3.2, 0.08, sd * (W + d - 0.005), 2.4, -MODULE / 2 + 1.2, '#FFFFFF')) }
+    else parts.push(box(0.04, 0.05, MODULE - 2.2, sd * (W + d - 0.005), 2.95, -MODULE / 2, '#FFFFFF', 0, 0.8))
+  }
+  return merge(parts)
+}
+
+export class Tunnel {
+  readonly group = new THREE.Group()
+  readonly ribS: number[] = []
+  readonly moduleS: number[] = []
+  private disposables: { dispose(): void }[] = []
+  /** every instanced part with the distances of its instances (ascending): drawn only up to a limit */
+  private parts: { m: THREE.InstancedMesh; s: number[] }[] = []
+  private limitS = Infinity
+  private exit: THREE.Mesh | null = null
+
+  constructor(route: RouteLayout, mats: Materials, skipRibs: number[]) {
+    const s0 = route.tunnelStartS, s1 = route.tunnelEndS
+    const n = Math.ceil((s1 - s0) / MODULE)
+    for (let i = 0; i < n; i++) this.moduleS.push(s0 + i * MODULE)
+    for (let i = 1; i <= n; i++) {
+      const s = s0 + i * MODULE
+      if (skipRibs.every(g => Math.abs(g - s) > 1.8) && s < s1 - 0.5) this.ribS.push(s)
+    }
+    const colorAt = (s: number, key: 'rib' | 'light' | 'bay', out: THREE.Color) => {
+      const z = zoneAt(route, s)
+      return out.set(ZONES[z.a][key]).lerp(new THREE.Color(ZONES[z.b][key]), z.k)
+    }
+    const M = new THREE.Matrix4(), C = new THREE.Color()
+    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: number[], color: ((s: number, out: THREE.Color) => THREE.Color) | null, order = 0) => {
+      const m = new THREE.InstancedMesh(geo, mat, list.length)
+      list.forEach((s, i) => {
+        m.setMatrixAt(i, M.makeTranslation(0, 0, -s))
+        if (color) m.setColorAt(i, color(s, C))
+      })
+      m.frustumCulled = false
+      m.renderOrder = order
+      this.group.add(m)
+      this.parts.push({ m, s: list })
+      this.disposables.push(geo)
+      return m
+    }
+    // materials (all share the baked environment through mats.setEnv)
+    const graphite = mats.std({ vertexColors: true, roughness: 0.62, metalness: 0.35 })
+    const fixture = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
+    const floorTex = floorTexture(), strokeTex = strokeTexture(), shadowTex = shadowTexture(), crystalTex = crystalTexture()
+    crystalTex.wrapS = THREE.RepeatWrapping
+    const floor = mats.std({ color: '#3A6AAE', map: floorTex, roughness: 0.3, metalness: 0.3, emissive: new THREE.Color('#0C2448'), emissiveIntensity: 1, envMapIntensity: 1.6 })
+    const stroke = new THREE.MeshBasicMaterial({ map: strokeTex, transparent: true, opacity: 0.5, depthWrite: false, fog: true })
+    const ribGlass = zoneGlow(mats.std({ color: '#FFFFFF', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.74, emissive: new THREE.Color('#FFFFFF'), envMapIntensity: 1.4 }), 0.42, 1.25)
+    const glazing = zoneGlow(mats.std({ color: '#0B1F3C', roughness: 0.22, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalTex }), 1.5, 0.35)
+    const shadow = new THREE.MeshBasicMaterial({ map: shadowTex, color: '#000612', transparent: true, opacity: 0.65, depthWrite: false })
+    this.disposables.push(graphite, fixture, floor, stroke, ribGlass, glazing, shadow, floorTex, strokeTex, shadowTex, crystalTex)
+    const even = this.moduleS.filter((_, i) => i % 2 === 0), odd = this.moduleS.filter((_, i) => i % 2 === 1)
+    const mid = (f: (s: number, o: THREE.Color) => THREE.Color) => (s: number, o: THREE.Color) => f(s + MODULE / 2, o)
+    inst(graphiteModule(0.62), graphite, even, null)
+    inst(graphiteModule(0.14), graphite, odd, null)
+    inst(glazingModule(0.62), glazing, even, mid((s, o) => colorAt(s, 'rib', o)))
+    inst(glazingModule(0.14), glazing, odd, mid((s, o) => colorAt(s, 'rib', o).multiplyScalar(0.8)))
+    inst(fixtureModule(), fixture, this.moduleS, mid((s, o) => colorAt(s, 'light', o)))
+    inst(bayLightModule(0.62), fixture, even, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.9)))
+    inst(bayLightModule(0.14), fixture, odd, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.8)))
+    // floor plates (uv across the width, one plate per module)
+    const fl = new THREE.BoxGeometry(TUNNEL_HALF_W * 2 + 0.1, 0.2, MODULE).translate(0, -0.1, -MODULE / 2)
+    inst(fl, floor, this.moduleS, null)
+    // reflected strokes on the floor under both light bars
+    const st = merge([-1, 1].map(sd => {
+      const p = new THREE.PlaneGeometry(1.7, MODULE - 1.3).rotateX(-Math.PI / 2)
+      if (sd < 0) { const uv = p.getAttribute('uv'); for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)) }
+      p.translate(sd * (TUNNEL_HALF_W - 0.95), 0.012, -MODULE / 2)
+      return paint(p, '#FFFFFF')
+    }))
+    inst(st, stroke, this.moduleS, mid((s, o) => colorAt(s, 'light', o)), 1)
+    // ribs: translucent glass around a recessed graphite core (and its feet), a fine lit edge on both faces
+    inst(ring(-0.2, 0.45, RIB_D, 0.03, true), ribGlass, this.ribS, (s, o) => colorAt(s, 'rib', o), 2)
+    const core = merge([ring(0.06, 0.3, RIB_D * 0.6), ...[-1, 1].map(sd => box(0.5, 0.24, 0.9, sd * (TUNNEL_HALF_W - 0.22), 0.12, 0, '#0B1A30'))])
+    paintKeep(core, '#142D47')
+    inst(core, graphite, this.ribS, null)
+    const edge = merge([ring(-0.215, -0.17, 0.02, 0, true).translate(0, 0, RIB_D / 2 + 0.012), ring(-0.215, -0.17, 0.02, 0, true).translate(0, 0, -RIB_D / 2 - 0.012)])
+    inst(edge, fixture, this.ribS, (s, o) => colorAt(s, 'light', o), 3)
+    const sh = merge([-1, 1].map(sd => paint(new THREE.PlaneGeometry(1.4, 1.6).rotateX(-Math.PI / 2).translate(sd * (TUNNEL_HALF_W - 0.4), 0.01, 0), '#FFFFFF')))
+    inst(sh, shadow, this.ribS, null, 1)
+    // the bright exit: the profile filled with light at the far end, and a soft halo round it
+    const exit = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(profile(0.2))), new THREE.MeshBasicMaterial({ color: '#F1FAFF', fog: false }))
+    exit.position.z = -s1
+    this.group.add(exit)
+    this.exit = exit
+    this.disposables.push(exit.geometry, exit.material as THREE.Material)
+  }
+  /** draw modules and ribs only up to distance s (the fog hides what lies beyond; from the hall, only the stretch
+   *  inside the facility's first straight is the real tunnel) */
+  limit(s: number): void {
+    if (Math.abs(s - this.limitS) < 3.5) return
+    this.limitS = s
+    for (const p of this.parts) {
+      let lo = 0, hi = p.s.length
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (p.s[mid] <= s) lo = mid + 1; else hi = mid }
+      p.m.count = lo
+    }
+    if (this.exit) this.exit.visible = -this.exit.position.z <= s + 1
+  }
+  dispose(): void { for (const d of this.disposables) d.dispose() }
+}
+
+/** the core ring was painted white by ring(): make the ring graphite, keep the feet's own shade */
+function paintKeep(g: THREE.BufferGeometry, c: string): void {
+  const col = g.getAttribute('color') as THREE.BufferAttribute
+  const t = new THREE.Color(c)
+  for (let i = 0; i < col.count; i++) if (col.getX(i) > 0.99 && col.getY(i) > 0.99) col.setXYZ(i, t.r, t.g, t.b)
+}
