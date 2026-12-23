@@ -363,7 +363,7 @@ export class Game implements InputTarget {
       crystal: (c, ball) => this.onCrystal(c, ball),
       ring: r => this.onRing(r),
       bounce: () => undefined,
-      solid: (_box, at, _v, ball) => this.onSolid(at, ball),
+      solid: (_box, at, v, ball) => this.onSolid(at, ball, v.lengthSq()),
     })
     // inside the tunnel: the floor, both walls and the roof turn a ball back
     this.sim.walls = { halfW: TUNNEL_HALF_W, roof: ROOF_Y, inside: z => -z > R.tunnelStartS && -z < R.tunnelEndS }
@@ -1104,9 +1104,10 @@ export class Game implements InputTarget {
     this.audio.play('throw', { gain: 0.65, pan: 0.25, rate: 0.97 + Math.random() * 0.06 })
   }
   /** a ball met an opaque solid: the shot gate's ball stops on the wall and is judged where it landed */
-  private onSolid(at: THREE.Vector3, ball: Ball): 'stop' | void {
+  private onSolid(at: THREE.Vector3, ball: Ball, speed2: number): 'stop' | void {
     const gb = this.gateBall
-    if (!gb || gb.ball !== ball) { this.sparks.hit(at, 0.6); return }
+    // a real strike sparks (a slow ball resting or rolling on a solid touches it every step: no crackle for that)
+    if (!gb || gb.ball !== ball) { if (speed2 > 16) this.sparks.hit(at, 0.6); return }
     this.gateBall = null
     const wall = this.gates[gb.k]
     if (this.phase === 'gate' && this.curGate === gb.k && Math.abs(at.z - wall.faceZ) < 0.4) this.shotLands(gb.k, at)
