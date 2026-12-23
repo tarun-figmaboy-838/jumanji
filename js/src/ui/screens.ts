@@ -36,7 +36,18 @@ export class Screens {
   hideTitle(): Promise<void> {
     // the endless logo float stops with the title
     const tl = this.titleTl; this.titleTl = null
-    return exit(this.title, { hide: true, dur: 0.3 }).then(() => { tl?.kill() })
+    tl?.kill()
+    // the key presses in, light runs across its crystal (with the glass note), and the title lifts away
+    if (!Motion.reduced) {
+      const press = gsap.timeline()
+      press.to(this.play, { scale: 0.9, duration: 0.08, ease: EASE.IN })
+        .to(this.play, { scale: 1, duration: 0.22, ease: 'back.out(2.2)' })
+        .fromTo('#play-sheen', { xPercent: -130, opacity: 1 }, { xPercent: 330, opacity: 1, duration: 0.34, ease: 'power2.out' }, 0.04)
+      this.tls.push(press)
+    }
+    return exit(this.title, { hide: true, dur: 0.3, delay: Motion.reduced ? 0 : 0.18 }).then(() => {
+      gsap.set(this.play, { clearProps: 'transform' }); gsap.set('#play-sheen', { clearProps: 'transform,opacity' })
+    })
   }
 
   // ---------- panels ----------
@@ -58,15 +69,10 @@ export class Screens {
   }
   close(panel: HTMLElement): void { if (!panel.hidden) void exit(panel, { hide: true, dur: 0.12 }) }
   closeNow(panel: HTMLElement): void { gsap.killTweensOf(panel); panel.hidden = true; panel.style.opacity = '' }
-  setPauseLabels(sound: boolean, voice: boolean, reduced: boolean, comfort: boolean): void {
-    $('btn-camera').textContent = T(comfort ? 'cameraComfort' : 'cameraCinematic')
-    $('btn-camera').setAttribute('aria-pressed', String(comfort))
+  /** the pause card's one switch: Sound on or off (music, effects and voice) */
+  setPauseLabel(sound: boolean): void {
     $('btn-sound').textContent = T(sound ? 'soundOn' : 'soundOff')
-    $('btn-voice-toggle').textContent = T(voice ? 'voiceOn' : 'voiceOff')
-    $('btn-motion').textContent = T(reduced ? 'motionReduced' : 'motionFull')
     $('btn-sound').setAttribute('aria-pressed', String(sound))
-    $('btn-voice-toggle').setAttribute('aria-pressed', String(voice))
-    $('btn-motion').setAttribute('aria-pressed', String(reduced))
   }
   /** run failure: a deep navy shade rises round the edges of the screen (and fades when the run restarts) */
   failGlow(on: boolean): void {

@@ -11,7 +11,7 @@ import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
 import { Sim, STEP, LAUNCH_SPEED, GRAVITY, BALL_R, type Ball } from './sim.ts'
 import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal, type Box } from './collide.ts'
 import { Input, type InputTarget } from './input.ts'
-import { Flight, FLIGHT, FLIGHT_REDUCED, UNLOCK_AT, MISSION_AT, HUD_AT } from './cinematic.ts'
+import { Flight, FLIGHT, FLIGHT_REDUCED, UNLOCK_AT, MISSION_AT, HUD_AT, fitShot } from './cinematic.ts'
 import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
 import { Env } from '../world/env.ts'
@@ -19,7 +19,7 @@ import { Tunnel } from '../world/tunnel.ts'
 import { Chambers } from '../world/chamber.ts'
 import { poseAt, gravityDir, type FlightPose } from '../core/maneuvers.ts'
 import { BONUS, pickBonus, bonusGate, type BonusQ } from '../core/bonus.ts'
-import { Facility } from '../world/facility.ts'
+import { Facility, aerialPoints } from '../world/facility.ts'
 import { ZONES, zoneAt } from '../world/palette.ts'
 import type { Kit } from '../world/assets.ts'
 import { buildObstacle, Target, Hub, copyBox, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
@@ -108,9 +108,12 @@ export class Game implements InputTarget {
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
   readonly hud = new Hud()
   readonly overlay = new GateOverlay()
-  /** the title prism's place in the first frame of the flight, and the lens's up there (relayout moves it on short screens) */
-  private prismHome = new THREE.Vector3()
-  private prismUp = new THREE.Vector3(0, 1, 0)
+  /** how far the screen's fit moves the flight's first frames (relayout): the facility always fits beside the title */
+  private aerialShift = { p: new THREE.Vector3(), l: new THREE.Vector3() }
+  /** the facility's points the title frame is fitted to */
+  private aerialPts: THREE.Vector3[] = []
+  /** the title prism's scale for this screen */
+  private prismSize = 1
   readonly screens = new Screens()
   readonly audio = new AudioSys()
   readonly music: Music
@@ -120,7 +123,7 @@ export class Game implements InputTarget {
   private ray = new THREE.Raycaster()
   private hand = new GhostHand()
   /** the opening flight (title pose, then the shot) */
-  private flight = new Flight(FLIGHT)
+  private flight = new Flight(FLIGHT, this.aerialShift)
   flightT = 0
   private flightCues = new Set<string>()
   private drone: ReturnType<Music['drone']> = null
@@ -286,15 +289,8 @@ export class Game implements InputTarget {
     this.sim.onExpire = (p, v) => this.ballView.settle(p, v)
     scene.add(view.camera)
     this.shatter.setEnv(this.mats.env)
-    // the title prism hangs in the first frame of the flight, 44 m down its line of sight
-    // (a little below the frame's centre, between the subtitle and Play), its end face square to the lens
-    const p0 = new THREE.Vector3(...FLIGHT[0].p), l0 = new THREE.Vector3(...FLIGHT[0].l)
-    const basis = new THREE.Matrix4().lookAt(p0, l0, new THREE.Vector3(0, 1, 0))
-    const camUp = new THREE.Vector3().setFromMatrixColumn(basis, 1)
-    this.facility.prism.position.copy(p0).addScaledVector(l0.sub(p0).normalize(), 44).addScaledVector(camUp, -2.4)
-    this.prismHome.copy(this.facility.prism.position); this.prismUp.copy(camUp)
-    this.facility.prism.up.copy(camUp)
-    this.facility.prism.lookAt(p0)
+    // the title frame is fitted to the screen and the title prism hung in it (relayout)
+    this.aerialPts = aerialPoints().concat(this.facility.gatesAt.map(q => q.clone().setY(q.y + 22)))
     this.input = new Input(view.renderer.domElement, this)
     this.applyPrefs()
     view.onResize = () => this.relayout()
@@ -310,13 +306,14 @@ export class Game implements InputTarget {
   // ======================================================================== preferences and UI wiring
   private applyPrefs(): void {
     const p = this.store.prefs
+    // one Sound switch: music, effects and voice together
     this.audio.setMuted(!p.sound)
-    this.voice.enabled = p.voice
+    this.voice.enabled = p.voice && p.sound
     Motion.set(p.reducedMotion)
     this.shatter.reduced = Motion.reduced
     this.comfort = p.comfort || Motion.reduced
     this.bend.comfort = this.comfort
-    this.screens.setPauseLabels(p.sound, p.voice, Motion.reduced, this.comfort)
+    this.screens.setPauseLabel(p.sound)
   }
   private wireUi(): void {
     const S = this.screens
@@ -326,11 +323,7 @@ export class Game implements InputTarget {
     on('btn-pause', () => this.togglePause())
     on('btn-voice', () => { if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
     on('btn-resume', () => this.resume())
-    on('btn-sound', () => { this.store.setPref('sound', !this.store.prefs.sound); this.applyPrefs() })
-    on('btn-voice-toggle', () => { this.store.setPref('voice', !this.store.prefs.voice); this.applyPrefs(); if (!this.store.prefs.voice) this.voice.cancel() })
-    on('btn-motion', () => { this.store.setPref('reducedMotion', !Motion.reduced); this.applyPrefs() })
-    on('btn-camera', () => { this.store.setPref('comfort', !this.store.prefs.comfort); this.applyPrefs() })
-    on('btn-replay', () => { this.resume(); if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
+    on('btn-sound', () => { this.store.setPref('sound', !this.store.prefs.sound); this.applyPrefs(); if (!this.store.prefs.sound) this.voice.cancel() })
     on('btn-startover', () => { S.closeNow(S.pausePanel); S.openNow(S.confirmPanel) })
     on('btn-cancel', () => { S.closeNow(S.confirmPanel); if (this.phase === 'fail' && !this.paused) S.openNow(S.failPanel); else S.openNow(S.pausePanel) })
     on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; this.acc = 0; gsap.globalTimeline.resume(); this.audio.resume(); this.toTitle() })
@@ -401,7 +394,7 @@ export class Game implements InputTarget {
     this.resetWorld()
     this.phase = 'title'
     this.move = { kind: 'hold' }
-    this.flight = new Flight(FLIGHT)
+    this.flight = new Flight(FLIGHT, this.aerialShift)
     this.flightT = 0
     this.flightCues.clear()
     this.bendAmt = 0
@@ -424,6 +417,8 @@ export class Game implements InputTarget {
     this.hud.setProgress(0)
     this.screens.showSkip(false)
     this.screens.showTitle()
+    gsap.killTweensOf(this.facility.prism.scale)
+    this.facility.prism.scale.setScalar(this.prismSize)
     this.placeFlight(0, 1)
     if (this.audio.ctx) { this.music.setMode('title', 1.5); this.music.machinery(true) }
   }
@@ -447,6 +442,8 @@ export class Game implements InputTarget {
     this.startAudio()
     const g = ++this.gen
     void this.screens.hideTitle()
+    // the title prism draws in to nothing as the drone lifts off
+    gsap.to(this.facility.prism.scale, { x: 0, y: 0, z: 0, duration: Motion.reduced ? 0.01 : 0.55, ease: EASE.IN })
     this.phase = 'intro'
     this.reserve = fresh(ECON)
     void this.intro(g)
@@ -1400,7 +1397,7 @@ export class Game implements InputTarget {
     this.voice.pause()
     gsap.globalTimeline.pause() // every UI animation freezes with the world
     if (hidden) this.screens.resumeTap.hidden = false
-    else { this.screens.setPauseLabels(this.store.prefs.sound, this.store.prefs.voice, Motion.reduced, this.comfort); this.screens.openNow(this.screens.pausePanel) }
+    else { this.screens.setPauseLabel(this.store.prefs.sound); this.screens.openNow(this.screens.pausePanel) }
   }
   resume(): void {
     if (!this.paused) return
@@ -1818,10 +1815,28 @@ export class Game implements InputTarget {
   }
 
   relayout(): void {
-    // the title prism shrinks on a short screen and rises a little, so it stays clear of the wordmark and Play key
-    const k = Math.min(1, Math.max(0.72, this.view.height / 560))
-    this.facility.prism.scale.setScalar(k)
-    this.facility.prism.position.copy(this.prismHome).addScaledVector(this.prismUp, (1 - k) * 10)
+    // the title frame: on a wide screen the whole facility stands in the left two thirds under the wordmark and the
+    // prism in the right third; on a tall one the facility is centred between the wordmark and Play, the prism under
+    // the wordmark. The flight eases from this fitted frame into its own path by 4.5 s
+    const asp = this.view.width / Math.max(1, this.view.height), wide = asp >= 1.25
+    const fov = this.view.flightLens(FLIGHT[0].fov)
+    const p0 = new THREE.Vector3(...FLIGHT[0].p), l0 = new THREE.Vector3(...FLIGHT[0].l)
+    const fit = fitShot(this.aerialPts, p0, l0, asp, fov, wide ? [0.07, 0.25, 0.63, 0.9] : [0.06, 0.34, 0.94, 0.76])
+    this.aerialShift.p.copy(fit.p).sub(p0); this.aerialShift.l.copy(fit.l).sub(l0)
+    // the prism hangs 44 m down the fitted frame's line of sight, sized so it never covers the facility, the wordmark
+    // or Play
+    const basis = new THREE.Matrix4().lookAt(fit.p, fit.l, new THREE.Vector3(0, 1, 0))
+    const dir = fit.l.clone().sub(fit.p).normalize()
+    const right = new THREE.Vector3().setFromMatrixColumn(basis, 0), up = new THREE.Vector3().setFromMatrixColumn(basis, 1)
+    const hh = 44 * Math.tan((fov * Math.PI) / 360), hw = hh * asp
+    const size = wide ? Math.min(0.3 * hh, 0.24 * hw) : Math.min(0.14 * hh, 0.4 * hw)
+    const prism = this.facility.prism
+    if (!gsap.isTweening(prism.scale)) prism.scale.setScalar(this.phase === 'title' ? size / 7.5 : 0)
+    prism.position.copy(fit.p).addScaledVector(dir, 44)
+      .addScaledVector(right, wide ? 0.64 * hw : 0).addScaledVector(up, wide ? 0 : 0.53 * hh)
+    prism.up.copy(up)
+    prism.lookAt(fit.p)
+    this.prismSize = size / 7.5
     if (!this.overlay.mounted) return
     const w = this.curGate >= 0 ? this.gates[this.curGate] : this.demoGate
     this.placeCamera()

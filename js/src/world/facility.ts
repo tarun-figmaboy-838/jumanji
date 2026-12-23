@@ -1,32 +1,148 @@
-// The facility hall: what the opening flight reveals from above, then flies down into. A massive enclosed hall (walls
-// with light columns, a trussed ceiling far above), the glass tunnel network laid out in four long rows joined by
-// U-turns and side connectors, the eight gate housings along it and the bright exit dome at its end, machine
-// installations, lit pathways on the floor, and the approach plaza in front of the main
-// entrance: tall glass monoliths and illuminated frames the drone passes between, and the entrance facade itself.
-// It is a lightweight stand-in (merged boxes, a few instanced parts, nothing breakable): drawn only for the title and
-// the opening flight, never during play. The first straight of its tunnel shell wraps the real tunnel exactly.
+// The facility outside: what the opening flight reveals from above, then flies down into. A crystal megastructure
+// suspended over a deep energy chamber. One continuous route (a lit sapphire road between solid crystal parapets,
+// silver ribs, crystal points hanging into the glow) leaves the entrance plaza on its floating foundation, climbs into
+// an elevated S, coils down a spiral round the reactor tower, dips through a descending passage and climbs to the exit
+// beacon; the eight gates stand on it as eight different crystal portals, each in its run's light, and faceted crystal
+// formations rise from the depths around it. Every part carries something or holds something up: no stray blocks, no
+// grid. It is drawn only for the title and the opening flight, never during play; the first straight of its corridor
+// wraps the real tunnel exactly. Every crystal out here, the title prism included, is solid (never see-through): cut
+// in flat facets, each lit from a Figma AI crystal sphere; the metal shines in a Figma AI studio light (both in
+// js/src/world/crystal.ts).
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
 import { TUNNEL_HALF_W, TUNNEL_H } from '../core/route.ts'
 import type { Materials } from './materials.ts'
-import { COL } from './palette.ts'
-import { box, merge, paint, profile } from './tunnel.ts'
+import { COL, ZONES } from './palette.ts'
+import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
 import { prismGeometry } from './shapes.ts'
+import { studio, solidCrystal } from './crystal.ts'
 
 const FLOOR_Y = -0.4
-/** the proxy route: entrance straight along -z, then four rows joined by U-turns */
-export const ROWS = { z0: -56, gap: 44, x0: -16, x1: -150, count: 4 }
+/** the corridor's outer size (it wraps the real tunnel with 0.8 m to spare) */
+const W = TUNNEL_HALF_W + 0.8, H = TUNNEL_H + 0.8
+/** the depth the pylons and formations reach down to (lost in the chamber's glow) */
+const DEEP = -120
+/** the first straight wraps the real tunnel: x = 0, y = 0, from the mouth to here */
+const STRAIGHT_END = -56
 
-function grid(): THREE.CanvasTexture {
+/** the route's floor centre line after the first straight (x, y, z): out of the plaza with a gentle climb to the left,
+ *  an elevated S, round and down a spiral about the reactor tower (1.25 turns, 12 m between its levels), a descending
+ *  passage, and a last climb to the exit beacon */
+const ROUTE: [number, number, number][] = [
+  [0, 0, STRAIGHT_END], [0, 0.2, -64], [-3, 1.6, -76], [-13, 5, -90], [-31, 10, -99], [-53, 13, -95],
+  [-71, 13, -80], [-90, 11, -66], [-113, 9, -66], [-132, 9, -82], [-142, 10, -106],
+  // the spiral: centre (-114, -136), radius 24, clockwise seen from above, losing 12 m a turn
+  [-138, 9, -134], [-128, 7.5, -156], [-108, 6, -160], [-92, 4.5, -146], [-92, 3, -126], [-106, 1.5, -113],
+  [-126, 0, -116], [-138, -1.5, -134], [-128, -3, -156], [-108, -4.5, -162],
+  // the descending passage, then the climb to the exit
+  [-84, -7, -168], [-60, -8, -168], [-38, -5, -162], [-18, 0, -150], [0, 4, -134], [18, 6, -120],
+]
+export const SPIRAL = { x: -114, z: -136 }
+
+/** the points the title's establishing shot frames: the route past the plaza, the reactor tower's point and the exit
+ *  dome's round foundation (the game adds the portals' tops) */
+export function aerialPoints(): THREE.Vector3[] {
+  const S = routeSamples(), end = S[S.length - 1], ex = end.p.clone().addScaledVector(end.t, 21)
+  const pts = S.filter((q, i) => i % 3 === 0 && q.s > 30).map(q => q.p.clone())
+  pts.push(new THREE.Vector3(SPIRAL.x, 42, SPIRAL.z), ex.clone().setY(ex.y + 17))
+  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; pts.push(new THREE.Vector3(ex.x + Math.cos(a) * 24, ex.y, ex.z + Math.sin(a) * 24)) }
+  return pts
+}
+
+export interface RouteSample { p: THREE.Vector3; t: THREE.Vector3; r: THREE.Vector3; n: THREE.Vector3; s: number }
+
+/** the whole route, every ~2 m: position, tangent, right and up (banked a little into the turns), distance from
+ *  the mouth. The first straight is exact (it lies over the real tunnel) */
+export function routeSamples(): RouteSample[] {
+  const out: RouteSample[] = []
+  const up = new THREE.Vector3(0, 1, 0)
+  for (let z = -4; z > STRAIGHT_END + 1e-6; z -= 2) out.push({ p: new THREE.Vector3(0, 0, z), t: new THREE.Vector3(0, 0, -1), r: new THREE.Vector3(1, 0, 0), n: up.clone(), s: -4 - z })
+  const curve = new THREE.CatmullRomCurve3(ROUTE.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, 'centripetal')
+  const L = curve.getLength(), N = Math.ceil(L / 2)
+  const s0 = -4 - STRAIGHT_END
+  let bank = 0
+  for (let i = 0; i <= N; i++) {
+    const u = i / N
+    const p = curve.getPointAt(u), t = curve.getTangentAt(u).normalize()
+    // the bank follows the horizontal turn rate (smoothed), at most 9 degrees
+    const t2 = curve.getTangentAt(Math.min(1, u + 1 / N))
+    const turn = Math.atan2(t.x * t2.z - t.z * t2.x, t.x * t2.x + t.z * t2.z) / 2
+    bank += (Math.max(-0.16, Math.min(0.16, -turn * 9)) - bank) * 0.25
+    const r = new THREE.Vector3().crossVectors(t, up).normalize()
+    const n = new THREE.Vector3().crossVectors(r, t).normalize()
+    r.applyAxisAngle(t, bank); n.applyAxisAngle(t, bank)
+    out.push({ p, t, r, n, s: s0 + u * L })
+  }
+  return out
+}
+
+/** a profile (x across, y up from the floor line) swept along the route: one ring per sample, flat-shaded faces */
+function sweep(S: RouteSample[], pts: [number, number][], closed: boolean, color: string, k = 1): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = []
+  const m = pts.length, v = new THREE.Vector3()
+  for (const q of S) for (let j = 0; j < m; j++) {
+    v.copy(q.p).addScaledVector(q.r, pts[j][0]).addScaledVector(q.n, pts[j][1])
+    pos.push(v.x, v.y, v.z); uv.push(q.s / 8, j / (m - 1))
+  }
+  const segs = closed ? m : m - 1
+  for (let i = 1; i < S.length; i++) for (let j = 0; j < segs; j++) {
+    const a = (i - 1) * m + j, b = (i - 1) * m + ((j + 1) % m), c = i * m + j, d = i * m + ((j + 1) % m)
+    idx.push(a, c, b, b, c, d)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  const flat = g.toNonIndexed()
+  g.dispose()
+  flat.computeVertexNormals()
+  return paint(flat, color, k)
+}
+/** the matrix that stands an object (built in x across, y up, z back along the route) on a sample */
+function frameAt(q: RouteSample, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const back = new THREE.Vector3().copy(q.t).negate()
+  return out.makeBasis(q.r, q.n, back).setPosition(q.p)
+}
+
+/** polished metal in the studio light (silver trims, sapphire structure) */
+function metal(color: string, rough: number, metalness: number, vertexColors = false): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness, vertexColors, envMapIntensity: 1.6 })
+  if (studio.on) m.envMap = studio.tex
+  return m
+}
+
+/** the chamber's glow far below: a soft radial light, cyan at its heart, violet, then gone */
+function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = c.height = 256
   const g = c.getContext('2d')!
-  g.fillStyle = '#7C8CA6'
+  const r = g.createRadialGradient(128, 128, 0, 128, 128, 128)
+  r.addColorStop(0, 'rgba(150,236,255,0.95)')
+  r.addColorStop(0.18, 'rgba(70,170,255,0.6)')
+  r.addColorStop(0.45, 'rgba(110,90,230,0.28)')
+  r.addColorStop(0.75, 'rgba(40,40,120,0.08)')
+  r.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = r
   g.fillRect(0, 0, 256, 256)
-  g.fillStyle = 'rgba(160,220,255,0.9)'
-  g.fillRect(0, 0, 256, 2); g.fillRect(0, 0, 2, 256)
-  g.fillStyle = 'rgba(160,220,255,0.35)'
-  g.fillRect(0, 128, 256, 1); g.fillRect(128, 0, 1, 256)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+/** large floor plates for the plaza's foundation: quiet variation and fine seams (no lit grid) */
+function plateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const g = c.getContext('2d')!
+  const rnd = mulberry32(11)
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    const l = 44 + Math.floor(rnd() * 12)
+    g.fillStyle = `rgb(${l - 18},${l + 10},${l + 52})`
+    g.fillRect(x * 64, y * 64, 64, 64)
+  }
+  g.fillStyle = 'rgba(4,12,26,0.75)'
+  for (let i = 0; i <= 4; i++) { g.fillRect(i * 64 - 1, 0, 2, 256); g.fillRect(0, i * 64 - 1, 256, 2) }
+  g.fillStyle = 'rgba(150,215,255,0.32)'
+  for (let i = 0; i < 4; i++) { g.fillRect(i * 64 + 1, 0, 1, 256); g.fillRect(0, i * 64 + 1, 256, 1) }
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.colorSpace = THREE.SRGBColorSpace
@@ -34,27 +150,20 @@ function grid(): THREE.CanvasTexture {
   return t
 }
 
-/** points along the proxy tunnel's centre line (x, z), from the entrance to the exit dome, every ~4 m */
-export function proxyPath(): THREE.Vector2[] {
-  const pts: THREE.Vector2[] = []
-  for (let z = -4; z > ROWS.z0; z -= 4) pts.push(new THREE.Vector2(0, z))
-  // the first bend to the left into row 1
-  const r0 = 16
-  for (let a = 0; a <= 90; a += 6) { const t = (a * Math.PI) / 180; pts.push(new THREE.Vector2(-r0 + r0 * Math.cos(t), ROWS.z0 - r0 * Math.sin(t))) }
-  let z = ROWS.z0 - r0
-  for (let row = 0; row < ROWS.count; row++) {
-    const left = row % 2 === 0
-    const xa = left ? -r0 : ROWS.x1, xb = left ? ROWS.x1 : -r0
-    for (let i = 1; i <= 30; i++) pts.push(new THREE.Vector2(xa + ((xb - xa) * i) / 30, z))
-    if (row === ROWS.count - 1) break
-    const R = ROWS.gap / 2, cx = xb, cz = z - R
-    for (let a = 6; a <= 180; a += 6) {
-      const t = (a * Math.PI) / 180
-      pts.push(new THREE.Vector2(cx + (left ? -1 : 1) * R * Math.sin(t), cz + R * Math.cos(t)))
-    }
-    z -= ROWS.gap
+/** each gate's portal outline (x, y about the corridor's centre): triangle, diamond, hexagon, circle, pentagon,
+ *  octagon, square and star, one per gate in order */
+function portalOutline(k: number): THREE.Vector2[] {
+  const poly = (n: number, r: number, a0: number) => Array.from({ length: n }, (_, i) => new THREE.Vector2(Math.cos(a0 + (i * 2 * Math.PI) / n) * r, Math.sin(a0 + (i * 2 * Math.PI) / n) * r))
+  switch (k) {
+    case 0: return poly(3, 16.5, Math.PI / 2)
+    case 1: return poly(4, 11, Math.PI / 2)
+    case 2: return poly(6, 10, 0)
+    case 3: return poly(24, 9.4, 0)
+    case 4: return poly(5, 10.6, Math.PI / 2)
+    case 5: return poly(8, 10, Math.PI / 8)
+    case 6: return poly(4, 11.6, Math.PI / 4)
+    default: return Array.from({ length: 16 }, (_, i) => { const a = Math.PI / 2 + (i * Math.PI) / 8, r = i % 2 ? 8.6 : 12; return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r) })
   }
-  return pts
 }
 
 export class Facility {
@@ -62,12 +171,12 @@ export class Facility {
   /** the suspended crystal prism of the title (its own group: it is lit and turned on its own) */
   readonly prism = new THREE.Group()
   private prismSpin = new THREE.Group()
-  /** the glowing core and inner reflections: they turn slowly against the crystal (depth as it turns) */
-  private prismCore = new THREE.Group()
   /** the plaza and the facade near the entrance: kept a little longer than the rest as the drone flies in */
   readonly near = new THREE.Group()
   readonly gatesAt: THREE.Vector3[] = []
-  private pulses: { m: THREE.InstancedMesh; path: THREE.Vector2[]; len: number[]; total: number; n: number; speed: number }[] = []
+  private pulses: { m: THREE.InstancedMesh; S: RouteSample[]; total: number; n: number; speed: number; lift: number }[] = []
+  private reactorRings: THREE.Mesh[] = []
+  private beacons: THREE.Mesh[] = []
   private disposables: { dispose(): void }[] = []
   private time = 0
 
@@ -75,151 +184,287 @@ export class Facility {
     const rnd = mulberry32(7)
     const g = this.group
     g.add(this.near)
-    const frameMat = mats.std({ vertexColors: true, roughness: 0.5, metalness: 0.45 })
+    const S = routeSamples()
+    const curved = S.filter(q => q.s >= -4 - STRAIGHT_END - 1e-6)
+    const straight = S.filter(q => q.s <= -2 - STRAIGHT_END + 1e-6)
+    const total = S[S.length - 1].s
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
-    const glassMat = mats.std({ color: '#2C6FB8', roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.55, emissive: new THREE.Color('#0B2E5E'), emissiveIntensity: 1, envMapIntensity: 1.6, depthWrite: false })
-    const tex = grid()
-    tex.repeat.set(90, 90)
-    const floorMat = mats.std({ color: '#0A1A33', map: tex, roughness: 0.42, metalness: 0.45 })
-    this.disposables.push(frameMat, lightMat, glassMat, floorMat, tex)
-    // ---- the hall: floor, walls with light columns, a trussed ceiling
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), floorMat)
-    floor.position.set(-70, FLOOR_Y, -80)
-    g.add(floor)
-    const hall: THREE.BufferGeometry[] = [], hallLight: THREE.BufferGeometry[] = []
-    const HX0 = -330, HX1 = 190, HZ0 = -340, HZ1 = 200, HH = 340
-    for (const [x, z, w, d] of [[HX0, -70, 4, HZ1 - HZ0], [HX1, -70, 4, HZ1 - HZ0], [-70, HZ0, HX1 - HX0, 4], [-70, HZ1, HX1 - HX0, 4]] as number[][]) {
-      hall.push(box(w, HH, d, x, HH / 2 + FLOOR_Y, z, '#0C1C34'))
+    const deckMat = metal('#FFFFFF', 0.36, 0.7, true)
+    const silver = metal('#D9E8F6', 0.26, 0.62)
+    silver.emissive.set('#2A5C8F'); silver.emissiveIntensity = 0.45
+    const graphite = metal('#FFFFFF', 0.42, 0.75, true)
+    const wallCrystal = solidCrystal('#7FC4FF', 0.65)
+    this.disposables.push(lightMat, deckMat, silver, graphite, wallCrystal)
+
+    // ---- the energy chamber below: two soft glows at different depths (parallax as the drone moves)
+    const glowTex = glowTexture()
+    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+    for (const [y, s, x, z, a] of [[-170, 900, -70, -100, 0.72], [-320, 1500, -40, -60, 0.5]]) {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(s, s).rotateX(-Math.PI / 2), glowMat.clone())
+      ;(pl.material as THREE.MeshBasicMaterial).opacity = a
+      pl.position.set(x, y, z)
+      pl.renderOrder = -2
+      g.add(pl)
+      this.disposables.push(pl.geometry, pl.material as THREE.Material)
     }
-    for (let x = HX0 + 40; x < HX1; x += 40) for (const z of [HZ0 + 2.5, HZ1 - 2.5]) hallLight.push(box(1.6, HH * 0.8, 0.4, x, HH * 0.45, z, x % 80 ? COL.cyan : COL.violet, 0, 0.55))
-    for (let z = HZ0 + 40; z < HZ1; z += 40) for (const x of [HX0 + 2.5, HX1 - 2.5]) hallLight.push(box(0.4, HH * 0.8, 1.6, x, HH * 0.45, z, z % 80 ? COL.cyan : COL.violet, 0, 0.55))
-    // ceiling trusses with light rows between them
-    for (let z = HZ0 + 30; z < HZ1; z += 30) {
-      hall.push(box(HX1 - HX0, 3, 2, -70, HH - 6, z, '#10223D'))
-      hallLight.push(box(HX1 - HX0 - 20, 0.6, 0.6, -70, HH - 8, z + 15, '#BFEFFF', 0, 0.45))
+    this.disposables.push(glowTex, glowMat)
+
+    // ---- the corridor: a lit sapphire road between solid crystal parapets (open to the sky), silver ribs over it.
+    // Over the first straight the crystal closes into a roof: it wraps the real tunnel, which the drone enters by
+    // its mouth
+    const c = CHAMFER + 0.8 * 0.4142
+    const PH = 2.6, PT = 0.9
+    // (a section's faces show on the right of the way its points run)
+    const parapet = (sd: number): [number, number][] => sd < 0
+      ? [[-W, -0.1], [-W, PH], [-W - PT + 0.4, PH], [-W - PT, PH - 0.4], [-W - PT, -1.1]]
+      : [[W + PT, -1.1], [W + PT, PH - 0.4], [W + PT - 0.4, PH], [W, PH], [W, -0.1]]
+    const RT = H + PT
+    const shellPts: [number, number][] = [[W + PT, -0.2], [W + PT, H - c], [W - c + PT, RT], [-W + c - PT, RT], [-W - PT, H - c], [-W - PT, -0.2]]
+    const tube = new THREE.Mesh(merge([sweep(curved, parapet(-1), false, '#FFFFFF'), sweep(curved, parapet(1), false, '#FFFFFF'), sweep(straight, shellPts, false, '#FFFFFF')]), wallCrystal)
+    // the deck: under the whole curved route (the first straight stands on the real tunnel's floor)
+    const deckPts: [number, number][] = [[-W - 0.3, -1.1], [W + 0.3, -1.1], [W + 0.3, -0.1], [-W - 0.3, -0.1]]
+    const deck = new THREE.Mesh(merge([sweep(curved, deckPts, true, '#13294A'), sweep(curved, [[-W - 0.32, -0.45], [W + 0.32, -0.45]], false, '#2A5C93')]), deckMat)
+    // lit lines: the deck's centre in cyan, its edges in violet, a fine spine along the roof
+    const lines = merge([
+      // the deck's lit floor (sapphire), seen through the glass from above: the route reads as a lit road
+      // (a flat strip faces up when its points run from right to left)
+      sweep(curved, [[W - 0.15, 0.06], [-W + 0.15, 0.06]], false, '#2F6FC0', 0.95),
+      sweep(curved, [[0.45, 0.14], [-0.45, 0.14]], false, COL.cyan, 1),
+      sweep(curved, [[-W + 0.75, 0.12], [-W + 0.3, 0.12]], false, COL.violet, 0.95),
+      sweep(curved, [[W - 0.3, 0.12], [W - 0.75, 0.12]], false, COL.violet, 0.95),
+      // over the first straight the crystal roof carries the same lit road as the rest of the route
+      sweep(straight, [[W - c, RT + 0.04], [-W + c, RT + 0.04]], false, '#2F6FC0', 0.95),
+      sweep(straight, [[0.45, RT + 0.1], [-0.45, RT + 0.1]], false, COL.cyan, 1),
+      sweep(straight, [[-W + c + 0.8, RT + 0.08], [-W + c + 0.35, RT + 0.08]], false, COL.violet, 0.95),
+      sweep(straight, [[W - c - 0.35, RT + 0.08], [W - c - 0.8, RT + 0.08]], false, COL.violet, 0.95),
+    ])
+    lines.computeVertexNormals()
+    const lineMesh = new THREE.Mesh(lines, lightMat)
+    // silver ribs every 7 m (one frame, instanced)
+    const ribGeo = ring(0.8, 1.12, 0.42, 0.06)
+    const ribAt = S.filter((_, i) => i % 4 === 2)
+    const ribs = new THREE.InstancedMesh(ribGeo, silver, ribAt.length)
+    ribAt.forEach((q, i) => ribs.setMatrixAt(i, frameAt(q)))
+    this.disposables.push(ribGeo)
+    g.add(deck, lineMesh, ribs, tube)
+
+    // ---- the plaza's floating foundation: a chamfered slab in three stepped tiers, its top in large plates, a lit
+    // edge round it
+    const plates = plateTexture()
+    plates.repeat.set(9, 22)
+    // glossy sapphire plates: they catch the studio light, with light inlaid in them (below), never a flat painted top
+    const slabTop = metal('#FFFFFF', 0.28, 0.6)
+    slabTop.emissive.set('#0E2C58'); slabTop.emissiveIntensity = 0.55
+    slabTop.map = plates
+    this.disposables.push(plates, slabTop)
+    const tier = (x0: number, x1: number, z0: number, z1: number, ch: number, y: number, d: number) => {
+      const sh = new THREE.Shape([new THREE.Vector2(x0 + ch, z0), new THREE.Vector2(x1 - ch, z0), new THREE.Vector2(x1, z0 + ch), new THREE.Vector2(x1, z1 - ch), new THREE.Vector2(x1 - ch, z1), new THREE.Vector2(x0 + ch, z1), new THREE.Vector2(x0, z1 - ch), new THREE.Vector2(x0, z0 + ch)])
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.4, bevelSegments: 1, curveSegments: 1 })
+      // the bevel's top at y (the first tier's top lies under the real tunnel's floor, never level with it)
+      geo.rotateX(Math.PI / 2).translate(0, y - 0.4, 0)
+      return geo
     }
-    for (let x = HX0 + 30; x < HX1; x += 30) hall.push(box(2, 2.4, HZ1 - HZ0, x, HH - 4, -70, '#0E1F38'))
-    g.add(new THREE.Mesh(merge(hall), frameMat), new THREE.Mesh(merge(hallLight), lightMat))
-    // ---- the tunnel network: shells, glass roofs with a lit spine, ribs across, eight gate housings
-    const path = proxyPath()
-    const shell: THREE.BufferGeometry[] = [], spine: THREE.BufferGeometry[] = [], roofs: THREE.BufferGeometry[] = []
-    const W = TUNNEL_HALF_W + 0.8, H = TUNNEL_H + 0.8
-    const seg = (a: THREE.Vector2, b: THREE.Vector2, near: boolean) => {
-      const dx = b.x - a.x, dz = b.y - a.y, L = Math.hypot(dx, dz), ang = Math.atan2(dx, dz)
-      const mid = new THREE.Vector3((a.x + b.x) / 2, 0, (a.y + b.y) / 2)
-      const place = (gg: THREE.BufferGeometry) => gg.rotateY(ang).translate(mid.x, 0, mid.z)
-      // the first straight wraps the real tunnel: its inside is never seen (the real tunnel is inside it)
-      const w = near ? W + 0.2 : W
-      for (const sd of [-1, 1]) shell.push(place(box(0.5, H - FLOOR_Y, L + 0.1, sd * (w - 0.25), (H + FLOOR_Y) / 2, 0, '#132A46')))
-      // (the first straight has no floor of its own: the real tunnel's floor plates lie exactly at its top, y = 0,
-      // and two coplanar floors flicker in blocks as the drone flies in)
-      if (!near) shell.push(place(box(w * 2, 0.4, L + 0.1, 0, FLOOR_Y + 0.2, 0, '#0B1830')))
-      roofs.push(place(box(w * 2 - 0.4, 0.3, L + 0.05, 0, H, 0, '#FFFFFF')))
-      spine.push(place(box(0.5, 0.12, L, 0, H + 0.2, 0, COL.cyan, 0, 0.9)))
-      for (const sd of [-1, 1]) spine.push(place(box(0.14, 0.12, L, sd * (w - 0.6), H + 0.18, 0, COL.violet, 0, 0.6)))
+    const PX = 38, PZ0 = -72, PZ1 = 118
+    const topGeo = tier(-PX, PX, PZ0, PZ1, 16, FLOOR_Y, 4)
+    // plate uvs from world x, z (the extrusion's own are per face)
+    const tp = topGeo.getAttribute('position'), tuv = topGeo.getAttribute('uv')
+    for (let i = 0; i < tp.count; i++) tuv.setXY(i, (tp.getX(i) + PX) / (2 * PX), (tp.getZ(i) - PZ0) / (PZ1 - PZ0))
+    const found = new THREE.Mesh(topGeo, slabTop)
+    const under = new THREE.Mesh(merge([
+      paint(tier(-PX + 8, PX - 8, PZ0 + 8, PZ1 - 8, 12, FLOOR_Y - 4.4, 7), '#0E203A'),
+      paint(tier(-PX + 18, PX - 18, PZ0 + 20, PZ1 - 20, 8, FLOOR_Y - 11.8, 10), '#0B1A30'),
+      paint(new THREE.ConeGeometry(14, 40, 6).rotateX(Math.PI).translate(0, FLOOR_Y - 42, (PZ0 + PZ1) / 2), '#0A1628'),
+    ]), graphite)
+    this.disposables.push(topGeo)
+    // the slab's lit edge
+    const edge: THREE.BufferGeometry[] = []
+    const rim: [number, number][] = [[-PX + 16, PZ0], [PX - 16, PZ0], [PX, PZ0 + 16], [PX, PZ1 - 16], [PX - 16, PZ1], [-PX + 16, PZ1], [-PX, PZ1 - 16], [-PX, PZ0 + 16]]
+    for (let i = 0; i < rim.length; i++) {
+      const [ax, az] = rim[i], [bx, bz] = rim[(i + 1) % rim.length]
+      const L = Math.hypot(bx - ax, bz - az)
+      const e = box(L, 0.22, 0.22, 0, 0, 0, COL.cyan, 0, 0.8)
+      e.rotateY(-Math.atan2(bz - az, bx - ax)).translate((ax + bx) / 2, FLOOR_Y + 0.05, (az + bz) / 2)
+      edge.push(e)
     }
-    for (let i = 1; i < path.length; i++) seg(path[i - 1], path[i], path[i].y > ROWS.z0 + 1 && path[i].x === 0)
-    // ribs every ~7 m along the whole network (instanced)
-    const ribGeo = paint(new THREE.BoxGeometry(W * 2 + 0.6, 0.5, 0.6).translate(0, H + 0.1, 0), '#FFFFFF')
-    let acc = 0
-    const ribM: THREE.Matrix4[] = []
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i], L = a.distanceTo(b)
-      acc += L
-      if (acc >= 7) { acc -= 7; ribM.push(new THREE.Matrix4().makeRotationY(Math.atan2(b.x - a.x, b.y - a.y)).setPosition(b.x, 0, b.y)) }
+    // light inlaid in the plates: a border a little inside the rim (violet) and a soft pool of light round the corridor
+    const IN = 5
+    const inset: [number, number][] = [[-PX + 16, PZ0 + IN], [PX - 16, PZ0 + IN], [PX - IN, PZ0 + 16], [PX - IN, PZ1 - 16], [PX - 16, PZ1 - IN], [-PX + 16, PZ1 - IN], [-PX + IN, PZ1 - 16], [-PX + IN, PZ0 + 16]]
+    for (let i = 0; i < inset.length; i++) {
+      const [ax, az] = inset[i], [bx, bz] = inset[(i + 1) % inset.length]
+      const e = box(Math.hypot(bx - ax, bz - az), 0.04, 0.32, 0, 0, 0, COL.violet, 0, 0.7)
+      e.rotateY(-Math.atan2(bz - az, bx - ax)).translate((ax + bx) / 2, FLOOR_Y + 0.03, (az + bz) / 2)
+      edge.push(e)
     }
-    const ribs = new THREE.InstancedMesh(ribGeo, mats.std({ color: '#3E86D6', roughness: 0.2, metalness: 0.3, emissive: new THREE.Color('#123F7A'), emissiveIntensity: 1 }), ribM.length)
-    ribM.forEach((m, i) => ribs.setMatrixAt(i, m))
-    // the eight gate housings: taller blocks with lit edges and a violet crown, evenly along the network after the
-    // first straight; then the exit dome at the end
-    const total = path.reduce((s, p, i) => (i ? s + p.distanceTo(path[i - 1]) : 0), 0)
-    const housing: THREE.BufferGeometry[] = [], housingLight: THREE.BufferGeometry[] = []
-    const at = (d: number) => {
-      let s = 0
-      for (let i = 1; i < path.length; i++) {
-        const L = path[i].distanceTo(path[i - 1])
-        if (s + L >= d) { const k = (d - s) / L; return { p: path[i - 1].clone().lerp(path[i], k), ang: Math.atan2(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y) } }
-        s += L
-      }
-      return { p: path[path.length - 1].clone(), ang: 0 }
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(64, 96).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }))
+    pool.position.set(0, FLOOR_Y + 0.06, -30)
+    this.disposables.push(pool.geometry, pool.material as THREE.Material)
+    g.add(found, under, new THREE.Mesh(merge(edge), lightMat), pool)
+
+    // ---- pylons: a tapered column and a crosshead under the deck every ~24 m, down into the glow (or to the slab)
+    const onSlab = (x: number, z: number) => Math.abs(x) < PX - 2 && z > PZ0 + 2 && z < PZ1 - 2
+    // the pylons are solid crystal: on the slab, columns down to it; over the chamber, a long crystal point hanging
+    // under the road into the glow
+    const colGeo = paint(new THREE.CylinderGeometry(1.15, 0.05, 1, 6).translate(0, -0.5, 0), '#B4E4FF')
+    const pylonGlass = solidCrystal('#FFFFFF', 0.7, true)
+    this.disposables.push(pylonGlass)
+    const headGeo = merge([box(W * 2 + 1.2, 0.7, 1.6, 0, -0.35, 0, '#22446C'), box(W * 2 + 1.3, 0.12, 0.12, 0, -0.05, 0.82, COL.cyan, 0, 0.7)])
+    const colM: THREE.Matrix4[] = [], headM: THREE.Matrix4[] = []
+    const addPylon = (q: RouteSample) => {
+      const top = q.p.y - 1.1
+      const bottom = onSlab(q.p.x, q.p.z) ? FLOOR_Y : Math.max(DEEP, top - 26 - (q.s % 9))
+      if (top - bottom < 1.5) return
+      colM.push(new THREE.Matrix4().compose(new THREE.Vector3(q.p.x, top, q.p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(q.t.x, q.t.z)), new THREE.Vector3(1, top - bottom, 1)))
+      headM.push(frameAt({ ...q, p: q.p.clone().addScaledVector(q.n, -1.1) }))
     }
+    for (let i = 6; i < curved.length; i += 18) addPylon(curved[i])
+    const cols = new THREE.InstancedMesh(colGeo, pylonGlass, colM.length)
+    colM.forEach((m, i) => cols.setMatrixAt(i, m))
+    const heads = new THREE.InstancedMesh(headGeo, deckMat, headM.length)
+    headM.forEach((m, i) => heads.setMatrixAt(i, m))
+    this.disposables.push(colGeo, headGeo)
+    g.add(cols, heads)
+
+    // ---- the eight gates: a crystal portal round the corridor each, its own outline and its run's light, on a pylon
+    const at = (d: number) => S.reduce((best, q) => (Math.abs(q.s - d) < Math.abs(best.s - d) ? q : best), S[0])
+    const portalGlass: THREE.Material[] = []
     for (let k = 0; k < 8; k++) {
-      const { p, ang } = at(70 + ((total - 110) * (k + 0.5)) / 8)
-      this.gatesAt.push(new THREE.Vector3(p.x, 0, p.y))
-      const place = (gg: THREE.BufferGeometry) => gg.rotateY(ang).translate(p.x, 0, p.y)
-      housing.push(place(box(W * 2 + 5, H + 5, 7, 0, (H + 5) / 2 + FLOOR_Y, 0, '#18365A')))
-      housing.push(place(box(W * 2 + 3, 1.2, 5, 0, H + 5.2, 0, '#0F2440')))
-      housingLight.push(place(box(W * 2 + 3.4, 0.3, 0.3, 0, H + 5.9, 2.6, COL.violet, 0, 0.9)))
-      housingLight.push(place(box(W * 2 + 3.4, 0.3, 0.3, 0, H + 5.9, -2.6, COL.violet, 0, 0.9)))
-      for (const sd of [-1, 1]) housingLight.push(place(box(0.3, H + 4, 0.3, sd * (W + 2.5), (H + 4) / 2, 3.6, COL.cyan, 0, 0.8)))
+      const q = at(70 + ((total - 120) * (k + 0.4)) / 8)
+      this.gatesAt.push(q.p.clone())
+      const z = ZONES[Math.min(ZONES.length - 1, k + 1)]
+      const outline = portalOutline(k)
+      const sh = new THREE.Shape(outline.map(v => new THREE.Vector2(v.x, v.y + H / 2)))
+      const hole = new THREE.Path()
+      hole.absarc(0, H / 2, 6.7, 0, Math.PI * 2, true)
+      sh.holes.push(hole)
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 1.2, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.35, bevelSegments: 2, curveSegments: 32 }).translate(0, 0, -0.6)
+      const mat = solidCrystal(z.bay, 0.75)
+      portalGlass.push(mat)
+      const portal = new THREE.Mesh(geo, mat)
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: '#F1FAFF', fog: true, transparent: true, opacity: 0.7 }))
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(6.75, 0.24, 6, 48).translate(0, H / 2, 0), silver)
+      // the gate's beacon: a crystal in its run's light floating over the portal (each gate's mark from above)
+      const top = Math.max(...outline.map(v => v.y)) + H / 2
+      const beaconMat = solidCrystal(z.bay, 0.85)
+      const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0).scale(1, 1.7, 1), beaconMat)
+      beacon.position.set(0, top + 6.5, 0)
+      this.beacons.push(beacon)
+      const pg = new THREE.Group()
+      pg.add(portal, edges, trim, beacon)
+      pg.scale.setScalar(1.3)
+      pg.applyMatrix4(frameAt(q))
+      g.add(pg)
+      this.disposables.push(beaconMat, beacon.geometry)
+      this.disposables.push(geo, edges.geometry, edges.material as THREE.Material, trim.geometry)
+      addPylon(q)
     }
-    const end = path[path.length - 1]
-    // the exit: a faceted glass dome lit from inside, with a lit ring at its foot
-    const domeMat = mats.std({ color: '#9FD8F2', roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.55, emissive: new THREE.Color('#3C8FD0'), emissiveIntensity: 0.9, flatShading: true, depthWrite: false })
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(16, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), domeMat)
-    dome.position.set(end.x + 18, FLOOR_Y, end.y)
-    const domeEdges = new THREE.LineSegments(new THREE.EdgesGeometry(dome.geometry), new THREE.LineBasicMaterial({ color: '#BFF6FF', fog: true }))
-    domeEdges.position.copy(dome.position)
-    const domeCore = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#F1FAFF', fog: true }))
-    domeCore.position.copy(dome.position)
-    g.add(domeCore, dome, domeEdges)
-    this.disposables.push(domeMat)
-    // side connectors between the rows (the network is interconnected)
-    for (let row = 0; row < ROWS.count - 1; row++) for (const x of [-48, -92, -126]) {
-      const z = ROWS.z0 - 16 - row * ROWS.gap - ROWS.gap / 2
-      shell.push(box(4.2, 4.2, ROWS.gap - W * 2 - 1, x, 2.1 + FLOOR_Y, z, '#132A46'))
-      spine.push(box(0.3, 0.1, ROWS.gap - W * 2 - 1, x, 4.45 + FLOOR_Y, z, COL.cyan, 0, 0.7))
+    // the gates' pylons were added after the instanced ones were sized: give them their own
+    const extra = colM.length - cols.count
+    if (extra > 0) {
+      const c2 = new THREE.InstancedMesh(colGeo, pylonGlass, extra), h2 = new THREE.InstancedMesh(headGeo, deckMat, extra)
+      for (let i = 0; i < extra; i++) { c2.setMatrixAt(i, colM[cols.count + i]); h2.setMatrixAt(i, headM[cols.count + i]) }
+      g.add(c2, h2)
     }
-    // ---- installations: a few tanks, machine blocks and low towers between the rows, kept sparse and plain so the
-    // network reads clearly from above (no lit rings: from high up they read as stray circles)
-    const inst: THREE.BufferGeometry[] = [], instLight: THREE.BufferGeometry[] = []
-    for (let i = 0; i < 24; i++) {
-      const row = Math.floor(rnd() * ROWS.count), x = ROWS.x1 + 8 + rnd() * (ROWS.x0 - ROWS.x1 - 10)
-      const z = ROWS.z0 - 16 - row * ROWS.gap + (rnd() < 0.5 ? -1 : 1) * (13 + rnd() * 6)
-      const kind = rnd()
-      if (kind < 0.35) {
-        const r = 2 + rnd() * 2, h = 4 + rnd() * 5
-        inst.push(paint(new THREE.CylinderGeometry(r, r, h, 20).translate(x, h / 2 + FLOOR_Y, z), '#1A3A60'))
-      } else if (kind < 0.85) {
-        const w = 5 + rnd() * 8, d = 4 + rnd() * 6, h = 2.5 + rnd() * 4
-        inst.push(box(w, h, d, x, h / 2 + FLOOR_Y, z, '#16304F'))
-        instLight.push(box(w + 0.1, 0.2, 0.2, x, h - 0.4 + FLOOR_Y, z + d / 2, COL.cyan, 0, 0.7))
-      } else {
-        const h = 7 + rnd() * 5
-        inst.push(box(3, h, 3, x, h / 2 + FLOOR_Y, z, '#13284A'))
-        instLight.push(box(3.1, 0.2, 0.2, x, h - 0.5 + FLOOR_Y, z + 1.55, COL.violet, 0, 0.8))
+    this.disposables.push(...portalGlass)
+
+    // ---- the reactor tower the spiral coils round: a tall solid crystal column, open round the reactor (its glowing
+    // core held in three turning silver rings), then a crystal crown and point above the top level
+    const towerMat = solidCrystal('#8E6BFF', 0.75)
+    const tower = new THREE.Mesh(merge([
+      new THREE.CylinderGeometry(4.4, 6.4, 12 - DEEP, 6).translate(0, (12 + DEEP) / 2, 0),
+      new THREE.CylinderGeometry(2.4, 4.4, 2.4, 6).translate(0, 13.2, 0),
+      new THREE.CylinderGeometry(4.4, 2.4, 2.4, 6).translate(0, 22.8, 0),
+      new THREE.CylinderGeometry(5.2, 4.4, 4, 6).translate(0, 26, 0),
+      new THREE.ConeGeometry(5.2, 14, 6).translate(0, 35, 0),
+    ]), towerMat)
+    tower.position.set(SPIRAL.x, 0, SPIRAL.z)
+    const coreMat = new THREE.MeshBasicMaterial({ color: '#E8FCFF', fog: true })
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(3.2, 0), coreMat)
+    core.position.set(SPIRAL.x, 18, SPIRAL.z)
+    g.add(core, tower)
+    for (let i = 0; i < 3; i++) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(6.6 + i * 1.4, 0.28, 6, 64), silver)
+      r.position.copy(core.position)
+      r.rotation.set(i * 1.05, i * 0.6, 0)
+      this.reactorRings.push(r)
+      g.add(r)
+      this.disposables.push(r.geometry)
+    }
+    this.disposables.push(towerMat, coreMat, core.geometry)
+
+    // ---- the exit: a crystal dome on its own round foundation, a beam of light straight up over it
+    const end = S[S.length - 1]
+    const ex = end.p.clone().addScaledVector(end.t, 21)
+    const domeMat = solidCrystal('#5FB8FF', 0.6)
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(17, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2), domeMat)
+    dome.position.set(ex.x, end.p.y - 1.1, ex.z)
+    const baseGlass = solidCrystal('#4F8FE8', 0.75)
+    this.disposables.push(baseGlass)
+    const base = new THREE.Mesh(merge([
+      new THREE.CylinderGeometry(24, 22, 3, 16).translate(0, -1.5, 0),
+      new THREE.CylinderGeometry(19, 6, 30, 16).translate(0, -18, 0),
+    ]), baseGlass)
+    base.position.copy(dome.position)
+    const baseRim = new THREE.Mesh(merge([paint(new THREE.TorusGeometry(24, 0.3, 6, 64).rotateX(Math.PI / 2), COL.cyan), paint(new THREE.TorusGeometry(19.5, 0.18, 6, 64).rotateX(Math.PI / 2).translate(0, 0.05, 0), COL.violet)]), lightMat)
+    baseRim.position.copy(dome.position)
+    g.add(baseRim)
+    this.disposables.push(baseRim.geometry)
+    const beamTex = (() => {
+      const cv = document.createElement('canvas'); cv.width = 4; cv.height = 128
+      const gg = cv.getContext('2d')!, gr = gg.createLinearGradient(0, 0, 0, 128)
+      gr.addColorStop(0, 'rgba(160,240,255,0)'); gr.addColorStop(0.55, 'rgba(160,240,255,0.16)'); gr.addColorStop(1, 'rgba(230,252,255,0.55)')
+      gg.fillStyle = gr; gg.fillRect(0, 0, 4, 128)
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t
+    })()
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 4.2, 110, 16, 1, true).translate(0, 55, 0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }))
+    beam.position.copy(dome.position)
+    beam.renderOrder = 6
+    g.add(base, dome, beam)
+    this.disposables.push(domeMat, dome.geometry, base.geometry, beamTex, beam.geometry, beam.material as THREE.Material)
+
+    // ---- crystal formations rising from the depths round the structure (never through it)
+    const clear = (x: number, z: number, r: number) => S.every(q => Math.hypot(q.p.x - x, q.p.z - z) > r + W + 3) && !onSlab(x, z) && Math.hypot(x - SPIRAL.x, z - SPIRAL.z) > 34
+    const forms: THREE.BufferGeometry[] = []
+    let placed = 0
+    for (let tries = 0; tries < 400 && placed < 16; tries++) {
+      const a = rnd() * Math.PI * 2, d = 70 + rnd() * 150
+      const cx = -60 + Math.cos(a) * d, cz = -100 + Math.sin(a) * d * 0.8
+      if (!clear(cx, cz, 12)) continue
+      placed++
+      const n = 3 + Math.floor(rnd() * 3)
+      for (let i = 0; i < n; i++) {
+        const r = 2.5 + rnd() * 4.5, h = 24 + rnd() * 70, top = -30 + rnd() * 52
+        const sp = new THREE.CylinderGeometry(0, r, h * 0.22, 6).translate(0, h * 0.39, 0)
+        const body = new THREE.CylinderGeometry(r, r * 0.8, h * 0.78, 6).translate(0, 0, 0)
+        const geo = merge([sp, body])
+        geo.rotateZ((rnd() - 0.5) * 0.5).rotateX((rnd() - 0.5) * 0.4).rotateY(rnd() * Math.PI)
+        geo.translate(cx + (rnd() - 0.5) * 12, top - h * 0.5, cz + (rnd() - 0.5) * 12)
+        forms.push(paint(geo, ['#4F9DFF', '#8E6BFF', '#2FCFE6'][Math.floor(rnd() * 3)]))
       }
     }
-    // ---- lit pathways on the floor beside the tunnels and across the plaza
-    const paths: THREE.BufferGeometry[] = []
-    for (let row = 0; row < ROWS.count; row++) {
-      const z = ROWS.z0 - 16 - row * ROWS.gap
-      for (const sd of [-1, 1]) paths.push(box(ROWS.x0 - ROWS.x1, 0.06, 0.5, (ROWS.x0 + ROWS.x1) / 2, FLOOR_Y + 0.03, z + sd * 8.5, COL.cyan, 0, 0.55))
-    }
-    for (const sd of [-1, 1]) paths.push(box(0.5, 0.06, 150, sd * 9, FLOOR_Y + 0.03, 40, COL.cyan, 0, 0.55))
-    paths.push(box(60, 0.06, 0.5, 0, FLOOR_Y + 0.03, 5, COL.violet, 0, 0.6))
-    // moving light pulses along the pathways (subtle movement seen from above)
-    const pulseGeo = new THREE.BoxGeometry(0.7, 0.1, 3.5)
+    const formMat = solidCrystal('#FFFFFF', 0.8, true)
+    const formations = new THREE.Mesh(merge(forms), formMat)
+    g.add(formations)
+    this.disposables.push(formMat, formations.geometry)
+
+    // ---- light pulses running along the deck inside the glass, and along the plaza's approach lines
+    const pulseGeo = new THREE.BoxGeometry(0.45, 0.08, 2.8)
     const pulseMat = new THREE.MeshBasicMaterial({ color: '#E8FBFF', fog: true })
     this.disposables.push(pulseGeo, pulseMat)
-    const addPulses = (pts: THREE.Vector2[], n: number, speed: number) => {
-      const len = [0]
-      for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]))
+    const addPulses = (path: RouteSample[], n: number, speed: number, lift: number) => {
       const m = new THREE.InstancedMesh(pulseGeo, pulseMat, n)
       m.frustumCulled = false
       g.add(m)
-      this.pulses.push({ m, path: pts, len, total: len[len.length - 1], n, speed })
+      this.pulses.push({ m, S: path, total: path[path.length - 1].s - path[0].s, n, speed, lift })
     }
-    addPulses(path.map(p => new THREE.Vector2(p.x, p.y)), 14, 9)
-    for (const sd of [-1, 1]) addPulses([new THREE.Vector2(sd * 9, 110), new THREE.Vector2(sd * 9, -30)], 4, 6)
-    g.add(new THREE.Mesh(merge(shell), frameMat), new THREE.Mesh(merge(spine), lightMat), new THREE.Mesh(merge(roofs), glassMat), ribs)
-    g.add(new THREE.Mesh(merge(housing), frameMat), new THREE.Mesh(merge(housingLight), lightMat))
-    g.add(new THREE.Mesh(merge(inst), frameMat), new THREE.Mesh(merge(instLight), lightMat), new THREE.Mesh(merge(paths), lightMat))
-    // ---- the approach plaza: glass monoliths either side, illuminated frames over the axis
+    addPulses(S, 22, 14, 0.05)
+    const straightLine = (x: number): RouteSample[] => [110, -66].map((z, i) => ({ p: new THREE.Vector3(x, FLOOR_Y + 0.1, z), t: new THREE.Vector3(0, 0, -1), r: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 1, 0), s: i * 176 }))
+    for (const sd of [-1, 1]) addPulses(straightLine(sd * 9), 4, 6, 0)
+
+    // ---- the approach plaza: crystal monoliths either side, framed gateways over the axis, the lit approach lines
     const plaza: THREE.BufferGeometry[] = [], plazaLight: THREE.BufferGeometry[] = [], mono: THREE.BufferGeometry[] = []
     for (const [z, h] of [[22, 34], [44, 42], [66, 30], [88, 38]]) for (const sd of [-1, 1]) {
       const x = sd * (17 + (z % 3))
-      mono.push(paint(new THREE.CylinderGeometry(3.2, 3.6, h, 3).rotateY(sd > 0 ? 0.4 : -0.3).translate(x, h / 2 + FLOOR_Y, z), '#FFFFFF'))
+      mono.push(paint(merge([new THREE.CylinderGeometry(3.2, 3.6, h, 3).translate(0, h / 2, 0), new THREE.ConeGeometry(3.2, 5, 3).translate(0, h + 2.5, 0)]).rotateY(sd > 0 ? 0.4 : -0.3).translate(x, FLOOR_Y, z), sd > 0 ? '#5FB4FF' : '#9A84FF'))
       plaza.push(box(8, 0.8, 8, x, FLOOR_Y + 0.4, z, '#132A46'))
       plazaLight.push(box(0.16, h, 0.16, x + sd * -2.6, h / 2 + FLOOR_Y, z + 1.4, COL.cyan, 0, 0.9))
     }
@@ -227,6 +472,8 @@ export class Facility {
       plaza.push(box(1.4, h, 1.4, -w / 2, h / 2 + FLOOR_Y, z, '#18365A'), box(1.4, h, 1.4, w / 2, h / 2 + FLOOR_Y, z, '#18365A'), box(w + 1.4, 1.4, 1.4, 0, h + FLOOR_Y, z, '#18365A'))
       plazaLight.push(box(0.2, h - 1, 0.2, -w / 2 + 0.75, h / 2 + FLOOR_Y, z + 0.75, COL.cyan), box(0.2, h - 1, 0.2, w / 2 - 0.75, h / 2 + FLOOR_Y, z + 0.75, COL.cyan), box(w - 1, 0.2, 0.2, 0, h - 0.75 + FLOOR_Y, z + 0.75, COL.cyan))
     }
+    for (const sd of [-1, 1]) plazaLight.push(box(0.5, 0.06, 176, sd * 9, FLOOR_Y + 0.03, 22, COL.cyan, 0, 0.55))
+    plazaLight.push(box(60, 0.06, 0.5, 0, FLOOR_Y + 0.03, 5, COL.violet, 0, 0.6))
     // ---- the entrance facade: a tall chamfered block round the tunnel's mouth, lit along its opening
     const fShape = new THREE.Shape([new THREE.Vector2(-15, FLOOR_Y - 0.3), new THREE.Vector2(15, FLOOR_Y - 0.3), new THREE.Vector2(15, 12), new THREE.Vector2(11, 16), new THREE.Vector2(-11, 16), new THREE.Vector2(-15, 12)])
     fShape.holes.push(new THREE.Path(profile(0.02, 0.45).reverse()))
@@ -235,73 +482,61 @@ export class Facility {
     plazaLight.push(...ringLines(0.35, -3.42), box(22, 0.25, 0.25, 0, 15.6, -3.4, COL.cyan, 0, 0.8))
     // the facade's light: vertical strips either side of the mouth, and a prism outline (the game's emblem) over it
     for (const sd of [-1, 1]) for (const [x, h] of [[6.2, 12], [9.2, 12], [12.2, 11.4], [14.6, 11.8]]) plazaLight.push(box(0.14, h - 0.6, 0.14, sd * x, FLOOR_Y + h / 2, -3.38, sd * x > 13 ? COL.violet : COL.cyan, 0, 0.75))
-    const tri = (ax: number, ay: number, bx: number, by: number, c: string) => box(Math.hypot(bx - ax, by - ay), 0.26, 0.26, (ax + bx) / 2, (ay + by) / 2, -3.36, c, Math.atan2(by - ay, bx - ax))
+    const tri = (ax: number, ay: number, bx: number, by: number, cc: string) => box(Math.hypot(bx - ax, by - ay), 0.26, 0.26, (ax + bx) / 2, (ay + by) / 2, -3.36, cc, Math.atan2(by - ay, bx - ax))
     plazaLight.push(tri(-4.6, 6.6, 0, 14.4, COL.cyan), tri(0, 14.4, 4.6, 6.6, COL.cyan), tri(-4.6, 6.6, 4.6, 6.6, COL.violet))
     // the drone's cradle beside the plaza axis (it waits here before the flight)
     plaza.push(box(3, 0.6, 3, 0, FLOOR_Y + 0.3, 24, '#18365A'))
     plazaLight.push(box(2.4, 0.08, 2.4, 0, FLOOR_Y + 0.64, 24, COL.cyan, 0, 0.7))
+    const frameMat = mats.std({ vertexColors: true, roughness: 0.5, metalness: 0.45 })
+    this.disposables.push(frameMat)
     this.near.add(new THREE.Mesh(merge(plaza), frameMat), new THREE.Mesh(merge(plazaLight), lightMat))
-    const monoMat = mats.std({ color: '#7FC4F0', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.32, emissive: new THREE.Color('#1A4C8A'), emissiveIntensity: 0.8, envMapIntensity: 2, depthWrite: false, flatShading: true })
+    const monoMat = solidCrystal('#FFFFFF', 0.8, true)
     this.disposables.push(monoMat)
     const monoMesh = new THREE.Mesh(merge(mono), monoMat)
-    monoMesh.renderOrder = 5
     this.near.add(monoMesh)
-    // ---- the title prism: a large crystal suspended high over the network
-    // a triangular crystal, its long axis toward the first frame of the flight (the game turns the group to face it).
-    // Transparent and solid at once: its far facets show through (deep, lit from inside), a glowing core floats in it,
-    // and its near faces are clear glass that turns bright at grazing angles; every edge is bevelled and catches the
-    // light as it turns full circle (update)
+
+    // ---- the title prism: a large solid crystal suspended beside the facility, cut in bevelled facets. Each facet
+    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts), so as it turns the faces pass
+    // from deep sapphire to bright cyan and white; its near edges are cut in light
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
-    const pg = prismGeometry(outline, 9, 0.9)
-    const back = mats.std({ color: '#3E86E0', roughness: 0.04, metalness: 0.2, emissive: new THREE.Color('#1D5DB8'), emissiveIntensity: 0.55, envMapIntensity: 2.6, flatShading: true, side: THREE.BackSide, transparent: true, opacity: 0.62, depthWrite: false })
-    const core = mats.std({ color: '#BFF4FF', roughness: 0.1, metalness: 0, emissive: new THREE.Color('#7FE3FF'), emissiveIntensity: 1.1, flatShading: true, transparent: true, opacity: 0.55, depthWrite: false })
-    const front = mats.std({ color: '#E4FAFF', roughness: 0.02, metalness: 0.15, emissive: new THREE.Color('#2C6FC8'), emissiveIntensity: 0.12, envMapIntensity: 3.4, flatShading: true, transparent: true, opacity: 1, depthWrite: false })
-    // clear where it faces the camera, bright glass where it grazes (Fresnel)
-    front.onBeforeCompile = sh => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
-        float pFr = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.4);
-        gl_FragColor.a = mix(0.16, 0.92, pFr);`)
-    }
-    const backMesh = new THREE.Mesh(pg, back), frontMesh = new THREE.Mesh(pg, front)
-    const coreMesh = new THREE.Mesh(prismGeometry(outline.map(v => v * 0.42), 9 * 0.62, 0.5), core)
-    backMesh.renderOrder = 1; coreMesh.renderOrder = 2; frontMesh.renderOrder = 3
-    // internal reflections: a fainter, smaller set of the crystal's edges inside it, turning against it
-    const inner = new THREE.LineSegments(new THREE.EdgesGeometry(prismGeometry(outline.map(v => v * 0.6), 9 * 0.7, 0.5), 20), new THREE.LineBasicMaterial({ color: '#9FE8FF', fog: true, transparent: true, opacity: 0.32, depthWrite: false }))
-    inner.renderOrder = 2
-    this.prismCore.add(coreMesh, inner)
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg, 20), new THREE.LineBasicMaterial({ color: '#E6FCFF', fog: true, transparent: true, opacity: 0.85 }))
-    edges.renderOrder = 4
-    this.prismSpin.add(backMesh, this.prismCore, frontMesh, edges)
-    this.disposables.push(back, core, front)
+    const pg = prismGeometry(outline, 9, 1.15)
+    const prismMat = solidCrystal('#FFFFFF', 0)
+    const body = new THREE.Mesh(pg, prismMat)
+    const edgeGeo = new THREE.EdgesGeometry(pg, 12)
+    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#E6FCFF', transparent: true, opacity: 0.75, fog: true }))
+    this.prismSpin.add(body, edges)
+    this.disposables.push(pg, prismMat, edgeGeo, edges.material as THREE.Material)
     this.prism.add(this.prismSpin)
     this.prism.position.set(-62, 182, -96)
     g.add(this.prism)
   }
 
-  /** slow motion while the hall is on screen: light pulses along the paths and the prism's turn (a full circle
-   *  every 10 s about its own long axis; held still with reduced motion) */
+  /** slow motion while the facility is on screen: light pulses along the route, the reactor's rings, the prism's
+   *  turn (a full circle every 10 s about its own long axis; held still with reduced motion) */
   update(dt: number, reduced = false): void {
     this.time += dt
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3()
+    const M = new THREE.Matrix4(), p = new THREE.Vector3()
     for (const P of this.pulses) {
-      for (let i = 0; i < P.n; i++) {
-        let d = (this.time * P.speed + (i * P.total) / P.n) % P.total
-        let j = 1
-        while (j < P.len.length - 1 && P.len[j] < d) j++
-        const a = P.path[j - 1], b = P.path[j], k = (d - P.len[j - 1]) / Math.max(1e-6, P.len[j] - P.len[j - 1])
-        p.set(a.x + (b.x - a.x) * k, TUNNEL_H + 1.35, a.y + (b.y - a.y) * k)
-        if (P.path.length === 2) p.y = FLOOR_Y + 0.12
-        q.setFromAxisAngle(up, Math.atan2(b.x - a.x, b.y - a.y))
-        P.m.setMatrixAt(i, M.compose(p, q, sc))
-        d = 0
-      }
+      const s0 = P.S[0].s
+      let j = 1
+      const ds = Array.from({ length: P.n }, (_, i) => (this.time * P.speed + (i * P.total) / P.n) % P.total).sort((a, b) => a - b)
+      ds.forEach((d, i) => {
+        while (j < P.S.length - 1 && P.S[j].s - s0 < d) j++
+        const a = P.S[j - 1], b = P.S[j], k = (d - (a.s - s0)) / Math.max(1e-6, b.s - a.s)
+        p.copy(a.p).lerp(b.p, k).addScaledVector(a.n, P.lift)
+        frameAt({ ...a, p }, M)
+        P.m.setMatrixAt(i, M)
+      })
       P.m.instanceMatrix.needsUpdate = true
+    }
+    if (!reduced) {
+      this.reactorRings.forEach((r, i) => { r.rotation.y += dt * (0.25 + i * 0.12); r.rotation.x += dt * 0.08 * (i - 1) })
+      for (const b of this.beacons) b.rotation.y += dt * 0.6
     }
     // turned three-quarters to the lens (an end face and a side face both show), it rolls about its own long axis,
     // so it reads as a triangular prism at every angle (Euler XYZ: the z spin is applied first, in the prism's frame)
     this.prismSpin.rotation.set(-0.3, 0.5, reduced ? 0 : (this.time * Math.PI * 2) / 10)
-    this.prismCore.rotation.z = reduced ? 0 : -(this.time * Math.PI * 2) / 16
   }
   dispose(): void { for (const d of this.disposables) d.dispose() }
 }

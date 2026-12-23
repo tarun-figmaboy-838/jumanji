@@ -1,5 +1,6 @@
 // The opening flight: one continuous drone shot, 15 s, from high above the facility to the first-person pose.
-//   0-3 s    aerial establishing: near-vertical over the whole facility, pulling back and up
+//   0-3 s    aerial establishing: a three-quarter view of the whole facility fitted to the screen (the title's frame),
+//            pulling back and up
 //   3-6 s    orbit: tilting toward the horizon, a 35 degree curved orbit (foreground, middle and far depth)
 //   6-9 s    descent: down toward the start zone, forward between the glass monoliths and through the lit frames
 //   9-12 s   the entrance: slowing to a hover that widens to show its scale, then pushing in as the gate unlocks
@@ -13,10 +14,11 @@ import { EYE } from '../core/route.ts'
 
 export interface Shot { t: number; p: [number, number, number]; l: [number, number, number]; fov: number }
 export const FLIGHT: Shot[] = [
-  { t: 0, p: [-78, 175, -70], l: [-74, 0, -108], fov: 50 },
-  { t: 1.5, p: [-84, 188, -38], l: [-74, 0, -106], fov: 52 },
-  { t: 3, p: [-92, 200, 2], l: [-72, 0, -100], fov: 54 },
-  { t: 4.5, p: [-58, 150, 62], l: [-58, 0, -82], fov: 54 },
+  // the first frame is the title's (fitted to the screen by fitShot: these are its 16:9 values)
+  { t: 0, p: [30, 184, 5], l: [7.5, 0, -122.5], fov: 50 },
+  { t: 1.5, p: [11.5, 210, 18], l: [2, 0, -118], fov: 51 },
+  { t: 3, p: [-48, 183, 40], l: [-12, 0, -104], fov: 53 },
+  { t: 4.5, p: [-58, 150, 92], l: [-40, 0, -60], fov: 54 },
   { t: 6, p: [8, 92, 104], l: [-28, 4, -36], fov: 52 },
   { t: 7.3, p: [10, 46, 92], l: [-6, 6, -10], fov: 50 },
   { t: 8.2, p: [5, 20, 60], l: [-1, 6, -6], fov: 49 },
@@ -62,6 +64,48 @@ export function monotone(xs: number[], ys: number[]): (x: number) => number {
   }
 }
 
+/** the establishing shot fitted to the screen: the camera keeps the shot's direction and moves along and across it
+ *  until the facility's points fill `box` (left, top, right, bottom as fractions of the screen) as fully as they can
+ *  without leaving it. `fov` is the vertical lens in degrees. Returns the fitted position and look target */
+export function fitShot(pts: THREE.Vector3[], p: THREE.Vector3, l: THREE.Vector3, aspect: number, fov: number, box: [number, number, number, number]): { p: THREE.Vector3; l: THREE.Vector3 } {
+  const back = p.clone().sub(l).normalize()
+  _m.lookAt(p, l, _up)
+  const right = new THREE.Vector3().setFromMatrixColumn(_m, 0), up = new THREE.Vector3().setFromMatrixColumn(_m, 1)
+  const ty = Math.tan((fov * Math.PI) / 360), tx = ty * aspect
+  // each point about the target: across (a), up (b) and toward the lens (c)
+  const rel = pts.map(q => { _v0.copy(q).sub(l); return [_v0.dot(right), _v0.dot(up), _v0.dot(back)] })
+  // the box in normalized device coordinates (y up)
+  const X0 = 2 * box[0] - 1, X1 = 2 * box[2] - 1, Y0 = 1 - 2 * box[3], Y1 = 1 - 2 * box[1]
+  const cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2
+  let u = 0, v = 0
+  /** with the lens at l + back d + right u + up v: the points' bounds on screen, or null if any is behind it */
+  const bounds = (d: number) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (const [a, b, c] of rel) {
+      const z = d - c
+      if (z < 1) return null
+      const x = (a - u) / (z * tx), y = (b - v) / (z * ty)
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+    }
+    return [x0, y0, x1, y1]
+  }
+  /** centre the points in the box at distance d (a few passes: the shift is not uniform under perspective) */
+  const centre = (d: number) => {
+    for (let i = 0; i < 5; i++) {
+      const b = bounds(d)
+      if (!b) return null
+      u += (((b[0] + b[2]) / 2 - cx) * d * tx); v += (((b[1] + b[3]) / 2 - cy) * d * ty)
+    }
+    return bounds(d)
+  }
+  const fits = (b: number[] | null) => !!b && b[2] - b[0] <= X1 - X0 && b[3] - b[1] <= Y1 - Y0
+  let lo = 40, hi = 1600
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(centre(mid))) hi = mid; else lo = mid }
+  centre(hi)
+  const shift = right.multiplyScalar(u).addScaledVector(up, v)
+  return { p: l.clone().addScaledVector(back, hi).add(shift), l: l.clone().add(shift) }
+}
+
 const _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _q = new THREE.Quaternion(), _v0 = new THREE.Vector3(), _v1 = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1)
 
 export class Flight {
@@ -73,7 +117,8 @@ export class Flight {
   readonly q = new THREE.Quaternion()
   private roll = 0
   private started = false
-  constructor(readonly shots: Shot[]) {
+  /** shots: the flight; shift: how far the screen's fit moves the first frames (position, look), eased out by 4.5 s */
+  constructor(readonly shots: Shot[], readonly shift: { p: THREE.Vector3; l: THREE.Vector3 } | null = null) {
     this.duration = shots[shots.length - 1].t
     this.curve = new THREE.CatmullRomCurve3(shots.map(s => new THREE.Vector3(...s.p)), false, 'centripetal')
     // arc length (0..1) of each shot's point along the curve
@@ -93,6 +138,10 @@ export class Flight {
     const u = Math.max(0, Math.min(1, this.u(t)))
     this.curve.getPointAt(u, pos)
     look.set(this.lx(t), this.ly(t), this.lz(t))
+    if (this.shift) {
+      const k = Math.max(0, Math.min(1, (t - 1.5) / 3)), w = 1 - k * k * (3 - 2 * k)
+      if (w > 0) { pos.addScaledVector(this.shift.p, w); look.addScaledVector(this.shift.l, w) }
+    }
     return this.fov(t)
   }
   /** the exact rotation that looks from p at l, level */

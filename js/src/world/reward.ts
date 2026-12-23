@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { dress, type Materials } from './materials.ts'
+import { solidCrystal } from './crystal.ts'
 
 interface Shard { node: THREE.Object3D; restP: THREE.Vector3; restQ: THREE.Quaternion; from: THREE.Vector3; ctrl: THREE.Vector3; t: number; start: number; glow: THREE.Sprite }
 
@@ -20,7 +21,7 @@ export class Reward {
   private lockFrom = 0
   private lockTo = 0
   private shards: Shard[] = []
-  private centreMats: THREE.MeshStandardMaterial[] = []
+  private centreMats: THREE.MeshMatcapMaterial[] = []
   private time = 0
   private appear = -1
   private lockT = -1
@@ -36,11 +37,15 @@ export class Reward {
     this.orbit = scene.getObjectByName('Orbit')!
     if (!this.root || !this.orbit) throw new Error('reward.glb is missing Reward/Orbit')
     dress(scene, mats)
-    // the centre gets its own materials so the highlight sweep touches only it
+    // the prize is solid crystal like everything outside (js/src/world/crystal.ts): the shards share one material, the
+    // centre its own so the highlight sweep touches only it
+    const shardMat = solidCrystal('#7FD8FF', 0.45)
+    scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && o !== this.root) m.material = shardMat })
     const centre = this.root as THREE.Mesh
     if ((centre as THREE.Mesh).isMesh) {
-      const fix = (m: THREE.Material) => { const c = (m as THREE.MeshStandardMaterial).clone(); this.centreMats.push(c); return c }
-      centre.material = Array.isArray(centre.material) ? centre.material.map(fix) : fix(centre.material)
+      const c = solidCrystal('#FFFFFF', 0)
+      this.centreMats.push(c)
+      centre.material = c
     }
     this.group.add(scene)
     this.group.position.set(0, y, -s)
@@ -75,7 +80,7 @@ export class Reward {
     this.orbit.visible = false
     for (const s of this.shards) { s.t = -1; s.node.visible = false; s.node.position.copy(s.restP); s.node.quaternion.copy(s.restQ); s.node.scale.setScalar(1); (s.glow.material as THREE.SpriteMaterial).opacity = 0 }
     for (const d of this.deckGlow) (d.material as THREE.SpriteMaterial).opacity = 0
-    for (const m of this.centreMats) m.emissiveIntensity = 0.45
+    for (const m of this.centreMats) m.color.setScalar(1)
   }
   /** 0-1.6 s: the glint grows into the prize */
   grow(): void { this.group.visible = true; this.appear = 0 }
@@ -151,7 +156,7 @@ export class Reward {
       for (const sh of this.shards) { sh.node.position.copy(sh.restP).multiplyScalar(1 - fe); sh.node.scale.setScalar(Math.max(0.001, 1 - fe)); if (fold >= 1) sh.node.visible = false }
       // one highlight sweep across the centre
       const sweep = Math.exp(-Math.pow((k - 0.5) * 5, 2))
-      for (const m of this.centreMats) m.emissiveIntensity = 0.45 + 1.4 * sweep
+      for (const m of this.centreMats) m.color.setScalar(1 + 0.9 * sweep)
       if (k >= 1) this.lockT = -1
     }
   }

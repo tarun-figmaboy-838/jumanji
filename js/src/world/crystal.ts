@@ -1,5 +1,5 @@
-// The crystal the gate walls and the tunnel's glazing are cut from, and the answer keys' cap: both generated with
-// Figma AI and shipped in assets/images (loaded at boot with the models, packed into js/offline-files.js for file://).
+// The crystal the gate walls and the tunnel's glazing are cut from, the answer keys' cap and the studio light the
+// crystal outside shines in and the title prism's crystal: all generated with Figma AI and shipped in assets/images (loaded at boot with the models, packed into js/offline-files.js for file://).
 import * as THREE from 'three'
 
 /** the crystal every wall is cut from: a Figma AI generated slab (assets/images/wall-crystal.webp, greyscale), tinted
@@ -23,9 +23,45 @@ async function loadCap(): Promise<void> {
     cap = { l, a }
   } catch (e) { console.warn(e) }
 }
-/** load the crystal and the keys' cap (at boot, with the models); the walls fall back to plain looks if they fail */
+/** the light the crystal outside reflects and refracts: a Figma AI generated studio panorama (soft cyan and white
+ *  light panels and a violet horizon on deep navy, assets/images/env-crystal.webp), an equirectangular map the
+ *  renderer prefilters itself; `on` is false until it has loaded (the crystal then falls back to the baked room) */
+export const studio = { tex: new THREE.Texture(), on: false }
+async function loadStudio(): Promise<void> {
+  try {
+    const r = await fetch('assets/images/env-crystal.webp')
+    if (!r.ok) return
+    const bmp = await createImageBitmap(await r.blob(), { imageOrientation: 'flipY' })
+    const t = studio.tex
+    t.image = bmp
+    t.flipY = false
+    t.mapping = THREE.EquirectangularReflectionMapping
+    t.colorSpace = THREE.SRGBColorSpace
+    t.needsUpdate = true
+    studio.on = true
+  } catch (e) { console.warn(e) }
+}
+/** the title prism's crystal: a Figma AI generated material sphere (clear sapphire glass, a white key light, a cyan
+ *  rim and dispersion fringes; assets/images/matcap-crystal.webp), read by facet normal so every face of the prism
+ *  catches its own part of the light; `on` is false until it has loaded */
+export const gem = { tex: new THREE.Texture(), on: false }
+async function loadGem(): Promise<void> {
+  try {
+    const r = await fetch('assets/images/matcap-crystal.webp')
+    if (!r.ok) return
+    const bmp = await createImageBitmap(await r.blob(), { imageOrientation: 'flipY' })
+    const t = gem.tex
+    t.image = bmp
+    t.flipY = false
+    t.colorSpace = THREE.SRGBColorSpace
+    t.needsUpdate = true
+    gem.on = true
+  } catch (e) { console.warn(e) }
+}
+/** load the crystal, the keys' cap, the studio light and the prism's crystal (at boot, with the models); each falls
+ *  back to a plain look */
 export async function loadCrystal(): Promise<void> {
-  await Promise.all([loadCap(), loadWall()])
+  await Promise.all([loadCap(), loadWall(), loadStudio(), loadGem()])
 }
 async function loadWall(): Promise<void> {
   try {
@@ -43,3 +79,18 @@ async function loadWall(): Promise<void> {
   } catch (e) { console.warn(e) }
 }
 
+/** solid crystal: opaque, cut in flat facets, each facet lit by its own part of the Figma AI crystal sphere (gem,
+ *  above), so every face catches a different light and the edges shine. `tint` (0..1) moves it from
+ *  the sphere's own sapphire toward its colour (and its vertex colours), keeping the sphere's light and highlights */
+export function solidCrystal(color: string, tint = 0.75, vertexColors = false): THREE.MeshMatcapMaterial {
+  const m = new THREE.MeshMatcapMaterial({ color, vertexColors, flatShading: true, fog: true })
+  if (gem.on) m.matcap = gem.tex
+  const t = tint.toFixed(2)
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', `
+      float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
+      vec3 outgoingLight = mix(diffuseColor.rgb * matcapColor.rgb, diffuseColor.rgb * (0.2 + 1.5 * mcL) + vec3(0.6 * pow(mcL, 2.5)), ${t});`)
+  }
+  m.customProgramCacheKey = () => `solidCrystal:${t}`
+  return m
+}

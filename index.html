@@ -28,7 +28,7 @@
       <span class="logo__sweep" id="title-sweep" aria-hidden="true"></span>
     </h1>
     <div class="title__actions">
-      <button class="btn btn--play btn--play-icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"></button>
+      <button class="btn btn--play btn--play-icon" id="btn-play" type="button" data-i18n-aria-label="btnPlay"><span class="play-shine" aria-hidden="true"><span class="play-sheen" id="play-sheen"></span></span></button>
     </div>
   </section>
 
@@ -86,16 +86,11 @@
   <div class="panel-wrap" id="pause-panel" hidden>
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h2 class="panel__title" id="pause-title" data-i18n="pausedTitle"></h2>
+      <!-- three basic choices only; motion follows the device's reduce-motion setting, voice replays from the gate's
+           speaker key -->
       <button class="btn btn--primary" id="btn-resume" type="button" data-i18n="btnResume"></button>
-      <div class="panel__row">
-        <button class="btn btn--ghost" id="btn-sound" type="button"></button>
-        <button class="btn btn--ghost" id="btn-voice-toggle" type="button"></button>
-        <button class="btn btn--ghost" id="btn-motion" type="button"></button>
-        <button class="btn btn--ghost" id="btn-camera" type="button"></button>
-      </div>
-      <button class="btn btn--ghost" id="btn-replay" type="button" data-i18n="btnReplayVoice"></button>
+      <button class="btn btn--ghost" id="btn-sound" type="button"></button>
       <button class="btn btn--ghost" id="btn-startover" type="button" data-i18n="btnStartOver"></button>
-      <p class="panel__note" data-i18n="keysHelp"></p>
     </div>
   </div>
 
