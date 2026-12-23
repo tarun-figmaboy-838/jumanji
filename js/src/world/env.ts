@@ -1,11 +1,14 @@
 // Light and air for the whole flight: one hemisphere light and one soft key light (no shadows), fog in the zone's
 // colour, and one small environment map baked once from a box of light strips, so the chrome balls and glossy
-// surfaces reflect the tunnel's fixtures. In the facility hall (the opening flight) the fog thins far out.
+// surfaces reflect the tunnel's fixtures. In the facility hall (the opening flight) the fog thins far out; at the end,
+// as the tunnel's mouth opens over the crystal city, the air opens into the sky's haze and the sky's light pours in.
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'
 import { ZONES } from './palette.ts'
 
 const _a = new THREE.Color(), _b = new THREE.Color()
+/** the open air's colour at the end: the haze over the crystal city, between the sky's horizon and the far plain */
+const OPEN_FOG = '#23338A'
 
 export class Env {
   readonly fog: THREE.Fog
@@ -15,6 +18,10 @@ export class Env {
   texture: THREE.Texture
   /** 0 inside the tunnel, 1 in the open hall (aerial): fog distance and colour */
   hall = 0
+  /** 0 inside the tunnel, 1 in the open air over the city at the end: the fog thins far out into the sky's haze */
+  open = 0
+  /** 0..1: the sky's light pouring in through the mouth and over everything outside */
+  sky = 0
   private zone = { a: 0, b: 0, k: 0 }
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, private mats: Materials) {
@@ -39,6 +46,11 @@ export class Env {
     this.apply()
   }
   setHall(h: number): void { if (Math.abs(h - this.hall) > 1e-4) { this.hall = h; this.apply() } }
+  setOpen(open: number, sky: number): void {
+    if (Math.abs(open - this.open) < 1e-4 && Math.abs(sky - this.sky) < 1e-4) return
+    this.open = open; this.sky = sky
+    this.apply()
+  }
 
   private mix(key: 'fog' | 'amb' | 'ground' | 'reflTop' | 'reflHor' | 'light', out: THREE.Color): THREE.Color {
     const { a, b, k } = this.zone
@@ -51,9 +63,14 @@ export class Env {
     this.fog.color.lerp(_a.set('#050E22'), h)
     this.fog.near = 14 + h * 120
     this.fog.far = 120 + h * 900
-    this.mix('amb', this.hemi.color)
-    this.mix('ground', this.hemi.groundColor)
-    this.mix('light', this.key.color).lerp(_a.set('#FFFFFF'), 0.55)
+    // the open air: the city's haze, far out (the plain and the sky carry their own)
+    const o = this.open, k = this.sky
+    this.fog.color.lerp(_a.set(OPEN_FOG), o)
+    this.fog.near += (90 - this.fog.near) * o
+    this.fog.far += (950 - this.fog.far) * o
+    this.mix('amb', this.hemi.color).lerp(_a.set('#CFEAFF'), k * 0.7)
+    this.mix('ground', this.hemi.groundColor).lerp(_a.set('#2A3C8C'), k * 0.6)
+    this.mix('light', this.key.color).lerp(_a.set('#FFFFFF'), 0.55 + 0.45 * k)
     this.mix('reflTop', this.mats.shared.uSkyTop.value)
     this.mix('reflHor', this.mats.shared.uSkyHor.value)
   }

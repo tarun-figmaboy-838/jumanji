@@ -20,6 +20,8 @@ import { GateWall, profileAt } from '../../js/src/world/gateWall.ts'
 import { BONUS, BONUS_BANK, pickBonus, bonusGate } from '../../js/src/core/bonus.ts'
 import { startRun as startReserve, fresh as freshReserve } from '../../js/src/game/reserve.mjs'
 import { buildObstacle } from '../../js/src/world/obstacles.ts'
+import { MODULE } from '../../js/src/world/tunnel.ts'
+import { Ending, OUT_M, EXIT_V } from '../../js/src/core/ending.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
 const diagrams = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
 let n = 0
@@ -72,6 +74,50 @@ test('every crystal and boost sits inside the tunnel section, clear of the walls
     assert(Math.abs(c.xM) <= TUNNEL_HALF_W - 0.6, c.id + ' x')
     assert(c.yM >= 0.6 && c.yM <= TUNNEL_H - 0.6, c.id + ' y')
   }
+})
+
+// ---------------------------------------------------------------- the way out (S20)
+// the tunnel's mouth is where its last module ends; the drone runs out of it and comes to rest over the city
+const mouthOf = route => route.tunnelStartS + Math.ceil((route.tunnelEndS - route.tunnelStartS) / MODULE) * MODULE
+test('the way out: through Gate 8, out of the mouth, to rest outside; smooth and always onward', () => {
+  const E = new Ending(R, mouthOf(R))
+  assert(E.mouthS >= R.tunnelEndS && E.mouthS < R.tunnelEndS + MODULE)
+  near(E.restS, E.mouthS + OUT_M)
+  assert(E.tMouth > 0 && E.tMouth < E.tRest)
+  near(E.distance(0), E.g8); near(E.distance(E.tMouth), E.mouthS, 1e-6); near(E.distance(E.tRest), E.restS, 1e-9)
+  let prev = E.distance(0), prevV = R.finalV
+  const dt = 1 / 240
+  for (let t = dt; t <= E.tRest + 1; t += dt) {
+    const s = E.distance(t), v = (s - prev) / dt
+    assert(s >= prev - 1e-9, 'onward at ' + t)
+    assert(Math.abs(v - prevV) < 0.15, 'no jolt at ' + t.toFixed(3))
+    prev = s; prevV = v
+  }
+  assert(E.v <= EXIT_V && E.v > R.finalV)
+})
+test('the way out: the drone settles level and still, its nose tipped down to the city; the prize hangs ahead of it in the open', () => {
+  const E = new Ending(R, mouthOf(R))
+  const a = E.pose(-0.1), b = E.pose(E.tRest), c = E.pose(E.tRest + 5)
+  assert(a.lift === 0 && a.pitch === 0 && a.roll === 0, 'level inside the tunnel')
+  assert(b.pitch < 0 && Math.abs(b.roll) < 1e-9 && b.lift > 0, 'settled: nose down, no bank')
+  near(c.s, b.s); near(c.pitch, b.pitch)
+  near(EYE + b.lift, E.restY)
+  assert(E.prizeS > E.restS + 5 && E.prizeS > E.mouthS, 'the prize is out in the open, ahead')
+  // on the settled line of sight (within a few degrees)
+  assert(Math.abs(Math.atan2(E.prizeY - E.restY, E.prizeS - E.restS) - E.restPitch) < 0.08)
+})
+test('the way out: the light floods in at the mouth and settles; the air opens over the last stretch', () => {
+  const E = new Ending(R, mouthOf(R))
+  near(E.flood(E.tMouth), 1); near(E.flood(E.tMouth - 3), 0); near(E.flood(E.tMouth + 3), 0)
+  near(E.open(E.g8 - 10), 0); near(E.open(E.mouthS), 1); near(E.open(E.restS), 1)
+  for (let s = E.g8; s < E.restS; s += 0.5) assert(E.open(s + 0.5) >= E.open(s))
+})
+test('the way out: a short last stretch lowers the top speed and still comes to rest outside', () => {
+  const short = { ...R, gateS: [...R.gateS.slice(0, 7), mouthOf(R) - 4] }
+  const E = new Ending(short, mouthOf(R))
+  assert(E.v < EXIT_V && E.cruise === 0)
+  near(E.distance(E.tRest), E.restS, 1e-9)
+  assert(E.tMouth > 0 && E.tMouth < E.tRest)
 })
 
 // ---------------------------------------------------------------- the fixed teaching order
@@ -447,4 +493,4 @@ test('bonus grant: exactly +10 or +15 in the run reserve, and a zero stock is no
   assert(BONUS.lowMin === 1 && BONUS.lowMax === 5 && BONUS.wrongBeforeReveal === 2)
 })
 
-console.log(`PASS • ${n} engine tests (route, enclosure, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams, chambers, bonus walls)`)
+console.log(`PASS • ${n} engine tests (route, enclosure, the way out, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams, chambers, bonus walls)`)

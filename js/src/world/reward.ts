@@ -3,12 +3,12 @@
 // Then the eight facets fold into the centre (no ring is ever shown), the centre turns 45 degrees with one highlight
 // sweep, and the whole prize hovers. Then the climax is the player's: armed, the prize turns and breathes; each hit
 // (charge) punches it, flashes it and turns it faster; the last one (burst) breaks it, the eight facets flying out
-// from the centre as the centre flares and is gone.
-// Small light patches on the deck follow the facets (the "moving reflections").
+// from the centre as the centre flares and is gone. It hangs in the open air over the crystal city, past the tunnel's
+// mouth (js/src/core/ending.ts places it), so there is no deck under it: nothing but the city far below.
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { dress, type Materials } from './materials.ts'
-import { solidCrystal } from './crystal.ts'
+import { solidCrystal, prismCrystal } from './crystal.ts'
 
 interface Shard { node: THREE.Object3D; restP: THREE.Vector3; restQ: THREE.Quaternion; from: THREE.Vector3; ctrl: THREE.Vector3; t: number; start: number; glow: THREE.Sprite }
 
@@ -29,7 +29,6 @@ export class Reward {
   private lockT = -1
   private flying = false
   private glow: THREE.Sprite
-  private deckGlow: THREE.Sprite[] = []
   private y: number
   /** the climax: armed (waiting for hits), the last hit's age and level, the burst's age */
   private armed = false
@@ -46,13 +45,14 @@ export class Reward {
     this.orbit = scene.getObjectByName('Orbit')!
     if (!this.root || !this.orbit) throw new Error('reward.glb is missing Reward/Orbit')
     dress(scene, mats)
-    // the prize is solid crystal like everything outside (js/src/world/crystal.ts): the shards share one material, the
-    // centre its own so the highlight sweep touches only it
-    const shardMat = solidCrystal('#7FD8FF', 0.45)
+    // the prize is solid crystal like everything outside (js/src/world/crystal.ts), cut in the title prism's neon pink
+    // so it stands out from the blue sky and the blue city: the shards share one material, the centre its own (the
+    // title prism's own crystal, brightened by its colour) so the highlight sweep and the flashes touch only it
+    const shardMat = solidCrystal(SHARD_PINK, 0.8)
     scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && o !== this.root) m.material = shardMat })
     const centre = this.root as THREE.Mesh
     if ((centre as THREE.Mesh).isMesh) {
-      const c = solidCrystal('#FFFFFF', 0)
+      const c = prizeCrystal()
       this.centreMats.push(c)
       centre.material = c
     }
@@ -64,21 +64,17 @@ export class Reward {
       const node = scene.getObjectByName('Shard0' + i)!
       if (!node) throw new Error('reward.glb is missing Shard0' + i)
       this.ring.add(node)
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#9FE8FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#FFB3EA', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
       glow.scale.setScalar(0.5)
       node.add(glow)
       this.shards.push({ node, restP: node.position.clone(), restQ: node.quaternion.clone(), from: new THREE.Vector3(), ctrl: new THREE.Vector3(), t: -1, start: 0, glow })
-      const dg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#C4F4FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }))
-      dg.scale.set(0.9, 0.35, 1)
-      this.deckGlow.push(dg)
     }
-    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#7FE0FF', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GLOW_PINK, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
     this.glow.scale.setScalar(4.5)
     this.group.add(this.glow)
     this.reset()
   }
-  /** deck reflections live in the scene, not under the prize */
-  attach(scene: THREE.Scene): void { scene.add(this.group); for (const d of this.deckGlow) scene.add(d) }
+  attach(scene: THREE.Scene): void { scene.add(this.group) }
 
   reset(): void {
     this.time = 0; this.appear = -1; this.lockT = -1; this.flying = false; this.spin = 0; this.spinRate = 0.35
@@ -88,7 +84,6 @@ export class Reward {
     this.ring.rotation.set(0, 0, 0)
     this.orbit.visible = false
     for (const s of this.shards) { s.t = -1; s.node.visible = false; s.node.position.copy(s.restP); s.node.quaternion.copy(s.restQ); s.node.scale.setScalar(1); (s.glow.material as THREE.SpriteMaterial).opacity = 0 }
-    for (const d of this.deckGlow) (d.material as THREE.SpriteMaterial).opacity = 0
     for (const m of this.centreMats) m.color.setScalar(1)
     this.armed = false; this.chargeT = -1; this.level = 0; this.turn = 0; this.burstT = -1
     this.root.visible = true; this.root.scale.setScalar(1)
@@ -150,7 +145,7 @@ export class Reward {
     this.ring.rotation.z = this.spin
     if (this.flying) {
       let any = false
-      this.shards.forEach((s, i) => {
+      this.shards.forEach(s => {
         if (s.t < 0) return
         s.t += dt
         const tt = s.t - s.start
@@ -162,11 +157,6 @@ export class Reward {
         s.node.quaternion.copy(s.restQ)
         s.node.rotateZ((1 - e) * Math.PI * 2)
         ;(s.glow.material as THREE.SpriteMaterial).opacity = k < 1 ? 0.9 : Math.max(0, 0.9 - (tt - D) * 2)
-        // a light patch on the deck under the moving facet
-        const dg = this.deckGlow[i]
-        s.node.getWorldPosition(_w)
-        dg.position.set(_w.x * 0.8, 0.03, _w.z + 1.2)
-        ;(dg.material as THREE.SpriteMaterial).opacity = k < 1 ? 0.5 * Math.sin(k * Math.PI) : 0
         if (k < 1 || tt - D < 0.5) any = true
       })
       this.flying = any
@@ -223,4 +213,18 @@ export class Reward {
     }
   }
 }
-const _m = new THREE.Matrix4(), _w = new THREE.Vector3()
+/** the prize's pinks: the facets, and its glow in the open air */
+const SHARD_PINK = '#FF6FD2', GLOW_PINK = '#FF4FC4'
+/** the centre: the title prism's crystal (neon pink, solid), its light scaled by the material's colour so a hit can
+ *  flash it and the lock's sweep can brighten it */
+function prizeCrystal(): THREE.MeshMatcapMaterial {
+  const m = prismCrystal()
+  const cut = m.onBeforeCompile.bind(m)
+  m.onBeforeCompile = (sh, r) => {
+    cut(sh, r)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight *= diffuseColor.rgb;\n#include <opaque_fragment>')
+  }
+  m.customProgramCacheKey = () => 'prismCrystal:pink:prize'
+  return m
+}
+const _m = new THREE.Matrix4()

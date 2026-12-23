@@ -263,6 +263,8 @@ export class Tunnel {
   private parts: { m: THREE.InstancedMesh; s: number[] }[] = []
   private limitS = Infinity
   private exit: THREE.Mesh | null = null
+  /** the far end open to the sky (the ending): its light is gone and the world outside shows through the mouth */
+  private exitOpen = false
   private holo: { tex: THREE.Texture; mat: THREE.MeshBasicMaterial } | null = null
 
   constructor(route: RouteLayout, mats: Materials, skipRibs: number[]) {
@@ -382,7 +384,13 @@ export class Tunnel {
       while (lo < hi) { const mid = (lo + hi) >> 1; if (p.s[mid] <= s) lo = mid + 1; else hi = mid }
       p.m.count = lo
     }
-    if (this.exit) this.exit.visible = -this.exit.position.z <= s + 1
+    if (this.exit) this.exit.visible = !this.exitOpen && -this.exit.position.z <= s + 1
+  }
+  /** open the far end to the sky (or close it again with its light) */
+  openExit(on: boolean): void {
+    if (on === this.exitOpen) return
+    this.exitOpen = on
+    if (this.exit) this.exit.visible = !on && -this.exit.position.z <= this.limitS + 1
   }
   /** the holograms' slow life: the cells rise and the light breathes (still where motion is reduced) */
   update(t: number, reduced: boolean): void {

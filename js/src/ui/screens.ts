@@ -23,6 +23,8 @@ export class Screens {
     this.title.hidden = false
     const r = Motion.reduced
     const tl = gsap.timeline()
+    // back from a game (Play again, Start over): the lift the title left with is undone, so its shading covers the screen
+    gsap.set(this.title, { clearProps: 'transform' })
     tl.fromTo(this.title, { opacity: 0 }, { opacity: 1, duration: d(0.3), ease: EASE.OUT })
     // the wordmark settles in, one light sweep crosses it, the Play button follows
     tl.fromTo('#title-logo', { opacity: 0, y: r ? 0 : 14 }, { opacity: 1, y: 0, duration: d(0.6), ease: EASE.OUT }, 0.05)
