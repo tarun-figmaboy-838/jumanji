@@ -13,7 +13,7 @@ import { CityBuilder, HUES, type Isle } from './city.ts'
 import { PLAIN_CENTRE, endingSun, type CrystalWorld } from './crystalWorld.ts'
 import { solidCrystal } from './crystal.ts'
 import { EYE } from '../core/route.ts'
-import { RISE_M } from '../core/ending.ts'
+import { OUT_M, RISE_M } from '../core/ending.ts'
 import { merge, paint, profile, ring } from './tunnel.ts'
 
 /** where the districts stand, as seen from the mouth: each slot an arc (rad, either side of straight ahead), a reach
@@ -34,8 +34,9 @@ const SLOTS: [number, number, number, number, number, number, number, number, nu
 /** the calm wedge straight ahead, behind the prize and the result (rad, m): kept clear of any district whose towers
  *  rise past the drone's eye (the low ones under it may stand there) */
 const CALM = { a: 0.22, d: 260 }
-/** the band round the drone's eye the traffic keeps out of (m): a stream at eye height shows as loose bars of light */
-const EYE_BAND = 7
+/** the band round the drone's eye the traffic keeps out of (m), and how near its rest a stream may pass (m): a stream
+ *  at eye height or close by shows as loose bars of light */
+const EYE_BAND = 7, TRAFFIC_CLEAR = 48
 /** the plain: its centre this far ahead of the mouth (m), so its far rim lies past the haze's end in every direction
  *  seen, and this much deeper than over the facility (m), so the city floats high over it */
 const PLAIN_AHEAD = 120, PLAIN_DROP = 150
@@ -128,6 +129,7 @@ export class ExitCity {
     isles.forEach((o, i) => {
       for (const [y0, rad, dir, n, v] of [[o.top + o.H0 * 0.38, o.R + 4.5, 1, 8, 9 + (i % 3)], [o.top + o.H0 * 0.62, o.R + 2.5, -1, 6, 7 + (i % 2)]]) {
         const y = Math.abs(y0 - eye) < EYE_BAND ? eye + (y0 < eye ? -EYE_BAND : EYE_BAND) : y0
+        if (Math.hypot(Math.hypot(o.x, o.z + mouthS + OUT_M) - rad, y - eye) < TRAFFIC_CLEAR) continue
         for (let k = 0; k < n; k++) this.cars.push({ x: o.x, z: o.z, y, rad, dir, w: v / rad, a0: (k / n) * Math.PI * 2 })
         const N = 48
         for (let k = 0; k < N; k++) {

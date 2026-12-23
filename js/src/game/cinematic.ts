@@ -2,8 +2,9 @@
 //   0-3 s    aerial establishing: a three-quarter view of the whole facility fitted to the screen (the title's frame),
 //            pulling back and up
 //   3-6 s    orbit: tilting toward the horizon, a 35 degree curved orbit (foreground, middle and far depth)
-//   6-9 s    descent: down toward the start zone, forward between the glass monoliths and through the lit frames
-//   9-12 s   the entrance: slowing to a hover that widens to show its scale, then pushing in as the gate unlocks
+//   6-9 s    descent: down toward the start zone, forward between the crystal clusters and through the crystal arches
+//   9-12 s   the entrance: slowing to a hover far enough back to take in the citadel gate's height, looking up at it,
+//            then pushing in as the gate unlocks
 //   12-15 s  through the entrance, levelling, settling at 1.7 m with a 55 degree view: at rest, no reset after
 // The position follows a centripetal Catmull-Rom curve sampled by arc length; how far along it the drone is at time
 // t comes from a monotone cubic through the shot times (continuous speed, ease-in from rest, a real stop). The look
@@ -22,9 +23,9 @@ export const FLIGHT: Shot[] = [
   { t: 6, p: [8, 92, 104], l: [-28, 4, -36], fov: 52 },
   { t: 7.3, p: [10, 46, 92], l: [-6, 6, -10], fov: 50 },
   { t: 8.2, p: [5, 20, 60], l: [-1, 6, -6], fov: 49 },
-  { t: 9, p: [1.6, 8, 32], l: [0, 4.5, -6], fov: 50 },
-  { t: 10.2, p: [0.3, 4.2, 17], l: [0, 4.6, -4], fov: 55 },
-  { t: 11.2, p: [0, 4.0, 13], l: [0, 7.0, -4], fov: 60 },
+  { t: 9, p: [1.6, 9, 38], l: [0, 9, -6], fov: 52 },
+  { t: 10.2, p: [0.3, 5.2, 27], l: [0, 15.5, -4], fov: 62 },
+  { t: 11.2, p: [0, 4.2, 18], l: [0, 9, -4], fov: 60 },
   { t: 12.2, p: [0, 2.6, 3.5], l: [0, 2.4, -12], fov: 57 },
   { t: 13.2, p: [0, 1.85, -3.6], l: [0, 1.75, -22], fov: 55.5 },
   { t: 15, p: [0, EYE, -8], l: [0, EYE, -30], fov: 55 },

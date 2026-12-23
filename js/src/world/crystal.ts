@@ -97,6 +97,25 @@ export function solidCrystal(color: string, tint = 0.75, vertexColors = false): 
   return m
 }
 
+/** realistic solid crystal (never see-through): a polished gem surface, physically lit, cut in flat facets. Each facet
+ *  mirrors its own part of the Figma AI studio light (studio, above) through a clear lacquer with a faint thin-film
+ *  shimmer, over the stone's own colour (its vertex colours), which glows softly from within so it reads as crystal,
+ *  not painted metal, in the blue light. Where the studio light has not loaded it falls back to the scene's lights */
+export function realCrystal(color = '#8A9CC0', vertexColors = false, glow = 0.1): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
+    color, vertexColors, flatShading: true, fog: true,
+    metalness: 0, roughness: 0.12, ior: 2.0, specularIntensity: 1,
+    clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.12, iridescenceIOR: 1.45, envMapIntensity: 1.6,
+  })
+  if (studio.on) m.envMap = studio.tex
+  const g = glow.toFixed(2)
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', `vec3 totalEmissiveRadiance = emissive + diffuseColor.rgb * ${g};`)
+  }
+  m.customProgramCacheKey = () => `realCrystal:${g}`
+  return m
+}
+
 /** the title prism: the same solid crystal (never see-through), in neon pink so the hero stands out from the
  *  blue world: deep magenta, hot neon pink and pink-white facets (each facet's tone set by its own cut and by how it
  *  turns to the lens, the brightest catching the Figma AI sphere's key light), with a soft light sweep across each

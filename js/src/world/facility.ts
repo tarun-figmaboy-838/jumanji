@@ -15,7 +15,7 @@ import type { Materials } from './materials.ts'
 import { COL, ZONES } from './palette.ts'
 import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
 import { prismGeometry } from './shapes.ts'
-import { studio, solidCrystal, prismCrystal } from './crystal.ts'
+import { studio, solidCrystal, prismCrystal, realCrystal } from './crystal.ts'
 import { CrystalWorld, GROUND_Y } from './crystalWorld.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
 
@@ -523,41 +523,131 @@ export class Facility {
       }
     })
 
-    // ---- the approach plaza: crystal monoliths either side, framed gateways over the axis, the lit approach lines
-    const plaza: THREE.BufferGeometry[] = [], plazaLight: THREE.BufferGeometry[] = [], mono: THREE.BufferGeometry[] = []
-    for (const [z, h] of [[22, 34], [44, 42], [66, 30], [88, 38]]) for (const sd of [-1, 1]) {
-      const x = sd * (17 + (z % 3))
-      mono.push(paint(merge([new THREE.CylinderGeometry(3.2, 3.6, h, 3).translate(0, h / 2, 0), new THREE.ConeGeometry(3.2, 5, 3).translate(0, h + 2.5, 0)]).rotateY(sd > 0 ? 0.4 : -0.3).translate(x, FLOOR_Y, z), sd > 0 ? '#5FB4FF' : '#9A84FF'))
-      plaza.push(box(8, 0.8, 8, x, FLOOR_Y + 0.4, z, '#132A46'))
-      plazaLight.push(box(0.16, h, 0.16, x + sd * -2.6, h / 2 + FLOOR_Y, z + 1.4, COL.cyan, 0, 0.9))
+    // ---- the approach plaza: crystal clusters either side (a tall hexagonal crystal with a cut point and two lower ones
+    // leaning out from the same root, on a stepped base), the lit approach lines
+    const plaza: THREE.BufferGeometry[] = [], plazaLight: THREE.BufferGeometry[] = [], mono: THREE.BufferGeometry[] = [], gold: THREE.BufferGeometry[] = []
+    /** a hexagonal crystal from (x, y, z): h tall, radius r, its point `pt` of its height, leaning `lean` toward bearing a */
+    const shard = (x: number, y: number, z: number, h: number, r: number, lean: number, a: number, hue: string, pt = 0.24) => {
+      const g = merge([new THREE.CylinderGeometry(r * 0.92, r, h * (1 - pt), 6).translate(0, (h * (1 - pt)) / 2, 0), new THREE.ConeGeometry(r * 0.92, h * pt, 6).translate(0, h * (1 - pt) + (h * pt) / 2, 0)])
+      mono.push(paint(g.rotateZ(-lean).rotateY(-a).translate(x, y, z), hue))
     }
-    for (const [z, w, h] of [[12, 30, 21], [32, 34, 24], [54, 38, 27]]) {
-      plaza.push(box(1.4, h, 1.4, -w / 2, h / 2 + FLOOR_Y, z, '#18365A'), box(1.4, h, 1.4, w / 2, h / 2 + FLOOR_Y, z, '#18365A'), box(w + 1.4, 1.4, 1.4, 0, h + FLOOR_Y, z, '#18365A'))
-      plazaLight.push(box(0.2, h - 1, 0.2, -w / 2 + 0.75, h / 2 + FLOOR_Y, z + 0.75, COL.cyan), box(0.2, h - 1, 0.2, w / 2 - 0.75, h / 2 + FLOOR_Y, z + 0.75, COL.cyan), box(w - 1, 0.2, 0.2, 0, h - 0.75 + FLOOR_Y, z + 0.75, COL.cyan))
+    for (const [z, h] of [[22, 34], [44, 42], [66, 30], [88, 38]]) for (const sd of [-1, 1]) {
+      const x = sd * (17 + (z % 3)), hue = sd > 0 ? '#5FB4FF' : '#9A84FF', out = sd > 0 ? 0 : Math.PI
+      shard(x, FLOOR_Y + 0.6, z, h, 2.6, 0, 0, hue)
+      shard(x + sd * 1.6, FLOOR_Y + 0.6, z + 1.2, h * 0.58, 1.7, 0.2, out - sd * 0.5, hue)
+      shard(x + sd * 0.8, FLOOR_Y + 0.6, z - 1.8, h * 0.42, 1.4, 0.24, out + sd * 0.9, hue)
+      plaza.push(paint(new THREE.CylinderGeometry(4.6, 5.2, 0.9, 8).translate(x, FLOOR_Y + 0.45, z), '#132A46'), paint(new THREE.CylinderGeometry(3.9, 4.3, 0.5, 8).translate(x, FLOOR_Y + 1.1, z), '#18365A'))
+      gold.push(new THREE.CylinderGeometry(4.66, 4.66, 0.18, 8).translate(x, FLOOR_Y + 0.86, z))
     }
     for (const sd of [-1, 1]) plazaLight.push(box(0.5, 0.06, 176, sd * 9, FLOOR_Y + 0.03, 22, COL.cyan, 0, 0.55))
     plazaLight.push(box(60, 0.06, 0.5, 0, FLOOR_Y + 0.03, 5, COL.violet, 0, 0.6))
-    // ---- the entrance facade: a tall chamfered block round the tunnel's mouth, lit along its opening
-    const fShape = new THREE.Shape([new THREE.Vector2(-15, FLOOR_Y - 0.3), new THREE.Vector2(15, FLOOR_Y - 0.3), new THREE.Vector2(15, 12), new THREE.Vector2(11, 16), new THREE.Vector2(-11, 16), new THREE.Vector2(-15, 12)])
-    fShape.holes.push(new THREE.Path(profile(0.02, 0.45).reverse()))
-    const facade = paint(new THREE.ExtrudeGeometry(fShape, { depth: 3, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -3), '#16304F')
-    plaza.push(facade.translate(0, 0, -3.45))
-    plazaLight.push(...ringLines(0.35, -3.42), box(22, 0.25, 0.25, 0, 15.6, -3.4, COL.cyan, 0, 0.8))
-    // the facade's light: vertical strips either side of the mouth, and a prism outline (the game's emblem) over it
-    for (const sd of [-1, 1]) for (const [x, h] of [[7.2, 12], [9.6, 12], [12.0, 11.4], [14.4, 11.8]]) plazaLight.push(box(0.14, h - 0.6, 0.14, sd * x, FLOOR_Y + h / 2, -3.38, sd * x > 13 ? COL.violet : COL.cyan, 0, 0.75))
-    const tri = (ax: number, ay: number, bx: number, by: number, cc: string) => box(Math.hypot(bx - ax, by - ay), 0.26, 0.26, (ax + bx) / 2, (ay + by) / 2, -3.36, cc, Math.atan2(by - ay, bx - ax))
-    const ty0 = TUNNEL_H + 1.4, ty1 = 15.2
-    plazaLight.push(tri(-3.4, ty0, 0, ty1, COL.cyan), tri(0, ty1, 3.4, ty0, COL.cyan), tri(-3.4, ty0, 3.4, ty0, COL.violet))
+    // ---- the processional way: three pointed crystal arches over the approach, growing toward the gate (the drone
+    // flies through them): deep crystal ribs on stepped bases, a gold band round the outer edge, light along the inner
+    // one and a crystal keystone rising from each crown
+    const Y0 = FLOOR_Y - 0.3
+    for (const [z, w, h, hue] of [[12, 14, 26, '#7FB8FF'], [32, 16, 30, '#9A8CFF'], [54, 18, 34, '#6FD0FF']] as [number, number, number, string][]) {
+      const ys = h - 1.5 * w, r = 1.625 * w, t = 2.6, D = 3.2
+      mono.push(paint(archRing(w, ys, r, t, Y0, D - 0.9, 0.45).translate(0, 0, z), hue))
+      gold.push(archRing(w + t - 0.7, ys, r + t - 0.7, 0.55, Y0, 0.3, 0).translate(0, 0, z + D / 2 + 0.05))
+      plazaLight.push(...archLine(w + 0.25, ys, r + 0.25, z + D / 2 + 0.02, COL.cyan, 0.2))
+      for (const sd of [-1, 1]) {
+        const x = sd * (w + t / 2)
+        plaza.push(box(t + 2.2, 2.4, D + 1.6, x, FLOOR_Y + 1.2, z, '#132E55'), box(t + 1.4, 0.8, D + 0.8, x, FLOOR_Y + 2.8, z, '#18365A'))
+        gold.push(box(t + 2.3, 0.2, D + 1.7, x, FLOOR_Y + 2.4, z, '#FFFFFF'))
+      }
+      shard(0, h + t * 0.4, z, 7 + w * 0.2, 1.1, 0, 0, '#BDF0FF', 0.5)
+    }
+    // ---- the entrance: a citadel gate of crystal and gold round the tunnel's mouth, over forty metres high. A deep
+    // pointed crystal frame, two crystal archivolts receding inside it to the gate wall of deep sapphire (the mouth cut
+    // through it, a lit pointed hood over it, light fanning out from it), a gatehouse behind under a crystal roof; a
+    // crown of crystal spires fans out along the frame's crown, the tallest rising from its apex; either side a wall
+    // steps down past three crystal towers on stepped bases, banded in gold, each with a lamp on its point
+    const FZ = -3.45
+    const wallSh = new THREE.Shape([new THREE.Vector2(12, Y0), ...archCurve(12, 16, 23, 12), new THREE.Vector2(-12, Y0)])
+    wallSh.holes.push(new THREE.Path(profile(0.02, 0.45).reverse()))
+    plaza.push(paint(new THREE.ExtrudeGeometry(wallSh, { depth: 3, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, FZ - 3), '#10284A'))
+    plazaLight.push(...ringLines(0.35, FZ + 0.03))
+    // the frame: its face 1.85 m proud of the gate wall, a gold band along its outer edge, light along its inner edge;
+    // the archivolts step in and back from it (all on the frame's centres, so every curve runs parallel)
+    const GZ = -4.1, frontZ = GZ + 2.5
+    mono.push(paint(archRing(11, 16, 22, 4, Y0, 3.6, 0.7, 12).translate(0, 0, GZ), '#86C8FF'))
+    gold.push(archRing(14.1, 16, 25.1, 0.75, Y0, 0.3, 0, 12).translate(0, 0, frontZ + 0.15))
+    plazaLight.push(...archLine(11.3, 16, 22.3, frontZ + 0.05, COL.cyan, 0.26, 12))
+    mono.push(paint(archRing(9.4, 16, 20.4, 1.6, Y0, 2.4, 0.3, 12).translate(0, 0, -3.9), '#6FA8FF'))
+    mono.push(paint(archRing(7.9, 16, 18.9, 1.5, Y0, 1.8, 0.3, 12).translate(0, 0, -4.2), '#9A8CFF'))
+    plazaLight.push(...archLine(8.05, 16, 19.05, -3.28, '#DDF6FF', 0.16, 12))
+    // the gatehouse behind the frame, under a pitched crystal roof
+    const houseSh = new THREE.Shape([new THREE.Vector2(-15.2, Y0), new THREE.Vector2(15.2, Y0), new THREE.Vector2(15.2, 24), new THREE.Vector2(-15.2, 24)])
+    houseSh.holes.push(new THREE.Path(profile(0.02, 0.45).reverse()))
+    plaza.push(paint(new THREE.ExtrudeGeometry(houseSh, { depth: 12, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -18.6), '#132E55'))
+    const roof = new THREE.Shape([new THREE.Vector2(-15.6, 23.6), new THREE.Vector2(15.6, 23.6), new THREE.Vector2(0, 35)])
+    mono.push(paint(new THREE.ExtrudeGeometry(roof, { depth: 11.6, bevelEnabled: true, bevelThickness: 0.3, bevelSize: 0.3, bevelSegments: 1 }).translate(0, 0, -18.6), '#7FC4FF'))
+    gold.push(box(31.2, 0.5, 12.6, 0, 23.4, -12.6, '#FFFFFF'))
+    // the hood over the mouth, and the light fanning from the mouth's head to the inner archivolt (cyan and ice white)
+    const HOOD: [number, number, number] = [7.2, 7.0, 12.0]
+    plazaLight.push(...archLine(...HOOD, FZ + 0.04, COL.cyan, 0.22))
+    const inArch = (x: number, y: number, w: number, ys: number, r: number) => (y <= ys ? Math.abs(x) < w : Math.hypot(Math.abs(x) - (w - r), y - ys) < r)
+    for (let i = 0; i < 9; i++) {
+      const a = ((18 + i * 18) * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a), oy = TUNNEL_H + 0.02
+      let t0 = 0
+      while (inArch(dx * t0, oy + dy * t0, ...HOOD)) t0 += 0.05
+      let t1 = t0
+      while (inArch(dx * t1, oy + dy * t1, 7.6, 16, 18.6)) t1 += 0.05
+      t0 += 0.6; t1 -= 0.2
+      if (t1 - t0 < 1) continue
+      const tm = (t0 + t1) / 2
+      plazaLight.push(box(t1 - t0, 0.2, 0.1, dx * tm, oy + dy * tm, FZ + 0.04, i % 2 ? '#DDF6FF' : COL.cyan, a, i % 2 ? 0.9 : 0.85))
+    }
+    // the crown: the tallest spire from the apex, three more fanning out each side along the frame's crown
+    const spire = (x: number, y: number, z: number, ang: number, L: number, r: number, hue: string) => {
+      const q = (g: THREE.BufferGeometry) => g.rotateZ(ang).translate(x, y, z)
+      gold.push(q(new THREE.CylinderGeometry(r * 1.3, r * 1.55, 1.4, 6).translate(0, 0.7, 0)))
+      mono.push(paint(q(merge([new THREE.CylinderGeometry(r, r * 1.2, L * 0.38, 6).translate(0, 1.4 + L * 0.19, 0), new THREE.ConeGeometry(r, L * 0.62, 6).translate(0, 1.4 + L * 0.38 + L * 0.31, 0)])), hue))
+      plazaLight.push(q(paint(new THREE.OctahedronGeometry(0.7, 0).scale(1, 1.6, 1).translate(0, 1.4 + L + 1.4, 0), '#F4FCFF')))
+    }
+    spire(0, 38.4, GZ, 0, 40, 2.7, '#BDF0FF')
+    for (const sd of [-1, 1]) for (const [deg, L] of [[10, 11], [28, 15], [46, 20]]) {
+      const th = (deg * Math.PI) / 180, R0 = 25.4
+      const px = -11 + R0 * Math.cos(th), py = 16 + R0 * Math.sin(th)
+      const dx = 0.45 * Math.cos(th), dy = 0.45 * Math.sin(th) + 0.55
+      spire(sd * px, py, GZ, Math.atan2(-sd * dx, dy), L, 1.15, '#A9E4FF')
+    }
+    // the walls either side, stepping down outward from tower to tower: sapphire, a crystal coping, a gold band and a
+    // lit line under it
+    for (const sd of [-1, 1]) for (const [x0, x1, top] of [[15.2, 21.4, 21], [21.4, 28.6, 16], [28.6, 34.4, 11]]) {
+      const w = x1 - x0, xc = sd * (x0 + x1) / 2, zc = -5.4, d = 4.6
+      plaza.push(box(w, top - Y0, d, xc, (top + Y0) / 2, zc, '#132E55'))
+      mono.push(box(w + 0.2, 0.9, d + 0.6, xc, top + 0.45, zc, '#7FC4FF'))
+      gold.push(box(w + 0.1, 0.45, d + 0.4, xc, top - 0.6, zc, '#FFFFFF'))
+      plazaLight.push(box(w, 0.16, 0.12, xc, top - 1.6, zc + d / 2 + 0.04, COL.cyan, 0, 0.85))
+    }
+    // the towers: tapered crystal shafts on stepped bases, gold rings, a gold collar under a crystal point, a lit seam
+    // up the front edge
+    for (const sd of [-1, 1]) for (const [x, z, r0, r1, h, cone, rings, hue, seam] of [
+      [21.4, -5.2, 3.8, 2.9, 50, 15, [21.5, 36], '#5E9BFF', COL.cyan], [28.6, -5.3, 2.9, 2.2, 38, 11, [16.5, 28], '#8F7DFF', COL.violet],
+      [34.4, -5.4, 2.2, 1.6, 26, 8, [11.5], '#5FD3FF', COL.cyan]] as [number, number, number, number, number, number, number[], string, string][]) {
+      const X = sd * x
+      plaza.push(paint(new THREE.CylinderGeometry(r0 + 1.3, r0 + 1.8, 2.6, 6).translate(X, FLOOR_Y + 1.3, z), '#132E55'))
+      gold.push(new THREE.CylinderGeometry(r0 + 1.36, r0 + 1.36, 0.3, 6).translate(X, FLOOR_Y + 2.5, z))
+      mono.push(paint(merge([new THREE.CylinderGeometry(r1, r0, h, 6).translate(X, Y0 + h / 2, z), new THREE.ConeGeometry(r1, cone, 6).translate(X, Y0 + h + 0.7 + cone / 2, z)]), hue))
+      for (const y of rings) { const rr = r0 + (r1 - r0) * ((y - Y0) / h) + 0.25; gold.push(new THREE.CylinderGeometry(rr, rr, 1.1, 6).translate(X, y, z)) }
+      gold.push(new THREE.CylinderGeometry(r1 + 0.3, r1 + 0.3, 1.4, 6).translate(X, Y0 + h + 0.2, z))
+      plazaLight.push(paint(new THREE.OctahedronGeometry(0.8, 0).scale(1, 1.6, 1).translate(X, Y0 + h + 0.9 + cone + 1.6, z), '#F4FCFF'))
+      const L = Math.hypot(h - 4, r0 - r1)
+      plazaLight.push(paint(new THREE.BoxGeometry(0.2, L, 0.2).toNonIndexed().rotateX(-Math.atan2(r0 - r1, h)).translate(X, Y0 + 3 + (h - 4) / 2, z + (r0 + r1) / 2 + 0.06), seam))
+    }
     // the drone's cradle beside the plaza axis (it waits here before the flight)
     plaza.push(box(3, 0.6, 3, 0, FLOOR_Y + 0.3, 24, '#18365A'))
     plazaLight.push(box(2.4, 0.08, 2.4, 0, FLOOR_Y + 0.64, 24, COL.cyan, 0, 0.7))
     const frameMat = mats.std({ vertexColors: true, roughness: 0.5, metalness: 0.45 })
     this.disposables.push(frameMat)
     this.near.add(new THREE.Mesh(merge(plaza), frameMat), new THREE.Mesh(merge(plazaLight), lightMat))
-    const monoMat = solidCrystal('#FFFFFF', 0.8, true)
-    this.disposables.push(monoMat)
-    const monoMesh = new THREE.Mesh(merge(mono), monoMat)
-    this.near.add(monoMesh)
+    const monoMat = realCrystal(undefined, true)
+    // the gate's gold: polished, warm, lit a little from within so it stays gold (never copper) in the blue light
+    const goldMat = metal('#FFD27A', 0.28, 0.9)
+    goldMat.emissive.set('#B07A1E'); goldMat.emissiveIntensity = 0.5; goldMat.envMapIntensity = 1.2
+    this.disposables.push(monoMat, goldMat)
+    this.near.add(new THREE.Mesh(merge(mono), monoMat), new THREE.Mesh(merge(gold.map(g => paint(g, '#FFFFFF'))), goldMat))
     // ---- the whole site stands with the real tunnel's floor (route.ts: the drone floats on the section's centre
     // line), so the first straight still wraps the shell and the mouth frames it; the crystal world round it and the
     // title prism (placed by the game) stay where they are
@@ -640,15 +730,42 @@ export class Facility {
   dispose(): void { for (const d of this.disposables) d.dispose(); this.world.dispose() }
 }
 
-/** lit lines round the tunnel's mouth on the facade */
+/** lit lines round the tunnel's mouth on the facade: both walls, both chamfers and the head (never the floor), each
+ *  run overlapping the next by its width so the corners close */
 function ringLines(e: number, z: number): THREE.BufferGeometry[] {
   const p = profile(e, 0.4)
   const out: THREE.BufferGeometry[] = []
   for (let i = 1; i < p.length; i++) {
     const a = p[i], b = p[(i + 1) % p.length]
-    if (i === p.length - 1 && b.y < 0) continue
-    const L = a.distanceTo(b), ang = Math.atan2(b.y - a.y, b.x - a.x)
+    const L = a.distanceTo(b) + 0.16, ang = Math.atan2(b.y - a.y, b.x - a.x)
     out.push(box(L, 0.16, 0.16, (a.x + b.x) / 2, (a.y + b.y) / 2, z, COL.cyan, ang))
+  }
+  return out
+}
+
+/** a pointed arch's curve: from its right springline (w, ys) up an arc of radius r (its centre r - w beyond the
+ *  middle) to the apex and down its mirror to (-w, ys), in `seg` facets each side */
+function archCurve(w: number, ys: number, r: number, seg = 9): THREE.Vector2[] {
+  const c = w - r, ta = Math.acos(-c / r), out: THREE.Vector2[] = []
+  for (let i = 0; i <= seg; i++) { const a = (ta * i) / seg; out.push(new THREE.Vector2(c + r * Math.cos(a), ys + r * Math.sin(a))) }
+  for (let i = seg - 1; i >= 0; i--) { const a = (ta * i) / seg; out.push(new THREE.Vector2(-(c + r * Math.cos(a)), ys + r * Math.sin(a))) }
+  return out
+}
+/** a pointed arch t thick standing from y0 (inner curve archCurve(w, ys, r), outer one t beyond it on the same
+ *  centres), `depth` deep about z = 0, its edges bevelled */
+function archRing(w: number, ys: number, r: number, t: number, y0: number, depth: number, bevel: number, seg = 9): THREE.BufferGeometry {
+  const pts = [new THREE.Vector2(w + t, y0), ...archCurve(w + t, ys, r + t, seg), new THREE.Vector2(-w - t, y0), new THREE.Vector2(-w, y0), ...archCurve(w, ys, r, seg).reverse(), new THREE.Vector2(w, y0)]
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 1 })
+  return g.translate(0, 0, -depth / 2)
+}
+/** a lit line along a pointed arch on a face at z, from the floor up one leg, over the crown and down the other; each
+ *  run overlaps the next by its width so the corners close */
+function archLine(w: number, ys: number, r: number, z: number, color: string, width: number, seg = 9): THREE.BufferGeometry[] {
+  const p = [new THREE.Vector2(w, FLOOR_Y + 0.1), ...archCurve(w, ys, r, seg), new THREE.Vector2(-w, FLOOR_Y + 0.1)]
+  const out: THREE.BufferGeometry[] = []
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i], b = p[i + 1]
+    out.push(box(a.distanceTo(b) + width, width, width * 0.6, (a.x + b.x) / 2, (a.y + b.y) / 2, z, color, Math.atan2(b.y - a.y, b.x - a.x)))
   }
   return out
 }
