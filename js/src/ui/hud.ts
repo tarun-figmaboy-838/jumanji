@@ -107,18 +107,6 @@ export class Hud {
     this.ammo.style.opacity = this.ammo.style.transition = ''
     this.root.classList.toggle('is-gate', on); this.ammoMode(on ? 'off' : 'on')
   }
-  /** at a gate (where the count is hidden): show it while a reward flies in, then fade it away again */
-  peekAmmo(sec: number): void {
-    if (!this.root.classList.contains('is-gate')) return
-    const a = this.ammo
-    gsap.killTweensOf(a)
-    a.style.transition = 'none'
-    a.style.visibility = 'visible' // over .hud.is-gate .ammo { visibility: hidden }
-    gsap.timeline()
-      .fromTo(a, { opacity: 0 }, { opacity: 1, duration: d(0.2), ease: EASE.OUT })
-      .to(a, { opacity: 0, duration: d(0.3), ease: EASE.IN }, sec)
-      .add(() => { a.style.visibility = this.root.classList.contains('is-gate') ? 'hidden' : ''; a.style.opacity = a.style.transition = '' })
-  }
   /** "Run 02 / 07" or "Gate 02 / 08", for screen readers (null: none) */
   count(kind: 'run' | 'gate' | null, n = 0, total = 0): void {
     this.countEl.textContent = kind ? T(kind === 'run' ? 'runCounter' : 'gateCounter', { n: String(n).padStart(2, '0'), total: String(total).padStart(2, '0') }) : ''
@@ -205,8 +193,6 @@ export class Hud {
     }
     if (n > 0) this.pop('−' + n, x, y, 'fx-impact', 0.66)
   }
-  /** a gate's reward: "+n" pops big in mint over the key and holds a moment (what the tutorial's +3 shows) */
-  reward(n: number, x: number, y: number): void { this.pop(T('rewardPlus', { n }), x, y, 'fx-impact fx-impact--gain', 1.1) }
   /** a number that pops (past full size, settles), rises and fades; reduced motion: it only appears and fades */
   private pop(text: string, x: number, y: number, cls: string, hold: number): void {
     const el = document.createElement('div')

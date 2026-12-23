@@ -14,6 +14,8 @@ export interface GateData {
   working: string[]
   /** how the wall clears: its tiles drift up or down as they leave, and over how long (s) */
   release: { dir: 'up' | 'down'; sec: number }
+  /** how it is answered: the three round keys (the default), or 'shoot': the player shoots the right drawing itself */
+  answer?: 'keys' | 'shoot'
 }
 /** a right answer is met with praise in turn (the working appears beside it, never instead of it) */
 export const PRAISE = ['fbWellDone', 'fbAmazing', 'fbGreatJob'] as const

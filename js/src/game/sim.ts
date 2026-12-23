@@ -41,6 +41,8 @@ export interface SimHooks<U extends SimUnit, C extends SimPickup, R extends SimR
   crystal(c: C, ball: Ball): void
   ring(r: R, ball: Ball): void
   bounce(at: THREE.Vector3, speed: number): void
+  /** the ball met an opaque solid (before it bounces): 'stop' ends the ball there (a shot at a gate's drawings) */
+  solid?(box: Box, at: THREE.Vector3, v: THREE.Vector3, ball: Ball): 'stop' | void
 }
 
 export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
@@ -126,6 +128,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     // earliest blocking contact
     let tBest = 2, kind = 0, nx = 0, ny = 0, nz = 0
     let unit: U | null = null
+    let solid: Box | null = null
     for (const u of this.units) {
       if (!u.intact) continue
       const hit = sweepMoving(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, u.prev, u.box, _lc)
@@ -133,7 +136,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     }
     for (const s of this.solids) {
       const hit = sweepBox(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, s)
-      if (hit && hit.t < tBest) { tBest = hit.t; kind = 2; unit = null; nx = hit.nx; ny = hit.ny; nz = hit.nz }
+      if (hit && hit.t < tBest) { tBest = hit.t; kind = 2; unit = null; solid = s; nx = hit.nx; ny = hit.ny; nz = hit.nz }
     }
     if (p1.y < BALL_R && v.y < 0 && p0.y >= BALL_R - 1e-6) {
       const t = (p0.y - BALL_R) / (p0.y - p1.y)
@@ -197,6 +200,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
       v.multiplyScalar(0.55)
       return
     }
+    if (kind === 2 && solid && this.hooks.solid?.(solid, _at.copy(p0), v, b) === 'stop') { b.dead = true; return }
     // bounce off an opaque solid or the deck
     const vn = v.x * nx + v.y * ny + v.z * nz
     if (vn < 0) {

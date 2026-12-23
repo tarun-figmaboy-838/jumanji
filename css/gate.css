@@ -74,6 +74,10 @@
 .switch.is-wrong { --fill-top: #FFDA94; --fill-bottom: #F4A73B; --edge: #FFEFD0; --word: #3A2300; --unit: rgba(58, 35, 0, .74); }
 .switch.is-right { --fill-top: #A8FFDC; --fill-bottom: #2CD498; --edge: #E0FFF1; --word: #03301E; --unit: rgba(3, 48, 30, .74); }
 .switch.is-faded:not(.is-wrong) { --fill-top: #2B4B76; --fill-bottom: #173152; --edge: rgba(160, 210, 255, .38); --word: #EAF4FF; --unit: rgba(234, 244, 255, .72); }
+/* G01-G02: the drawings are shot directly. Each answer button lies invisibly over its drawing: keyboard focus and
+   screen readers keep it (the focus outline frames the drawing), while taps pass through to the wall */
+.gate-panel.is-shoot .switch { pointer-events: none; border-radius: 16px; min-width: 0; min-height: 0; transition: none; }
+.gate-panel.is-shoot .switch__key { display: none; }
 @media (prefers-reduced-motion: reduce) { .switch { transition: none; } }
 html.reduce-motion .switch { transition: none; }
 

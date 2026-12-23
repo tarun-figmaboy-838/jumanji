@@ -341,8 +341,9 @@ export class GateWall {
   onPhase: ((p: GatePhase) => void) | null = null
 
   s: number
-  /** the breach: a triangular opening where the drawing burst (wall metres), and where the drone threads it */
-  hole: { tri: [number, number][]; x: number; y: number } | null = null
+  /** the breach: a triangular opening where the drawing burst (wall metres), and where the drone threads it; spin:
+   *  the drone swoops over to it and barrel-rolls through (+1 or -1, the roll's way round), or 0: a plain glide */
+  hole: { tri: [number, number][]; x: number; y: number; spin: number; swoop: boolean } | null = null
   private drainT = -1
   readonly kind: number
   readonly sockets3: boolean
@@ -645,13 +646,14 @@ export class GateWall {
   /** the engraving fades in place (300 ms) and the keys sink: the drawing is about to turn to glass */
   drainEtch(): void { this.drainT = 0; this.showSockets(false) }
   /** the breach: cut the triangle out of the slab (corners counter-clockwise, wall metres) and stand open. The slab
-   *  stays where it is; the drone flies through the opening at (x, y) */
-  cutHole(tri: [number, number][], x: number, y: number): void {
+   *  stays where it is; the drone flies through the opening at (x, y) (swoop: it turns toward an opening off to one
+   *  side as it lines up; spin: and rolls right round as it threads it) */
+  cutHole(tri: [number, number][], x: number, y: number, swoop = false, spin = 0): void {
     const u = this.faceMat.uniforms
     ;(u.uHole.value as THREE.Vector2[]).forEach((v, i) => v.set(tri[i][0], tri[i][1]))
     u.uHoleOn.value = 1
     u.uEtchOn.value = 0
-    this.hole = { tri, x, y }
+    this.hole = { tri, x, y, spin, swoop }
     this.phase = 'open'; this.phaseT = 0; this.progress = 1; this.latchTarget = 0
     this.resolve?.(); this.resolve = null
     this.pose()

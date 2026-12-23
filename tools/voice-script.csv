@@ -2,7 +2,6 @@ key,speak,display,timing
 s02Mission,Eight gates stand between you and the exit.,Eight gates stand between you and the exit.,"3 s target, during the flight"
 s03Practice,Tap a glass barrier to smash it.,Tap a glass barrier to smash it.,"3 s target, at the practice pane"
 s04Demo,Hit the button below the correct answer.,Hit the button below the correct answer.,"4 s target, at the demo gate"
-s04Reward,Right first time? Plus three balls!,Right first time: +3 balls!,"after the demo press, with the balls flying in"
 g1Question,Which triangle is equilateral?,Which triangle is equilateral?,"once at rest, synced with the words"
 g1Hint1,Compare the three side lengths.,Compare the three side lengths.,"after the first wrong answer, held until retry"
 g1Hint2,An equilateral triangle has three equal sides.,An equilateral triangle has three equal sides.,"after the second wrong answer, held until retry"

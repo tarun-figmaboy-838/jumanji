@@ -1,7 +1,8 @@
 // The breach: a right answer turns the drawing's triangle into crystal glass, an electric blast runs round it, and it
 // bursts into shards, leaving a triangular opening in the wall lined with hologram light, which the drone flies
-// through. The wall itself stays where it is, and nothing slides. With three drawings (G01, G02) the two wrong
-// triangles shatter, the right one charges, and its lightning leaps to a doorway that crystallizes in the middle.
+// through. The wall itself stays where it is, and nothing slides. With three drawings (G01, G02, answered by shooting
+// the drawing) all three turn to glass where they are, the two wrong ones dimmed; the right one charges and bursts
+// into an opening exactly its own shape and size, in its own place.
 // Everything here is in the wall's own metres (x across, y up from the floor, z out of the face toward the drone).
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'
@@ -30,13 +31,8 @@ export function incircle(t: Tri): { x: number; y: number; r: number } {
   const area = Math.abs((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])) / 2
   return { x, y, r: (2 * area) / p }
 }
-/** the triangle moved and scaled about its incentre so the incircle has radius r at (x, y) */
-export function fitTri(t: Tri, x: number, y: number, r: number): Tri {
-  const ic = incircle(t), k = r / Math.max(1e-6, ic.r)
-  return t.map(([px, py]) => [x + (px - ic.x) * k, y + (py - ic.y) * k] as V2) as Tri
-}
 
-interface Pane { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; tri: Tri; pts: number[]; cx: number; cy: number; w: number; h: number }
+interface Pane { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; tri: Tri; pts: number[]; cx: number; cy: number; w: number; h: number; max: number }
 
 /** one glass triangle as a prism centred on its own bounding box (the shatter reads its world matrix and outline) */
 function makePane(mats: Materials, tri: Tri, tint: THREE.Color): Pane {
@@ -55,7 +51,7 @@ function makePane(mats: Materials, tri: Tri, tint: THREE.Color): Pane {
   const mesh = new THREE.Mesh(prismGeometry(pts, PANE_T, 0.02), mat)
   mesh.position.set(cx, cy, FRONT)
   mesh.renderOrder = 6
-  return { mesh, mat, tri: t, pts, cx, cy, w: hx * 2, h: hy * 2 }
+  return { mesh, mat, tri: t, pts, cx, cy, w: hx * 2, h: hy * 2, max: 0.55 }
 }
 
 interface Arc { a: V2; b: V2; kind: 'cover' | 'branch' | 'edge'; amp: number; w: number; t0: number; grow: number; fr: number[]; sp: number[]; ph: number[] }
@@ -76,13 +72,13 @@ function nearestOn(t: Tri, p: V2, slide: number): V2 {
   return best
 }
 
-const BOLT_VERT = /* glsl */ `
+export const BOLT_VERT = /* glsl */ `
 attribute float aSide;
 attribute float aI;
 varying float vSide;
 varying float vI;
 void main() { vSide = aSide; vI = aI; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
-const BOLT_FRAG = /* glsl */ `
+export const BOLT_FRAG = /* glsl */ `
 uniform float uOp;
 uniform vec3 uGlow;
 varying float vSide;
@@ -161,27 +157,27 @@ export class Breach {
     for (const t of tris) { const p = makePane(this.mats, t, tint); this.panes.push(p); this.group.add(p.mesh) }
   }
   pane(i: number): Pane | null { return this.panes[i] ?? null }
-  get count(): number { return this.panes.length }
-  /** one more glass triangle (the doorway), fading in where it stands; returns its index */
-  addPane(tri: Tri, tint: THREE.Color): number {
-    const p = makePane(this.mats, tri, tint)
-    this.panes.push(p); this.group.add(p.mesh)
-    return this.panes.length - 1
+  /** a wrong drawing's glass stays where it is, faint and unlit (it never takes the charge) */
+  dimPane(i: number): void {
+    const p = this.panes[i]
+    if (!p) return
+    p.max = 0.16
+    p.mat.uniforms.uGlow.value = 0
+    p.mat.uniforms.uRim.value.copy(p.mat.uniforms.uTint.value).multiplyScalar(0.5)
   }
+  get count(): number { return this.panes.length }
   /**
    * The electric blast, one smooth movement: arcs start at the wall's jambs and header and crawl in across the whole
    * face (cover seconds), reach the triangle, then draw their tails in after them so all the energy gathers in the
    * drawing while its edges crackle brighter and its glass glows (focus seconds). It holds there until burst().
-   * `from`: the arcs start at this point instead (the charge leaping from the right drawing to the doorway).
    */
-  charge(t: Tri, pane: number, wall: { halfW: number; h: number }, cover: number, focus: number, seed: number, from: V2 | null = null): void {
+  charge(t: Tri, pane: number, wall: { halfW: number; h: number }, cover: number, focus: number, seed: number): void {
     this.seed = (seed % 2147483646) + 1
     const tri = ccw(t), r = this.rnd
     this.arcs = []
     this.chargeT = 0; this.cover = this.reduced ? 0.01 : cover; this.focus = focus; this.chargePane = pane; this.release = -1
     const starts: V2[] = []
-    if (from) for (let i = 0; i < 4; i++) starts.push(from)
-    else if (!this.reduced) {
+    if (!this.reduced) {
       const X = wall.halfW - 0.05, H = wall.h - 0.1
       for (const y of [0.7, 1.9, 3.1, 4.2]) starts.push([-X, y + (r() - 0.5) * 0.4], [X, y + (r() - 0.5) * 0.4])
       for (const x of [-2.2, -0.7, 0.8, 2.3]) starts.push([x + (r() - 0.5) * 0.5, H])
@@ -247,7 +243,7 @@ export class Breach {
     const lu = this.liningMat.uniforms.uOn
     if (this.lining) lu.value = Math.min(1, lu.value + dt / 0.35)
     // the panes fade in (150 ms) and glow while charged
-    for (const p of this.panes) if (p.mesh.visible) p.mat.uniforms.uAlpha.value = Math.min(0.55, p.mat.uniforms.uAlpha.value + dt / 0.27)
+    for (const p of this.panes) if (p.mesh.visible) p.mat.uniforms.uAlpha.value = Math.min(p.max, p.mat.uniforms.uAlpha.value + dt / 0.27)
     // the charge: every arc moves on smooth noise every frame (no redraws, no jumps)
     if (this.chargeT >= 0) {
       this.chargeT += dt
