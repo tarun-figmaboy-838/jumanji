@@ -652,14 +652,16 @@ export class Target extends Machine {
       this.lights([box(3.2, 0.04, 0.72, x, 0.28, 0, '#65E8FF')])
       this.unit.material.uniforms.uAlpha.value = 0.78
     } else {
-      const pts = shapePts(shape, 0.95, 0.82)
+      // as big as the runs' obstacles (OBST_K): the warm-up is the course in small, not a row of tokens
+      const hx = 0.95 * K, hy = 0.82 * K
+      const pts = shapePts(shape, hx, hy)
       this.unit = this.glass(id, 'target', pts, this.group, 0)
       const y = 2.05
       this.place(this.unit, x, y, 0, true)
       // a bar on the glass's top, hung on two cables from a plate on the roof
-      const top = y + 0.82
-      this.frame([-0.55, 0.55].map(dx => box(0.025, ROOF_Y - top, 0.025, x + dx, (ROOF_Y + top) / 2, 0, GR_D)).concat([box(1.4, 0.1, 0.2, x, top + 0.05, 0, GR_L), box(1.6, 0.08, 0.3, x, ROOF_Y - 0.04, 0, GR)]))
-      this.lights([box(1.2, 0.03, 0.22, x, top + 0.11, 0, '#998BFF')])
+      const top = y + hy
+      this.frame([-0.55 * K, 0.55 * K].map(dx => box(0.04, ROOF_Y - top, 0.04, x + dx, (ROOF_Y + top) / 2, 0, GR_D)).concat([box(1.4 * K, 0.14, 0.26, x, top + 0.07, 0, GR_L), box(1.6 * K, 0.1, 0.36, x, ROOF_Y - 0.05, 0, GR)]))
+      this.lights([box(1.2 * K, 0.04, 0.28, x, top + 0.155, 0, '#998BFF')])
     }
   }
   update(): void { /* fixed */ }
