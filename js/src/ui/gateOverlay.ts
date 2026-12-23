@@ -500,10 +500,10 @@ export class GateOverlay {
     this.ruledOut.add(i)
     b.classList.add('is-wrong')
     const c = this.shoot ? this.cells[i] : null
-    // a shot drawing flickers with the shock and then stays dimmed where it is, ruled out
+    // a shot drawing dips once with the shock and then stays dimmed where it is, ruled out
     if (c) this.timelines.push(Motion.reduced ? gsap.to(c, { opacity: 0.4, duration: 0.2, ease: EASE.OUT })
-      : gsap.timeline().to(c, { opacity: 0.3, duration: 0.06, ease: EASE.OUT }).to(c, { opacity: 0.95, duration: 0.08, ease: EASE.OUT })
-        .to(c, { opacity: 0.35, duration: 0.07, ease: EASE.OUT }).to(c, { opacity: 0.9, duration: 0.08, ease: EASE.OUT }).to(c, { opacity: 0.4, duration: 0.45, ease: EASE.IN }, '+=0.15'))
+      : gsap.timeline().to(c, { opacity: 0.3, duration: 0.1, ease: EASE.OUT }).to(c, { opacity: 0.9, duration: 0.14, ease: EASE.OUT })
+        .to(c, { opacity: 0.4, duration: 0.45, ease: EASE.IN }, '+=0.15'))
     else this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 0.94, duration: d(0.16), ease: EASE.OUT }))
   }
   /** a new attempt: the ruled-out keys stay amber; the top line changes with the next judgement */
