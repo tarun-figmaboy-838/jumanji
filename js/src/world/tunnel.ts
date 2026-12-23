@@ -204,13 +204,14 @@ function fixtureModule(): THREE.BufferGeometry {
   parts.push(box(0.16, 0.03, MODULE - 1.0, 0, H + 0.3, zc, '#FFFFFF'))
   return merge(parts)
 }
-/** bay light in the zone's second colour: a tall strip in deep bays, a long low line in shallow ones */
+/** bay light in the zone's second colour: tall strips in deep bays, a long line in shallow ones. Each runs frame to
+ *  frame (the bay's sill to its head, or end to end of the bay) so none stops in mid-panel, reading as loose */
 function bayLightModule(d: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
-  const W = TUNNEL_HALF_W
+  const W = TUNNEL_HALF_W, y0 = 0.34 * K + 0.06, y1 = 4.46 * K - 0.06, L = MODULE - RIB_D - 0.05
   for (const sd of [-1, 1]) {
-    if (d > 0.3) { parts.push(box(0.04, 3.2 * K, 0.08, sd * (W + d - 0.005), 2.4 * K, -MODULE / 2 - 1.2, '#FFFFFF')); parts.push(box(0.04, 3.2 * K, 0.08, sd * (W + d - 0.005), 2.4 * K, -MODULE / 2 + 1.2, '#FFFFFF')) }
-    else parts.push(box(0.04, 0.05, MODULE - 2.2, sd * (W + d - 0.005), 2.95 * K, -MODULE / 2, '#FFFFFF', 0, 0.8))
+    if (d > 0.3) for (const dz of [-1.2, 1.2]) parts.push(box(0.04, y1 - y0, 0.08, sd * (W + d - 0.005), (y0 + y1) / 2, -MODULE / 2 + dz, '#FFFFFF'))
+    else parts.push(box(0.04, 0.05, L, sd * (W + d - 0.005), 2.95 * K, -MODULE / 2, '#FFFFFF', 0, 0.8))
   }
   return merge(parts)
 }

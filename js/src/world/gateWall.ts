@@ -365,13 +365,16 @@ export class GateWall {
     parts.push(box(WALL_HALF_W * 2 + 0.1, sb - FLOOR_Y, 0.84, 0, (sb + FLOOR_Y) / 2, JAMB_Z - 0.42, '#142D47'))
     this.group.add(new THREE.Mesh(merge(parts), kit.frame))
     const edgeLight = new THREE.MeshBasicMaterial({ color: light.clone().lerp(new THREE.Color('#FFFFFF'), 0.25) })
-    const edges = [box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, hb - 0.04, JAMB_Z + 0.01, '#FFFFFF'), box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, sb + 0.04, JAMB_Z + 0.01, '#FFFFFF')]
-    for (const sd of [-1, 1]) edges.push(box(0.035, hb - sb - 0.2, 0.02, sd * (WALL_HALF_W + 0.07), (hb + sb) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+    // the opening's lit edge: one closed frame (the top and bottom strips run out to the sides' outer edges and the
+    // sides run the full height between them, so every corner meets)
+    const ex = WALL_HALF_W + 0.07, eyT = hb - 0.04, eyB = sb + 0.04, ew = 0.035, et = 0.03
+    const edges = [box(ex * 2 + ew, et, 0.02, 0, eyT, JAMB_Z + 0.01, '#FFFFFF'), box(ex * 2 + ew, et, 0.02, 0, eyB, JAMB_Z + 0.01, '#FFFFFF')]
+    for (const sd of [-1, 1]) edges.push(box(ew, eyT - eyB + et, 0.02, sd * ex, (eyT + eyB) / 2, JAMB_Z + 0.01, '#FFFFFF'))
     if (jw > 1) {
       // the bulkhead's face: a frame of light a step outside the opening, and a band across the sill
       const fx = WALL_HALF_W + 0.55, fy = Math.min(hb + 0.5, ROOF_Y - 0.25), fb = sb - 0.5
-      for (const sd of [-1, 1]) edges.push(box(0.03, fy - fb, 0.02, sd * fx, (fy + fb) / 2, JAMB_Z + 0.01, '#FFFFFF'))
-      edges.push(box(fx * 2, 0.03, 0.02, 0, fy, JAMB_Z + 0.01, '#FFFFFF'), box(fx * 2, 0.03, 0.02, 0, fb, JAMB_Z + 0.01, '#FFFFFF'))
+      for (const sd of [-1, 1]) edges.push(box(0.03, fy - fb + 0.03, 0.02, sd * fx, (fy + fb) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+      edges.push(box(fx * 2 + 0.03, 0.03, 0.02, 0, fy, JAMB_Z + 0.01, '#FFFFFF'), box(fx * 2 + 0.03, 0.03, 0.02, 0, fb, JAMB_Z + 0.01, '#FFFFFF'))
       edges.push(box(TUNNEL_HALF_W * 2 - 1.6, 0.03, 0.02, 0, (fb + FLOOR_Y) / 2, JAMB_Z + 0.01, '#FFFFFF'))
     }
     this.group.add(new THREE.Mesh(merge(edges), edgeLight))
