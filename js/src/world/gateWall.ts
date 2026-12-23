@@ -20,6 +20,7 @@
 //   parts travel in the brief's time: a measured start, a cruise and an active brake to rest, never a rebound)
 // Clearance is measured from every part's box against the drone's swept corridor.
 import * as THREE from 'three'
+import { wallFacets } from './facets.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { axisBox, type Box } from '../game/collide.ts'
 import { EYE, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, WALL_H } from '../core/route.ts'
@@ -27,7 +28,7 @@ import type { Materials } from './materials.ts'
 import { box, merge } from './tunnel.ts'
 import { machineKit } from './obstacles.ts'
 import { Etch, ETCH_GLSL, makeCanvas } from './etch.ts'
-import { crystal, capArt, CAP_PX } from './crystal.ts'
+import { capArt, CAP_PX } from './crystal.ts'
 
 /** the wall's face reaches 0.15 m under each jamb */
 const FACE_HALF = WALL_HALF_W + 0.15
@@ -374,6 +375,7 @@ export class GateWall {
       // the latch: a bolt from the jamb into the wall's edge, its tip lit
       const latch = new THREE.Mesh(merge([box(0.46, 0.22, 0.22, 0, 0, 0, '#2A4E78'), box(0.04, 0.2, 0.23, -sd * 0.22, 0, 0, '#65E8FF')]), kit.frame)
       latch.position.set(sd * (WALL_HALF_W + 0.05), LATCH_Y, FACE_Z + 0.12)
+      latch.visible = false // kept for the mechanism's timing; a block standing out of the jamb read as detached
       this.group.add(latch)
       this.latches.push(latch)
     }
@@ -390,7 +392,7 @@ export class GateWall {
         uLight: { value: 0 }, uTrace: { value: 0 }, uDone: { value: 0 }, uTime: { value: (kind * 3.7) % 20 }, uJoint: { value: 0 },
         uSeam: { value: seams }, uKey: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uKeyR: { value: KEY_R },
         uSize: { value: new THREE.Vector2(FACE_HALF, WALL_H) }, uLatchY: { value: LATCH_Y },
-        uCrystal: { value: crystal.tex }, uCrystalOn: crystal.on,
+        uCrystal: { value: wallFacets() }, uCrystalOn: { value: 1 },
         uHole: { value: [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()] }, uHoleOn: { value: 0 },
       },
     })
@@ -453,7 +455,7 @@ export class GateWall {
         w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 16).rotateX(Math.PI / 2), steel))
         w.add(new THREE.Mesh(new THREE.CircleGeometry(0.035, 16).translate(0, 0, 0.032), glow))
         w.position.set(sd * (WALL_HALF_W + 0.25), CY, JAMB_Z + 0.05)
-        this.group.add(w)
+        // posed with the opening but not shown: a wheel half over the jamb's edge read as detached
         this.followers.push(e => { w.rotation.z = -sd * e * Math.PI * 2.2 })
       }
     } else if (kind === 6) {
@@ -472,7 +474,7 @@ export class GateWall {
           pin.add(new THREE.Mesh(merge([box(0.2, 0.025, 0.01, 0, 0, 0.03, '#FFFFFF')]), glow))
           pin.position.set(C[0] + dx * f, C[1] + dy * f, SLAB_D / 2 + 0.03)
           pin.rotation.z = Math.atan2(dy, dx) + Math.PI / 2
-          this.group.add(pin)
+          // kept for the timing but not shown: pins lying on the face read as stray marks
           this.pins.push(pin)
         }
       }
