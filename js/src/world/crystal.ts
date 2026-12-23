@@ -97,8 +97,8 @@ export function solidCrystal(color: string, tint = 0.75, vertexColors = false): 
   return m
 }
 
-/** the title prism: the same solid crystal (never see-through), in warm golden citrine so the hero stands out from the
- *  blue world: rich amber-gold, bright gold and warm white facets (each facet's tone set by its own cut and by how it
+/** the title prism: the same solid crystal (never see-through), in neon pink so the hero stands out from the
+ *  blue world: deep magenta, hot neon pink and pink-white facets (each facet's tone set by its own cut and by how it
  *  turns to the lens, the brightest catching the Figma AI sphere's key light), with a soft light sweep across each
  *  facet (deeper at one corner, bright at the other): cut gem, not flat paint */
 export function prismCrystal(): THREE.MeshMatcapMaterial {
@@ -117,19 +117,19 @@ export function prismCrystal(): THREE.MeshMatcapMaterial {
       #else
         float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
       #endif
-      // three tones (linear): rich amber-gold, bright gold, warm white only where the sphere's key light catches a
+      // three tones (linear): deep magenta, hot neon pink, pink-white only where the sphere's key light catches a
       // facet. A facet's tone: its own cut (its normal against a light fixed in the stone, so neighbouring facets never
       // match) and how far it turns to the lens: strong contrast between the faces so the solid form reads at a
-      // glance; never orange-red
+      // glance; pink toward magenta, never red
       float cut = 0.5 + 0.5 * dot(normalize(vObjN), vec3(-0.45, 0.8, 0.4));
       float face = clamp(dot(normal, viewDir), 0.0, 1.0);
       float tone = smoothstep(0.2, 0.85, 0.6 * cut + 0.6 * face - 0.2);
-      vec3 deep = vec3(0.24, 0.085, 0.003), mid = vec3(1.0, 0.6, 0.045), ice = vec3(1.0, 0.94, 0.74);
+      vec3 deep = vec3(0.22, 0.008, 0.12), mid = vec3(1.0, 0.06, 0.45), ice = vec3(1.0, 0.8, 0.94);
       float sweep = smoothstep(-9.0, 9.0, vObj.x * 0.8 + vObj.y + vObj.z * 0.5);
       vec3 col = mix(deep, mid, tone) * (0.7 + 0.5 * sweep);
       col = mix(col, ice, max(smoothstep(0.55, 0.9, mcL) * smoothstep(0.15, 0.5, face), 0.5 * tone * smoothstep(0.88, 1.0, sweep)));
-      vec3 outgoingLight = col + vec3(1.0, 0.9, 0.66) * (0.3 * pow(mcL, 4.0) + 0.16 * pow(sweep, 8.0));`)
+      vec3 outgoingLight = col + vec3(1.0, 0.82, 0.95) * (0.3 * pow(mcL, 4.0) + 0.16 * pow(sweep, 8.0));`)
   }
-  m.customProgramCacheKey = () => 'prismCrystal:gold'
+  m.customProgramCacheKey = () => 'prismCrystal:pink'
   return m
 }

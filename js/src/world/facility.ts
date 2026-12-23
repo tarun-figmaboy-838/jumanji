@@ -112,10 +112,10 @@ function metal(color: string, rough: number, metalness: number, vertexColors = f
   return m
 }
 
-/** the title prism's halo: its colour (warm gold) and its size (in the prism's own units; the crystal spans ~19) */
-const HALO_GOLD = '#FFC63D', HALO_SIZE = 44
-/** the title prism's halo: a soft radial light, white-gold at its heart (hidden behind the crystal), a gold rim, then
- *  gone (neutral here: tinted by HALO_GOLD) */
+/** the title prism's halo: its colour (neon pink) and its size (in the prism's own units; the crystal spans ~19) */
+const HALO_PINK = '#FF3FC0', HALO_SIZE = 44
+/** the title prism's halo: a soft radial light, white at its heart (hidden behind the crystal), a pink rim, then
+ *  gone (neutral here: tinted by HALO_PINK) */
 function haloTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = c.height = 256
@@ -620,23 +620,23 @@ export class Facility {
     this.near.add(monoMesh)
 
     // ---- the title prism: a large solid crystal suspended beside the facility, cut in bevelled facets. Each facet
-    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): golden citrine, amber-gold to warm
-    // white, with a light sweep across each facet (prismCrystal), so the hero stands out from the blue world; its
-    // edges are cut in warm white-gold light
+    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): neon pink, deep magenta to pink-white,
+    // with a light sweep across each facet (prismCrystal), so the hero stands out from the blue world; its
+    // edges are cut in pale pink light
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
     const pg = prismGeometry(outline, 9, 1.15)
     const prismMat = prismCrystal()
     const body = new THREE.Mesh(pg, prismMat)
     const edgeGeo = new THREE.EdgesGeometry(pg, 12)
-    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#FFF0C4', transparent: true, opacity: 1, fog: false }))
+    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#FFD9F3', transparent: true, opacity: 1, fog: false }))
     this.prismSpin.add(body, edges)
     this.prismEdges = edges.material as THREE.LineBasicMaterial
-    // a soft warm glow round it: a camera-facing halo of gold light (a radial gradient drawn here), hung behind the
+    // a soft neon glow round it: a camera-facing halo of pink light (a radial gradient drawn here), hung behind the
     // whole crystal (the group faces the lens, +z towards it) so it rims the silhouette and never veils a facet;
     // it breathes slowly with the edges (held at rest with reduced motion)
     const haloTex = haloTexture()
-    this.prismHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: HALO_GOLD, transparent: true, opacity: 0.8, depthWrite: false, fog: false }))
+    this.prismHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: HALO_PINK, transparent: true, opacity: 0.8, depthWrite: false, fog: false }))
     this.prismHalo.scale.setScalar(HALO_SIZE)
     this.prismHalo.position.z = -10
     this.prismHalo.renderOrder = -1
