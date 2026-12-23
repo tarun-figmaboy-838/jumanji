@@ -1,12 +1,13 @@
 // The one authoritative game state and the director of all twenty screens, filmed by one camera that never cuts:
 // S01 title (high over the facility) -> the opening flight (S02 mission on the way, the entrance unlocks) -> S03
-// practice pane -> S04 demo gate -> warm-up -> Gate 1 -> Run 1 -> ... -> Gate 8 -> S20 through the last threshold to
-// the prism. Nothing is reloaded between gates. Sequences are async functions guarded by a generation token; their
+// practice pane -> S04 demo gate -> warm-up -> Gate 1 -> Run 1 -> ... -> Gate 8 -> S20 through the last threshold, out
+// of the tunnel's mouth into the open air over the crystal city, to the prism. Nothing is reloaded between gates. Sequences are async functions guarded by a generation token; their
 // waits count unpaused game time on the fixed 1/120 s clock (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
 import { LEVELS, PRAISE, type GateData } from '../core/data.ts'
-import { buildRoute, EYE, GATE_STOP, WALL_HALF_W, WALL_H, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
+import { buildRoute, EYE, GATE_STOP, WALL_HALF_W, WALL_H, runDistance, launchDistance, passSeconds, Glide, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
 import { Store } from '../core/store.ts'
+import { Ending, FLOOD, type EndingPose } from '../core/ending.ts'
 import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
 import { Sim, STEP, LAUNCH_SPEED, GRAVITY, BALL_R, type Ball } from './sim.ts'
 import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal, type Box } from './collide.ts'
@@ -15,7 +16,8 @@ import { Flight, FLIGHT, FLIGHT_REDUCED, UNLOCK_AT, MISSION_AT, HUD_AT, fitShot 
 import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
 import { Env } from '../world/env.ts'
-import { Tunnel } from '../world/tunnel.ts'
+import { Tunnel, MODULE } from '../world/tunnel.ts'
+import { ExitCity } from '../world/exitCity.ts'
 import { Chambers } from '../world/chamber.ts'
 import { poseAt, gravityDir, type FlightPose } from '../core/maneuvers.ts'
 import { BONUS, pickBonus, bonusGate, type BonusQ } from '../core/bonus.ts'
@@ -104,6 +106,9 @@ export class Game implements InputTarget {
   readonly bend: Bend
   readonly tunnel: Tunnel
   readonly facility: Facility
+  /** the way out after Gate 8: the path out of the tunnel's mouth, and the crystal city outside it */
+  readonly ending: Ending
+  private exitCity: ExitCity
   /** the travel shutter in the facade: passive markings, no sockets, opened early and for free */
   readonly entrance: GateWall
   readonly demoGate: GateWall
@@ -212,6 +217,12 @@ export class Game implements InputTarget {
   private warmTapped = false
   // finale
   finaleT = 0
+  /** the drone's pose on its way out of the tunnel (S20) */
+  private exitPose: EndingPose = { s: 0, lift: 0, pitch: 0, roll: 0 }
+  /** a tap on the way out hurries the drone to its rest over the city */
+  private finaleRush = false
+  /** seconds since the tunnel's mouth opened to the sky (the air outside comes in over the first 1.2 s) */
+  private airT = 0
   farthest = 0
   private acc = 0
   // ---- the presented frame (the simulation never reads it back): the camera's pose and the course clock after the
@@ -260,6 +271,11 @@ export class Game implements InputTarget {
     scene.add(this.chambers.group)
     this.facility = new Facility(this.mats)
     scene.add(this.facility.group)
+    // the way out: the tunnel's mouth is where its last module ends
+    const mouthS = this.tunnel.moduleS[this.tunnel.moduleS.length - 1] + MODULE
+    this.ending = new Ending(R, mouthS)
+    this.exitCity = new ExitCity(mouthS)
+    scene.add(this.exitCity.group)
     this.music = new Music(this.audio)
     this.voice = new Voice(this.audio)
     // the entrance, the demo gate and the eight gate walls
@@ -310,7 +326,7 @@ export class Game implements InputTarget {
       const m = t.unit.material.uniforms
       m.uTint.value.copy(JEWELS[(i + 1) % JEWELS.length]); m.uRim.value.set('#F6FCFF'); m.uAlpha.value = 0.9; m.uHex.value = 1
     })
-    this.reward = new Reward(kit.reward, this.mats, R.prismS, R.prismY, glowTexture())
+    this.reward = new Reward(kit.reward, this.mats, this.ending.prizeS, this.ending.prizeY, glowTexture())
     this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
     this.breach = new Breach(this.mats)
@@ -338,6 +354,7 @@ export class Game implements InputTarget {
     view.compile()
     // the hidden pools (shards, balls) upload behind the title, so the first break does not stall
     view.prewarm(view.scene.children.filter(o => !o.visible && !(o instanceof THREE.Group)))
+    view.prewarm([this.exitCity.group])
   }
 
   // ======================================================================== preferences and UI wiring
@@ -394,9 +411,21 @@ export class Game implements InputTarget {
     for (const g of this.gates) { g.cancel(); g.setClosed() }
     for (const r of this.runs) this.resetRun(r)
     this.reward.reset()
+    this.closeExit()
     this.lit = null
     this.view.gateBlend = 0
     this.view.flightFov = null
+  }
+  /** the tunnel's far end closed again, the crystal world back over the facility, the air and the light as inside */
+  private closeExit(): void {
+    this.exitCity.close()
+    this.tunnel.openExit(false)
+    this.tunnel.group.visible = true
+    this.airT = 0
+    this.env.setOpen(0, 0)
+    this.view.renderer.toneMappingExposure = 1
+    this.finaleRush = false
+    this.exitPose.lift = 0; this.exitPose.pitch = 0; this.exitPose.roll = 0
   }
   private resetRun(r: RunWorld, ringEnabled = true): void {
     const k = this.runs.indexOf(r)
@@ -1302,25 +1331,35 @@ export class Game implements InputTarget {
   }
 
   // ======================================================================== S20
+  /** through the last threshold, down the tunnel's last stretch toward the light, out of its mouth into the open air
+   *  high over the crystal city (js/src/core/ending.ts): the prize grows ahead as the drone glides to rest, the eight
+   *  facets fly into it, and the climax is the player's */
   private async finale(g: number): Promise<void> {
-    const R = this.route
+    const R = this.route, E = this.ending
     this.phase = 'finale'
     this.rules = null
     this.runIdx = -1
     this.passDur = passSeconds(R.finalV)
     this.finaleT = -this.passDur
+    this.finaleRush = false
+    this.exitPose.lift = 0; this.exitPose.pitch = 0; this.exitPose.roll = 0
     this.move = { kind: 'finale' }
     this.hud.ammoMode('off')
     this.hud.gateMode(false)
     this.hud.count(null)
     this.hud.progressVisible(true)
     this.music.setMode('finale', 1.6)
-    // through the last threshold first
-    await this.until(() => this.finaleT >= 0); if (g !== this.gen) return
+    // the rush of air as the drone bursts out of the mouth
+    await this.until(() => this.finaleT >= E.tMouth - 0.9); if (g !== this.gen) return
+    this.music.rollWind(2.8, 0.9)
+    // out in the open: the prize grows ahead, a glint as the light settles
+    const tGrow = E.tMouth + 0.3
+    await this.until(() => this.finaleT >= tGrow); if (g !== this.gen) return
     this.reward.grow()
     this.music.finaleChord()
-    await this.until(() => this.finaleT >= 1.6); if (g !== this.gen) return
-    // the eight facets gather into the prism from the top centre, one every 115 ms
+    // the eight facets gather into the prism from the top centre, one every 115 ms, as the drone comes to rest
+    const tFly = Math.max(tGrow + 1.6, E.tRest - 0.2)
+    await this.until(() => this.finaleT >= tFly); if (g !== this.gen) return
     this.audio.play('prism', { bus: 'ui', gain: 0.9 })
     const camZ = this.view.camera.position.z
     for (let i = 0; i < 8; i++) {
@@ -1329,10 +1368,10 @@ export class Game implements InputTarget {
       this.reward.fly(i, w, i * 0.115)
       this.hud.facetFlown(i, i * 0.115)
     }
-    await this.until(() => this.finaleT >= 2.6); if (g !== this.gen) return
+    await this.until(() => this.finaleT >= tFly + 1.0); if (g !== this.gen) return
     this.reward.lock()
     this.audio.synth('badge')
-    await this.until(() => this.finaleT >= 3.4); if (g !== this.gen) return
+    await this.until(() => this.finaleT >= tFly + 1.8); if (g !== this.gen) return
     this.hud.visible(false)
     this.store.reach(this.farthest)
     // the climax is the player's: three hits break the prism (the hint hand shows where; left alone, it breaks itself)
@@ -1370,8 +1409,10 @@ export class Game implements InputTarget {
     this.screens.finalButton()
     this.music.setMode('title', 3)
   }
-  /** a hit on the finale's prize (any tap, or Space): the first two charge it, the third breaks it */
+  /** a hit on the finale's prize (any tap, or Space): the first two charge it, the third breaks it. On the way out
+   *  (before the prize is armed) a tap hurries the drone to its rest over the city */
   private finaleHit(): void {
+    if (this.finaleHits < 0 && this.finaleT < this.ending.tRest) this.finaleRush = true
     if (this.finaleHits < 0 || this.finaleHits >= 3) return
     this.finaleHits++
     this.finaleLastHit = this.finaleT
@@ -1694,9 +1735,12 @@ export class Game implements InputTarget {
     } else if (m.kind === 'run' && this.phase === 'bonus') {
       this.view.gateBlend = smooth(this.level)
     } else if (m.kind === 'finale') {
-      this.finaleT += h
-      const t = this.finaleT, v = R.finalV, g8 = R.gateS[7]
-      this.camS = t < 0 ? g8 - GATE_STOP + launchDistance(t + this.passDur, v) : t < 1.6 ? g8 + v * t : g8 + v * 1.6 + brakeDistance(t - 1.6, v, 1.0)
+      // through the threshold (the route's own pass), then the way out of the tunnel to rest over the city; a tap on
+      // the way hurries it (the same path, faster)
+      this.finaleT += h * (this.finaleRush && this.finaleT < this.ending.tRest ? FINALE_RUSH : 1)
+      const t = this.finaleT
+      if (t < 0) { this.camS = R.gateS[7] - GATE_STOP + launchDistance(t + this.passDur, R.finalV); this.exitPose.lift = this.exitPose.pitch = this.exitPose.roll = 0 }
+      else this.camS = this.ending.pose(t, this.exitPose).s
       this.view.gateBlend = t < 0 ? 1 - smooth((t + this.passDur) / 0.8) : 0
     }
     // the drone's speed (a jump of the camera, a skip or a retry, is not flight)
@@ -1853,10 +1897,18 @@ export class Game implements InputTarget {
     const c = this.comfort ? 0.5 : 1
     x += fp.x * c; y += fp.lift * c
     if (!this.comfort) roll += fp.roll
+    // out of the tunnel's mouth: the climb over the city and the nose tipping down to it (a lean on the way out, none
+    // in comfort mode)
+    let look = 0
+    if (this.phase === 'finale') {
+      const e = this.exitPose
+      y += e.lift; look = e.pitch
+      if (!this.comfort) roll += e.roll
+    }
     cam.position.set(x, y, -this.camS)
     const amt = this.bendAmt * (1 - smooth(this.level))
     this.bend.update(this.camS, Motion.reduced, amt)
-    cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)), this.bend.yaw, this.bend.roll + roll)
+    cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)) + look, this.bend.yaw, this.bend.roll + roll)
     this.view.updateFov()
     cam.updateMatrixWorld()
     this.recordPose(this.camS, amt)
@@ -1970,6 +2022,23 @@ export class Game implements InputTarget {
     this.practice.group.visible = !aerial && this.practice.unit.visual.visible && this.route.practicePaneS > s - 8
     for (const o of this.warm) o.group.visible = !aerial && o.unit.visual.visible && o.s > s - 8
     this.reward.group.visible = this.reward.group.visible && !aerial
+    // the way out: once Gate 8 is solved the tunnel's mouth is open to the sky and the crystal city outside is drawn
+    // (the world lent by the facility); the air opens over 1.2 s (behind the closed wall), the sky's light pours in
+    // over the last stretch, and the light floods in at the mouth like an eye adjusting
+    const mouth = this.phase === 'finale' || (this.phase === 'gate' && this.curGate === 7 && (this.solved & 128) !== 0)
+    if (mouth !== this.exitCity.isOpen) {
+      if (mouth) { this.exitCity.open(this.facility.world); this.tunnel.openExit(true) } else this.closeExit()
+    }
+    // out over the city the tunnel lies behind the drone: it is not drawn (its whole length is instanced, uncullable)
+    this.tunnel.group.visible = !(this.phase === 'finale' && this.camS > this.ending.mouthS + 3)
+    if (mouth) {
+      this.airT += dt
+      const air = smooth(this.airT / 1.2)
+      this.exitCity.update(dt, Motion.reduced, this.camS, air)
+      this.env.setOpen(air, this.ending.open(this.camS))
+      const fl = this.phase === 'finale' && this.finaleT > 0 ? this.ending.flood(this.finaleT) : 0
+      this.view.renderer.toneMappingExposure = 1 + fl * (Motion.reduced ? FLOOD.reduced : FLOOD.peak)
+    }
     // the warm-up's first target: if nobody has thrown yet as it comes near, the hand taps it once
     if (this.phase === 'warmup' && !this.warmTapped && !this.hand.busy) {
       const u = this.warm[0]?.unit
@@ -2085,6 +2154,7 @@ export class Game implements InputTarget {
       gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
       solved: this.solved, balls: r.balls, streak: r.streak, bank: r.bank, active: r.active, remaining: r.remaining, wrong: this.wrongCount,
       inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
+      exitOpen: this.exitCity.isOpen, exposure: +this.view.renderer.toneMappingExposure.toFixed(3),
       fps: Math.round(this.view.fps), dpr: this.view.dpr, voice: this.voice.lastSource, shards: this.shatter.activeCount(),
       calls: this.view.renderer.info.render.calls, tris: this.view.renderer.info.render.triangles,
       geometries: this.view.renderer.info.memory.geometries, textures: this.view.renderer.info.memory.textures,
@@ -2122,8 +2192,10 @@ const enterEl = (el: HTMLElement): void => { if (!Motion.reduced) gsap.fromTo(el
 const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, pad: 0, gravity: false, lift: 0, sway: 0 } as const
 /** how long a crash shake lasts, in seconds */
 const KICK = 0.3
+/** how much faster the way out runs once the player taps (the same path, hurried) */
+const FINALE_RUSH = 2.2
 /** balls for a gate answered right first time (+1 after a wrong try) */
 const GATE_FIRST = 3
-const _burstTint = new THREE.Color('#9FE8FF'), _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
+const _burstTint = new THREE.Color('#FF9FE4'), _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
 const _back = new THREE.Vector3(0, 0, 1)
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

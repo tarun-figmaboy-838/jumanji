@@ -15,12 +15,18 @@ import { mulberry32 } from '../game/fracture.ts'
 export const GROUND_Y = -190
 /** the facility's centre over the plain (x, z) and the plain's reach about it */
 const CX = -60, CZ = -100, REACH = 1500
+/** the plain's centre (x, z) in the world's own frame: the ending moves the world so it lies under the tunnel's mouth */
+export const PLAIN_CENTRE = { x: CX, z: CZ } as const
 
+/** the plain's haze (m from the lens: it starts, it is complete), the aurora's height (sine of its elevation) and its
+ *  form (0 a soft ribbon, 1 a curtain from a lit hem): over the facility (the title, where the aurora is only glimpsed)
+ *  and out over the city at the end (where it is seen whole). The haze is complete inside the lens's far plane */
+const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0 }, ENDING = { near: 520, far: 1380, aurora: 0.27, curtain: 1 }
 /** the sky's colour toward a direction, shared by the dome and the plain's haze (so the plain melts into it) */
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uZen, uMid, uHor, uBand, uHaze, uSunCol, uAurA, uAurB;
 uniform vec3 uSun;
-uniform float uTime;
+uniform float uTime, uAurH, uAurC;
 vec3 skyCol(vec3 d, float detail) {
   float h = d.y, up = max(h, 0.0);
   vec3 c = mix(uHor, uMid, smoothstep(0.0, 0.2, up));
@@ -42,10 +48,20 @@ vec3 skyCol(vec3 d, float detail) {
     c += mix(uBand, uSunCol, 0.5) * on * pow(s, 4.0) * 0.16 * smoothstep(-0.01, 0.06, h);
     // a faint aurora ribbon high in the sky: teal below, violet above, fine vertical streaks
     float az = atan(d.x, d.z);
-    float e0 = 0.42 + 0.07 * sin(az * 2.0 + uTime * 0.05) + 0.035 * sin(az * 5.0 - uTime * 0.08);
-    float rib = exp(-pow((h - e0) / 0.07, 2.0)) * (0.55 + 0.45 * sin(az * 3.0 + uTime * 0.04));
-    float streak = 0.65 + 0.35 * sin(az * 70.0 + 2.5 * sin(az * 6.0 + uTime * 0.06));
-    c += mix(uAurA, uAurB, smoothstep(e0 - 0.06, e0 + 0.08, h)) * rib * streak * 0.2 * smoothstep(0.1, 0.3, h);
+    float e0 = uAurH + 0.07 * sin(az * 2.0 + uTime * 0.05) + 0.035 * sin(az * 5.0 - uTime * 0.08);
+    if (uAurC < 0.5) {
+      float rib = exp(-pow((h - e0) / 0.07, 2.0)) * (0.55 + 0.45 * sin(az * 3.0 + uTime * 0.04));
+      float streak = 0.65 + 0.35 * sin(az * 70.0 + 2.5 * sin(az * 6.0 + uTime * 0.06));
+      c += mix(uAurA, uAurB, smoothstep(e0 - 0.06, e0 + 0.08, h)) * rib * streak * 0.2 * smoothstep(uAurH - 0.32, uAurH - 0.12, h);
+    } else {
+      // seen whole (the ending): a curtain hanging from a crisp lit hem, fine rays fading up into violet, brighter in
+      // slow patches along it
+      float u = h - e0, hem = smoothstep(-0.01, 0.003, u);
+      float body = hem * (exp(-max(u, 0.0) / 0.09) + 0.7 * exp(-abs(u) / 0.006));
+      float rays = 0.55 + 0.45 * sin(az * 150.0 + 3.0 * sin(az * 9.0 + uTime * 0.07)) * (0.6 + 0.4 * sin(az * 37.0 - uTime * 0.05));
+      float patches = 0.3 + 0.7 * smoothstep(-0.5, 0.9, sin(az * 2.6 + 1.3 + uTime * 0.03));
+      c += mix(uAurA, uAurB, smoothstep(0.0, 0.15, u)) * body * rays * patches * 0.24 * smoothstep(0.02, 0.12, h);
+    }
   }
   return c;
 }
@@ -117,7 +133,7 @@ export class CrystalWorld {
       uZen: C('#070E40'), uMid: C('#1A2A8C'), uHor: C('#3552CC'), uBand: C('#4FD2FF'), uHaze: C('#1D2878'),
       uSunCol: C('#E9F7FF'), uAurA: C('#3FF0D8'), uAurB: C('#9A7BFF'),
       uSun: { value: new THREE.Vector3(-0.47, 0.09, -0.88).normalize() },
-      uTime: { value: 0 }, uNear: { value: 420 }, uFar: { value: 1320 },
+      uTime: { value: 0 }, uNear: { value: TITLE.near }, uFar: { value: TITLE.far }, uAurH: { value: TITLE.aurora }, uAurC: { value: TITLE.curtain },
     }
     // ---- the sky
     const skyGeo = new THREE.SphereGeometry(10, 48, 24)
@@ -203,6 +219,13 @@ export class CrystalWorld {
     this.disposables.push(skyGeo, skyMat, groundGeo, groundMat)
   }
 
+  /** the title's look, or the ending's (the drone level with the horizon, high over the city): there the aurora rides
+   *  lower in the sky so its whole ribbon shows, and the plain's haze starts farther out (the plain lies deeper) */
+  setEnding(on: boolean): void {
+    const v = on ? ENDING : TITLE
+    this.uniforms.uNear.value = v.near; this.uniforms.uFar.value = v.far
+    this.uniforms.uAurH.value = v.aurora; this.uniforms.uAurC.value = v.curtain
+  }
   /** the aurora's slow drift (held still with reduced motion) */
   update(dt: number, reduced = false): void {
     if (!reduced) this.uniforms.uTime.value += dt
