@@ -167,6 +167,8 @@ uniform vec2 uSize;
 uniform float uLatchY;
 uniform sampler2D uCrystal;
 uniform float uCrystalOn;
+uniform vec2 uHole[3];
+uniform float uHoleOn;
 varying vec2 vP;
 varying vec3 vWorld;
 varying vec3 vN;
@@ -180,8 +182,21 @@ float vnoise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 float segD(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0); return length(p - a - ab * t); }
+/** signed distance into the breach's triangle (counter-clockwise corners): > 0 inside */
+float holeD(vec2 p) {
+  float d = 1e3;
+  for (int i = 0; i < 3; i++) {
+    vec2 a = uHole[i], b = uHole[i == 2 ? 0 : i + 1];
+    vec2 e = normalize(b - a);
+    d = min(d, dot(p - a, vec2(-e.y, e.x)));
+  }
+  return d;
+}
 void main() {
   vec2 p = vP;
+  // the breach: the triangle is gone, right through the slab
+  float hd = uHoleOn > 0.0 ? holeD(p) : -1e3;
+  if (hd > 0.0) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 N = normalize(vN);
   float ndv = max(dot(N, V), 0.0);
@@ -249,6 +264,11 @@ void main() {
     for (int i = 0; i < ${MAX_SEAMS}; i++) { vec4 s = uSeam[i]; if (s.x > 90.0) continue; j = min(j, segD(p, s.xy, s.zw)); }
     float aa = fwidth(j) + 1e-4;
     col += mix(uLine, vec3(1.0), 0.6) * uJoint * ((1.0 - smoothstep(0.006, 0.006 + aa, j)) * 0.9 + exp(-j / 0.05) * 0.35);
+  }
+  // the breach's rim: hologram light round the cut, a fine bright edge and a soft scrolling band behind it
+  if (uHoleOn > 0.0) {
+    float rim = exp(hd / 0.018) * 0.9 + exp(hd / 0.18) * 0.3 * (0.88 + 0.12 * sin(hd * 30.0 - uTime * 4.0));
+    col += mix(uLine, vec3(1.0), 0.45) * rim * uHoleOn;
   }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -321,6 +341,9 @@ export class GateWall {
   onPhase: ((p: GatePhase) => void) | null = null
 
   s: number
+  /** the breach: a triangular opening where the drawing burst (wall metres), and where the drone threads it */
+  hole: { tri: [number, number][]; x: number; y: number } | null = null
+  private drainT = -1
   readonly kind: number
   readonly sockets3: boolean
   constructor(mats: Materials, s: number, kind: number, release: { dir: 'up' | 'down'; sec: number }, sockets3 = true) {
@@ -368,6 +391,7 @@ export class GateWall {
         uSeam: { value: seams }, uKey: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uKeyR: { value: KEY_R },
         uSize: { value: new THREE.Vector2(FACE_HALF, WALL_H) }, uLatchY: { value: LATCH_Y },
         uCrystal: { value: crystal.tex }, uCrystalOn: crystal.on,
+        uHole: { value: [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()] }, uHoleOn: { value: 0 },
       },
     })
     const sideMat = mats.std({ color: light, emissive: light, emissiveIntensity: 0.3, metalness: 0.2, roughness: 0.14 })
@@ -598,6 +622,7 @@ export class GateWall {
   setClosed(): void {
     this.phase = 'closed'; this.phaseT = 0; this.progress = 0; this.latchIn = 1; this.latchTarget = 1
     const u = this.faceMat.uniforms
+    this.hole = null; u.uHoleOn.value = 0; this.drainT = -1
     u.uLight.value = 0; u.uTrace.value = 0; u.uDone.value = 0; u.uJoint.value = 0; u.uDrain.value = 0; u.uEtchOn.value = 0
     this.resetKeys()
     this.showSockets(false)
@@ -612,6 +637,22 @@ export class GateWall {
     u.uTrace.value = 0; u.uJoint.value = 0; u.uEtchOn.value = 0
     this.showSockets(false)
     for (const k of this.keys) { k.z = KEY_HIDDEN_Z; this.poseKey(k) }
+    this.resolve?.(); this.resolve = null
+    this.pose()
+  }
+  /** the wall's own light (its lines and its glass) */
+  get lightColor(): THREE.Color { return this.faceMat.uniforms.uLine.value as THREE.Color }
+  /** the engraving fades in place (300 ms) and the keys sink: the drawing is about to turn to glass */
+  drainEtch(): void { this.drainT = 0; this.showSockets(false) }
+  /** the breach: cut the triangle out of the slab (corners counter-clockwise, wall metres) and stand open. The slab
+   *  stays where it is; the drone flies through the opening at (x, y) */
+  cutHole(tri: [number, number][], x: number, y: number): void {
+    const u = this.faceMat.uniforms
+    ;(u.uHole.value as THREE.Vector2[]).forEach((v, i) => v.set(tri[i][0], tri[i][1]))
+    u.uHoleOn.value = 1
+    u.uEtchOn.value = 0
+    this.hole = { tri, x, y }
+    this.phase = 'open'; this.phaseT = 0; this.progress = 1; this.latchTarget = 0
     this.resolve?.(); this.resolve = null
     this.pose()
   }
@@ -640,6 +681,12 @@ export class GateWall {
     const u = this.faceMat.uniforms
     u.uTime.value = ((this.kind * 3.7) % 20) + this.time
     const t = this.phaseT
+    if (this.drainT >= 0) {
+      // the engraving fades where it is (nothing sweeps or slides) as the glass takes its place
+      this.drainT += h
+      u.uEtchOn.value = Math.max(0, 1 - this.drainT / 0.3)
+      if (this.drainT >= 0.3) { u.uEtchOn.value = 0; this.drainT = -1 }
+    }
     switch (this.phase) {
       case 'withdraw':
         if (t >= 0.16) { this.showSockets(false); this.enter('trace') }
@@ -684,7 +731,7 @@ export class GateWall {
     this.latches.forEach((l, i) => { const sd = i ? 1 : -1; l.position.x = sd * (WALL_HALF_W + 0.05 + (1 - this.latchIn) * 0.3) })
     if (this.phase === 'closed') this.pins.forEach(p => { p.scale.set(1, 1, 1); p.visible = true })
     else if (this.phase === 'move' || this.phase === 'open') this.pins.forEach(p => { p.visible = false })
-    const moving = this.phase === 'move' || this.phase === 'open'
+    const moving = !this.hole && (this.phase === 'move' || this.phase === 'open')
     this.whole.visible = !moving
     const total = this.moveSec(), run = Math.max(0.3, total - this.maxDelay)
     let eMax = 0
@@ -703,6 +750,7 @@ export class GateWall {
 
   /** is every part, latch and pin clear of the drone's corridor through this gate (with margin)? */
   verifyClear(): boolean {
+    if (this.hole) return true // the drone threads the opening (its path is built through the incircle)
     this.group.updateMatrixWorld(true)
     if (this.whole.visible && _b.setFromObject(this.whole).intersectsBox(this.corridor)) return false
     for (const L of this.leaves) if (L.pivot.visible && _b.setFromObject(L.mesh).intersectsBox(this.corridor)) return false

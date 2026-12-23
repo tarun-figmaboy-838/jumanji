@@ -16,6 +16,7 @@ import { COL, ZONES } from './palette.ts'
 import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
 import { prismGeometry } from './shapes.ts'
 import { studio, solidCrystal, prismCrystal } from './crystal.ts'
+import { CrystalWorld, GROUND_Y } from './crystalWorld.ts'
 
 const FLOOR_Y = -0.4
 /** the corridor's outer size (it wraps the real tunnel with 0.8 m to spare) */
@@ -181,6 +182,7 @@ export class Facility {
   private beacons: THREE.Mesh[] = []
   private disposables: { dispose(): void }[] = []
   private time = 0
+  private world: CrystalWorld
 
   constructor(mats: Materials) {
     const rnd = mulberry32(7)
@@ -198,10 +200,13 @@ export class Facility {
     const wallCrystal = solidCrystal('#7FC4FF', 0.65)
     this.disposables.push(lightMat, deckMat, silver, graphite, wallCrystal)
 
-    // ---- the energy chamber below: two soft glows at different depths (parallax as the drone moves)
+    // ---- the crystal world round it all: a sky, and a faceted crystal plain far below with spires rising from it
+    this.world = new CrystalWorld()
+    g.add(this.world.group)
+    // ---- the energy below: a soft pool of light on the plain under the facility (and a fainter, wider one round it)
     const glowTex = glowTexture()
     const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
-    for (const [y, s, x, z, a] of [[-170, 900, -70, -100, 0.72], [-320, 1500, -40, -60, 0.5]]) {
+    for (const [y, s, x, z, a] of [[GROUND_Y + 14, 640, -70, -100, 0.6], [GROUND_Y + 6, 1100, -40, -60, 0.28]]) {
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(s, s).rotateX(-Math.PI / 2), glowMat.clone())
       ;(pl.material as THREE.MeshBasicMaterial).opacity = a
       pl.position.set(x, y, z)
@@ -621,6 +626,7 @@ export class Facility {
    *  turn (a full circle every 10 s about its own long axis; held still with reduced motion) */
   update(dt: number, reduced = false): void {
     this.time += dt
+    this.world.update(dt, reduced)
     const M = new THREE.Matrix4(), p = new THREE.Vector3()
     for (const P of this.pulses) {
       const s0 = P.S[0].s
@@ -647,7 +653,7 @@ export class Facility {
     // so it reads as a triangular prism at every angle (Euler XYZ: the z spin is applied first, in the prism's frame)
     this.prismSpin.rotation.set(-0.3, 0.5, reduced ? 0 : (this.time * Math.PI * 2) / 10)
   }
-  dispose(): void { for (const d of this.disposables) d.dispose() }
+  dispose(): void { for (const d of this.disposables) d.dispose(); this.world.dispose() }
 }
 
 /** lit lines round the tunnel's mouth on the facade */

@@ -2,7 +2,7 @@
 // every button, a low falling "not yet" for a wrong answer, a two-note glass chime for a right one, a rising chime as
 // each answer appears, and a three-note flourish when a reward lands; a bright tick for counting and a rising note per
 // star. Each sound schedules its own nodes from `t` into `out` and lets them go when they end.
-export type SynthName = 'tap' | 'wrong' | 'right' | 'gem' | 'badge' | 'tick' | 'star'
+export type SynthName = 'tap' | 'wrong' | 'right' | 'gem' | 'badge' | 'tick' | 'star' | 'zap' | 'boom'
 
 const FLOOR = 0.0001
 /** a five-note scale in cents above D4 (the chimes climb it) */
@@ -112,6 +112,24 @@ export function synth(ctx: BaseAudioContext, out: AudioNode, name: SynthName, t:
       tone(ctx, 'sine', f, t, t + 0.3, voice(ctx, out, t, 0.13, 0.002, 0.22))
       tone(ctx, 'triangle', f * 2.01, t + 0.015, t + 0.2, voice(ctx, out, t + 0.015, 0.05, 0.002, 0.14))
       hiss(ctx, t, 0.03, 'highpass', 6000, voice(ctx, out, t, 0.03, 0.001, 0.03))
+      break
+    }
+    case 'zap': { // the electric blast: a buzzing saw under crackling bursts of bright noise, 0.7 s
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(out)
+      const o = tone(ctx, 'sawtooth', 92, t, t + 0.75, voice(ctx, lp, t, 0.09, 0.01, 0.7))
+      o.frequency.setValueAtTime(92, t); o.frequency.linearRampToValueAtTime(140, t + 0.7)
+      o.addEventListener('ended', () => lp.disconnect())
+      for (let i = 0; i < 14; i++) {
+        const at = t + i * 0.048 + Math.random() * 0.02
+        hiss(ctx, at, 0.03, 'highpass', 3500 + Math.random() * 4000, voice(ctx, out, at, 0.11 + Math.random() * 0.07, 0.001, 0.025))
+      }
+      break
+    }
+    case 'boom': { // the burst: a deep thump that drops, and a bright crack on top
+      const o = tone(ctx, 'sine', 130, t, t + 0.6, voice(ctx, out, t, 0.32, 0.004, 0.5))
+      o.frequency.exponentialRampToValueAtTime(42, t + 0.45)
+      hiss(ctx, t, 0.12, 'bandpass', 5200, voice(ctx, out, t, 0.18, 0.001, 0.1))
       break
     }
     case 'badge':

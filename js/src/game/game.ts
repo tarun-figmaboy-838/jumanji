@@ -5,7 +5,7 @@
 // waits count unpaused game time on the fixed 1/120 s clock (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
 import { LEVELS, PRAISE, type GateData } from '../core/data.ts'
-import { buildRoute, EYE, GATE_STOP, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
+import { buildRoute, EYE, GATE_STOP, WALL_HALF_W, WALL_H, runDistance, launchDistance, passSeconds, Glide, brakeDistance, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
 import { Store } from '../core/store.ts'
 import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
 import { Sim, STEP, LAUNCH_SPEED, GRAVITY, BALL_R, type Ball } from './sim.ts'
@@ -28,6 +28,7 @@ import { Bend, BENDS, installBend, MAX_PITCH } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
 import { GateWall, type GatePhase } from '../world/gateWall.ts'
 import { Shatter } from '../world/shatter.ts'
+import { Breach, ccw, incircle, fitTri, type Tri } from '../world/breach.ts'
 import { BallView } from '../world/balls.ts'
 import { Reward } from '../world/reward.ts'
 import { Hud } from '../ui/hud.ts'
@@ -114,6 +115,8 @@ export class Game implements InputTarget {
   readonly runs: RunWorld[] = []
   private reward: Reward
   private shatter: Shatter
+  /** the gates' breach: glass, the electric blast, the burst and the opening's lining */
+  private breach: Breach
   private ballView: BallView
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
   readonly hud = new Hud()
@@ -302,10 +305,15 @@ export class Game implements InputTarget {
       }
       this.runs.push({ group, obstacles, units: obstacles.flatMap(o => o.units), crystals, ring, from: r.gateS - 8, to: r.nextGateS + 6, cull })
     }
-    for (const t of [this.practice, ...this.warm]) { t.unit.material.uniforms.uTint.value.set('#BFEFFF'); t.unit.material.uniforms.uRim.value.set('#F1FAFF') }
+    // the practice pane and the warm-up targets wear the same jewel glass and honeycomb as the runs' obstacles
+    ;[this.practice, ...this.warm].forEach((t, i) => {
+      const m = t.unit.material.uniforms
+      m.uTint.value.copy(JEWELS[(i + 1) % JEWELS.length]); m.uRim.value.set('#F6FCFF'); m.uAlpha.value = 0.9; m.uHex.value = 1
+    })
     this.reward = new Reward(kit.reward, this.mats, R.prismS, R.prismY, glowTexture())
     this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
+    this.breach = new Breach(this.mats)
     this.ballView = new BallView(scene, this.mats)
     this.sim = new Sim<GlassUnit, Crystal, BoostRing>({
       glass: (u, at, dir, ball, local) => this.onGlass(u, at, dir, ball, local),
@@ -340,6 +348,7 @@ export class Game implements InputTarget {
     this.voice.enabled = p.voice && p.sound
     Motion.set(p.reducedMotion)
     this.shatter.reduced = Motion.reduced
+    this.breach.reduced = Motion.reduced
     this.comfort = p.comfort || Motion.reduced
     this.bend.comfort = this.comfort
     this.screens.setPauseLabel(p.sound)
@@ -376,6 +385,7 @@ export class Game implements InputTarget {
   private resetWorld(): void {
     this.sim.clear(); this.ballView.clearRest()
     this.shatter.clear()
+    this.breach.clear()
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
     for (const o of this.warm) { o.reset(); o.group.visible = true }
@@ -1057,13 +1067,97 @@ export class Game implements InputTarget {
     await this.wait(0.5); if (!live()) return
     this.hud.voiceBtn.hidden = true
     // ---- 6 release: the words leave, the switches withdraw, the light runs into the latches, the mass moves
+    const tris = this.overlay.wallTriangles()
     void this.overlay.retract()
     if (k === 7) this.music.setMode('hush', 0.5)
-    await this.openGate(wall); if (!live()) return
+    await (tris.length ? this.breakThrough(wall, k, tris) : this.openGate(wall)); if (!live()) return
     this.overlay.unmount()
     // ---- 7 pass: only once every moving part is clear of the drone's corridor
     if (k < 7) void this.passInto(k, g, false)
     else void this.finale(g)
+  }
+
+  /** the breach (G01-G08): the drawing turns to glass, an electric blast runs round the right triangle, it bursts
+   *  and leaves an opening lined in hologram light that the drone flies through; the wall stays. With three drawings
+   *  the two wrong ones shatter, the right one charges and its lightning leaps to a doorway that crystallizes */
+  private async breakThrough(wall: GateWall, k: number, raw: [number, number][][]): Promise<void> {
+    const g = this.gen, live = () => g === this.gen
+    const tris = raw.map(t => ccw(t as Tri))
+    const multi = tris.length > 1
+    const right = multi ? Math.min(tris.length - 1, LEVELS.gates[k].correctIndex) : 0
+    const tint = wall.lightColor.clone()
+    wall.group.add(this.breach.group)
+    this.breach.crystallize(tris, tint)
+    wall.drainEtch()
+    this.music.mech('trace', 0, true, 1)
+    await this.wait(0.4); if (!live()) return
+    let T = tris[right], door = right
+    const face = { halfW: WALL_HALF_W, h: WALL_H }
+    // the charge: arcs crawl in from the jambs and the header over the whole wall, then gather into the drawing
+    const sparks = (n: number, gap: number) => { for (let i = 0; i < n; i++) void this.wait(i * gap).then(() => { if (live()) this.audio.synth('zap') }) }
+    wall.light = 1
+    if (multi) {
+      // the wrong two shatter; the right one takes the charge, which then leaps to a doorway that crystallizes in the
+      // middle of the wall (nothing slides)
+      tris.forEach((_, i) => { if (i !== right) this.burstPane(i, false) })
+      await this.wait(0.3); if (!live()) return
+      this.breach.charge(T, right, face, 0.85, 0.45, k * 977 + 5)
+      sparks(2, 0.6)
+      await this.wait(1.3); if (!live()) return
+      const src = incircle(T)
+      this.breach.burst()
+      T = this.doorway(tris[right])
+      door = this.breach.addPane(T, tint)
+      this.burstPane(right, false)
+      this.breach.charge(T, door, face, 0.35, 0.5, k * 977 + 13, [src.x, src.y])
+      sparks(1, 0)
+      await this.wait(0.85); if (!live()) return
+    } else {
+      this.breach.charge(T, right, face, 0.9, 0.6, k * 977 + 13)
+      sparks(3, 0.55)
+      await this.wait(1.5); if (!live()) return
+    }
+    wall.light = 0
+    this.breach.burst()
+    const ic = incircle(T)
+    this.burstPane(door, true)
+    wall.cutHole(T, ic.x, ic.y)
+    this.breach.open(T, 0.3)
+    this.audio.synth('boom')
+    if (!Motion.reduced) this.kick = KICK * 0.6
+    const p = this.view.project(_v.set(ic.x, ic.y, wall.faceZ))
+    if (p.front) this.hud.impact(0, p.x, p.y, '#' + tint.getHexString())
+    await this.wait(0.5)
+  }
+  /** the right triangle moved and grown about its incentre into a doorway at eye height, inside the face */
+  private doorway(t: Tri): Tri {
+    let r = 1.05, d = fitTri(t, 0, EYE, r)
+    for (let i = 0; i < 6; i++) {
+      const xs = d.map(q => Math.abs(q[0])), ys = d.map(q => q[1])
+      const k = Math.min(1, (WALL_HALF_W - 0.25) / Math.max(...xs), (WALL_H - 0.4) / (Math.max(...ys) - Math.min(...ys) + 0.1))
+      if (k >= 0.999) break
+      r *= k; d = fitTri(t, 0, EYE, r)
+    }
+    const lift = Math.max(0, 0.15 - Math.min(...d.map(q => q[1])))
+    return d.map(([x, y]) => [x, y + lift]) as Tri
+  }
+  /** one glass triangle bursts toward the drone: shards, motes and a flash, and the glass sound */
+  private burstPane(i: number, big: boolean): void {
+    const p = this.breach.pane(i)
+    if (!p) return
+    const ic = incircle(p.tri)
+    const at = p.mesh.getWorldPosition(new THREE.Vector3()).setX(ic.x).setY(ic.y)
+    const tint = p.mat.uniforms.uTint.value as THREE.Color
+    if (big) {
+      // the doorway's glass in four triangles, each breaking from the middle: many small pieces flying out
+      this.breach.quarters(i).forEach((q, n) => {
+        q.mesh.updateWorldMatrix(true, false)
+        this.shatter.spawn({ sheet: q.mesh, w: q.w, h: q.h, t: 0.07, shape: q.pts }, at, _back, i * 7919 + n * 131 + 17, () => this.breach.hidePane(i), true)
+      })
+    } else this.shatter.spawn({ sheet: p.mesh, w: p.w, h: p.h, t: 0.07, shape: p.pts }, at, _back, i * 7919 + 17, () => this.breach.hidePane(i), false)
+    if (big) this.shatter.burst(at, 140, tint)
+    else this.shatter.sparkle(at, _back, 30, tint)
+    this.audio.glass(Math.max(-0.8, Math.min(0.8, ic.x / 3)), big ? 1 : 0.7)
   }
 
   /** upload runs k and k + 1 ahead of time (at the gate before them, while the player reads) */
@@ -1554,6 +1648,7 @@ export class Game implements InputTarget {
     this.glowT += h
     this.mats.shared.uTime.value = this.glowT
     this.tunnel.update(this.glowT, Motion.reduced)
+    this.breach.update(h)
     this.stepNo++
     this.runTPrev = this.runT
     this.waits.update(h)
@@ -1633,6 +1728,10 @@ export class Game implements InputTarget {
       for (const o of rw.obstacles) o.update(t)
       // every intact jewel breathes a little light, each on its own beat, so the course looks alive
       if (k === this.runIdx || k === this.runIdx + 1) rw.units.forEach((u, i) => { if (u.intact) u.material.uniforms.uGlow.value = Motion.reduced ? 0.2 : 0.2 + 0.16 * Math.sin(this.glowT * 2.6 + i * 1.7) })
+    }
+    // the practice pane and the warm-up targets breathe the same way
+    if (this.phase === 'practice' || this.phase === 'warmup' || this.phase === 'demo') {
+      ;[this.practice, ...this.warm].forEach((t, i) => { if (t.unit.intact) t.unit.material.uniforms.uGlow.value = Motion.reduced ? 0.2 : 0.2 + 0.16 * Math.sin(this.glowT * 2.6 + i * 1.7) })
     }
     // ---- projectiles against the live window
     const k = this.runIdx
@@ -1739,6 +1838,15 @@ export class Game implements InputTarget {
       // a crash: a short, firm shake that dies away in 300 ms (none with reduced motion)
       const k = this.kick / KICK, a = k * k * 0.06, t = this.kick * 80
       x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.7; roll += Math.sin(t) * a * 0.45
+    }
+    // a breached wall: the drone threads its opening (eased in from the stop before it, back out over 6 m past it)
+    for (const w of this.gates) {
+      const hl = w.hole
+      if (!hl) continue
+      const dd = this.camS - w.s
+      if (dd < -GATE_STOP || dd > 7) continue
+      const kk = dd < -0.6 ? smooth((dd + GATE_STOP) / (GATE_STOP - 0.6)) : dd < 0.8 ? 1 : 1 - smooth((dd - 0.8) / 6.2)
+      x += hl.x * kk; y += (hl.y - EYE) * kk
     }
     // the run's chamber: the climb to the centre line, the S, and the roll (comfort: half the climb, no roll)
     const fp = this.flightPose()

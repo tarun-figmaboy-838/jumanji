@@ -606,6 +606,14 @@ export class GateOverlay {
     if (b) this.timelines.push(gsap.timeline().to(b, { scale: 0.9, duration: 0.08, ease: EASE.OUT }).to(b, { scale: 1, duration: 0.16, ease: EASE.OUT }))
   }
   /** a switch's centre on screen */
+  /** the drawings' triangles in wall metres, as engraved, in figure order (empty before the layout) */
+  wallTriangles(): [number, number][][] {
+    const m = this.etchMap
+    if (!m) return []
+    const out: [number, number][][] = []
+    for (const f of this.figs) { const o = f.outlineScreen(); if (o) out.push(o.map(([x, y]) => [m.ax * x + m.bx, m.ay * y + m.by] as [number, number])) }
+    return out
+  }
   switchPoint(i: number): { x: number; y: number; top: number } | null {
     const r = this.switches[i]?.getBoundingClientRect()
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top } : null
