@@ -15,7 +15,7 @@ import { type Box } from '../game/collide.ts'
 import { EYE, shutterX, sweeperY, pendulumTheta, PEND, dropY, dropWarn, DROP, DROP_UP_Y, hubAngle, HUB, TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type PlacedObstacle } from '../core/route.ts'
 import type { ObstacleKind } from '../core/data.ts'
 import type { Materials } from './materials.ts'
-import { attachMarks, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
+import { edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
 import { box, merge } from './tunnel.ts'
 
 export type UnitKind = 'pane' | 'plate' | 'wedge' | 'mass' | 'core' | 'vane' | 'target'
@@ -122,7 +122,7 @@ abstract class Machine implements Obstacle {
     this.solids.push(b)
     return b
   }
-  /** a glass part with its own material (tint, focus and sweep are per part), maths marks on its face */
+  /** a glass part with its own material (tint, focus and sweep are per part); its face is clean (no marks) */
   protected glass(id: string, kind: UnitKind, pts: number[], parent: THREE.Object3D, pattern = 0): GlassUnit {
     const { hx, hy } = bounds(pts)
     const mat = this.mats.glass(hx, hy, true)
@@ -130,7 +130,6 @@ abstract class Machine implements Obstacle {
     mat.uniforms.uPattern.value = pattern
     const mesh = new THREE.Mesh(prismGeometry(pts, GLASS_T), mat)
     mesh.renderOrder = 4
-    attachMarks(mesh, pts, GLASS_T)
     parent.add(mesh)
     const b = zb(0, 0, -this.s, 0, hx, hy, GLASS_T / 2)
     const u: GlassUnit = { id, kind, intact: true, visual: mesh, sheet: mesh, w: hx * 2, h: hy * 2, t: GLASS_T, box: b, prev: { ...b }, body: b, owner: this, material: mat, shape: pts }
@@ -474,10 +473,12 @@ export class Target extends Machine {
   update(): void { /* fixed */ }
 }
 
+const PANE_CUTS: ShapeKind[] = ['tri', 'triE', 'triDown', 'hex', 'gem', 'diamond']
 /** the obstacle a placed entry needs */
 export function buildObstacle(o: PlacedObstacle, mats: Materials, pairIndex = 0): Obstacle {
   switch (o.kind) {
-    case 'pane': return new Pane(o, mats, (['tri', 'triE', 'tri'] as ShapeKind[])[(o.look ?? 0) % 3])
+    // a centre pane comes in six cuts (each holds the lane's centre, where the aim rests), varied along the course
+    case 'pane': return new Pane(o, mats, PANE_CUTS[((o.look ?? 0) + Math.round(o.s / 7)) % PANE_CUTS.length])
     case 'shutter': return new Shutter(o, mats, pairIndex)
     case 'sweeper': return new Sweeper(o, mats)
     case 'pendulum': return new Pendulum(o, mats)

@@ -27,7 +27,7 @@ import type { Materials } from './materials.ts'
 import { box, merge } from './tunnel.ts'
 import { machineKit } from './obstacles.ts'
 import { Etch, ETCH_GLSL, makeCanvas } from './etch.ts'
-import { crystal, capArt } from './crystal.ts'
+import { crystal, capArt, CAP_PX } from './crystal.ts'
 
 /** the wall's face reaches 0.15 m under each jamb */
 const FACE_HALF = WALL_HALF_W + 0.15
@@ -256,8 +256,8 @@ void main() {
   #include <fog_fragment>
 }`
 
-/** the key: a round cap big enough for "27 cm" (metres, before the layout's scale) */
-export const KEY_R = 0.25
+/** the key: a big round cap with room round "27 cm" (metres, before the layout's scale) */
+export const KEY_R = 0.32
 /** the room a key takes on the wall (its recess with its margin) */
 export const SOCKET_D = 2 * (KEY_R + 0.07)
 
@@ -277,6 +277,8 @@ const KEY_LOOK: Record<KeyState, { top: string; bottom: string; edge: string; wo
 const KEY_Z: Record<KeyState, number> = { idle: 0.012, wrong: 0.001, right: 0.02, out: 0.006 }
 const KEY_SCALE: Record<KeyState, number> = { idle: 1, wrong: 0.92, right: 1.08, out: 0.96 }
 const KEY_HIDDEN_Z = -0.08
+/** a ball's hit on a key: how long it is driven in, springs back and flashes (s) */
+const KEY_HIT = 0.5
 
 /** one wall's moving part: the pivot it turns about and its mesh (built in the closed wall's coordinates) */
 interface Leaf { def: LeafDef; pivot: THREE.Group; mesh: THREE.Mesh; home: THREE.Vector3 }
@@ -455,10 +457,10 @@ export class GateWall {
 
   private makeKey(mats: Materials): Key {
     const group = new THREE.Group()
-    const canvas = makeCanvas(256, 256)
+    const canvas = makeCanvas(CAP_PX, CAP_PX)
     const tex = new THREE.CanvasTexture(canvas)
     tex.colorSpace = THREE.SRGBColorSpace
-    tex.anisotropy = 4
+    tex.anisotropy = 8
     const body = new THREE.Mesh(new THREE.CylinderGeometry(KEY_R, KEY_R, 0.14, 40, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.07), mats.std({ color: KEY_LOOK.idle.body, metalness: 0.25, roughness: 0.22 }))
     const cap = new THREE.Mesh(new THREE.CircleGeometry(KEY_R, 48), new THREE.MeshBasicMaterial({ map: tex }))
     group.add(body, cap)
@@ -473,7 +475,7 @@ export class GateWall {
    *  its value on top and its unit under it */
   private paintKey(k: Key): void {
     const c = k.canvas.getContext('2d')!, L = KEY_LOOK[k.state]
-    c.clearRect(0, 0, 256, 256)
+    c.clearRect(0, 0, CAP_PX, CAP_PX)
     if (capArt()) this.paintCap(c, L)
     else this.paintPlainCap(c, L)
     this.paintWords(c, k, L)
@@ -482,7 +484,7 @@ export class GateWall {
   }
   /** the generated cap shaded in the state's colours: its gradient times the cap's light, its brightest gloss white */
   private paintCap(c: CanvasRenderingContext2D, L: (typeof KEY_LOOK)[KeyState]): void {
-    const S = 256, img = c.createImageData(S, S), d = img.data, art = capArt()!
+    const S = CAP_PX, img = c.createImageData(S, S), d = img.data, art = capArt()!
     const top = new THREE.Color(L.top), bot = new THREE.Color(L.bottom)
     for (let y = 0; y < S; y++) {
       const v = y / (S - 1)
@@ -497,7 +499,7 @@ export class GateWall {
     c.putImageData(img, 0, 0)
   }
   private paintPlainCap(c: CanvasRenderingContext2D, L: (typeof KEY_LOOK)[KeyState]): void {
-    const S = 256, r = S / 2
+    const S = CAP_PX, r = S / 2
     const g = c.createLinearGradient(0, 0, 0, S)
     g.addColorStop(0, L.top); g.addColorStop(1, L.bottom)
     c.fillStyle = g
@@ -505,13 +507,13 @@ export class GateWall {
     const sh = c.createLinearGradient(0, 0, 0, S * 0.5)
     sh.addColorStop(0, 'rgba(255,255,255,.26)'); sh.addColorStop(1, 'rgba(255,255,255,0)')
     c.fillStyle = sh
-    c.beginPath(); c.arc(r, r, r - 2, 0, Math.PI * 2); c.fill()
-    c.strokeStyle = L.edge; c.lineWidth = 6
-    c.beginPath(); c.arc(r, r, r - 3, 0, Math.PI * 2); c.stroke()
+    c.beginPath(); c.arc(r, r, r - S * 0.008, 0, Math.PI * 2); c.fill()
+    c.strokeStyle = L.edge; c.lineWidth = S * 0.024
+    c.beginPath(); c.arc(r, r, r - S * 0.012, 0, Math.PI * 2); c.stroke()
   }
   /** the value big on top, its unit under it, pressed into the cap: a fine light edge under each letter */
   private paintWords(c: CanvasRenderingContext2D, k: Key, L: (typeof KEY_LOOK)[KeyState]): void {
-    const S = 256, r = S / 2, fs = k.fs * S * 1.04
+    const S = CAP_PX, r = S / 2, fs = k.fs * S * 1.04
     c.textAlign = 'center'; c.textBaseline = 'middle'
     const word = (t: string, size: number, y: number, col: string) => {
       c.font = `800 ${size.toFixed(1)}px ${k.family}`
@@ -521,19 +523,23 @@ export class GateWall {
       c.fillText(t, r, y)
     }
     if (k.unit) {
-      const us = Math.max(fs * 0.48, S * 0.13)
-      word(k.num, fs, r - us * 0.5, L.word)
-      word(k.unit, us, r + fs * 0.5, L.unit)
+      // the unit a little apart under the value, so the two never crowd
+      const us = Math.max(fs * 0.44, S * 0.11)
+      word(k.num, fs, r - us * 0.62, L.word)
+      word(k.unit, us, r + fs * 0.56, L.unit)
     } else word(k.num, fs, r + fs * 0.04, L.word)
   }
   private poseKey(k: Key, i = 0): void {
-    const dip = k.dipT > 0 ? Math.sin((k.dipT / 0.24) * Math.PI) : 0
+    // the hit: driven in hard (70 ms), then springing back out past its place and settling; a white flash on the cap
+    const t = k.dipT > 0 ? 1 - k.dipT / KEY_HIT : 1
+    const dip = k.dipT <= 0 || this.reducedKeys ? 0 : t < 0.15 ? Math.sin((t / 0.15) * Math.PI / 2) : Math.cos(((t - 0.15) / 0.85) * Math.PI * 1.5) * (1 - (t - 0.15) / 0.85)
+    const flash = k.dipT > 0 ? Math.pow(Math.max(0, 1 - t / 0.45), 2) : 0
     // live: an idle key breathes (each a little after the one before); under the pointer it lifts and brightens
     const live = this.keysLive && k.state === 'idle' && !this.reducedKeys
     const breathe = live ? 1 + 0.03 * Math.sin(this.time * 3.6 - i * 0.7) : 1
-    k.group.position.z = SLAB_D / 2 + k.z + k.hover * 0.01 - dip * 0.012
-    k.group.scale.setScalar(this.keyScale * k.sc * breathe * (1 + k.hover * 0.05) * (1 - dip * 0.06))
-    ;(k.cap.material as THREE.MeshBasicMaterial).color.setScalar(1 + k.hover * 0.14 + (live ? 0.04 * Math.sin(this.time * 3.6 - i * 0.7) : 0))
+    k.group.position.z = SLAB_D / 2 + k.z + k.hover * 0.01 - dip * 0.05
+    k.group.scale.setScalar(this.keyScale * k.sc * breathe * (1 + k.hover * 0.05) * (1 - dip * 0.18))
+    ;(k.cap.material as THREE.MeshBasicMaterial).color.setScalar(1 + k.hover * 0.14 + (live ? 0.04 * Math.sin(this.time * 3.6 - i * 0.7) : 0) + 1.3 * flash)
     k.group.visible = k.z > KEY_HIDDEN_Z + 0.01
   }
   private keysLive = false
@@ -568,8 +574,8 @@ export class GateWall {
     ;(this.faceMat.uniforms.uKey.value as THREE.Vector4[]).forEach((v, i) => { v.w = on && this.keys[i] ? 1 : 0 })
   }
   keyWorld(i: number, out: THREE.Vector3): THREE.Vector3 { const k = this.keys[i]; return out.set(k ? k.group.position.x : (i - 1) * 1.65, k ? k.group.position.y : 0.5, -this.s + FACE_Z + 0.1) }
-  /** a key dips in and back out (pressed) */
-  press(i: number): void { const k = this.keys[i]; if (k) k.dipT = 0.24 }
+  /** a ball hits key i: it is driven in, springs back out past its place and flashes white */
+  press(i: number): void { const k = this.keys[i]; if (k) k.dipT = KEY_HIT }
   setKey(i: number, state: KeyState): void {
     const k = this.keys[i]
     if (!k || k.state === state) return

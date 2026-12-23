@@ -31,11 +31,11 @@ for (const g of gates) {
     for (const p of fig.parts) if (p.t === 'text') assert(en[p.key], d + ' text key ' + p.key)
   }
 }
-// narration: the 31 clips the game plays, each recorded locally; the voice script lists exactly these, in order
-const voiced = ['s02Mission', 's03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
-assert.equal(voiced.length, 31)
+// narration: the 32 clips the game plays, each recorded locally; the voice script lists exactly these, in order
+const voiced = ['s02Mission', 's03Practice', 's04Demo', 's04Reward', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
+assert.equal(voiced.length, 32)
 const script = read('tools/voice-script.csv').toString().trim().split('\n').slice(1).map(l => l.split(',')[0])
-assert.deepEqual(script, voiced, 'tools/voice-script.csv must list the 31 runtime clips')
+assert.deepEqual(script, voiced, 'tools/voice-script.csv must list the 32 runtime clips')
 for (const k of voiced) { assert(k in en, k); assert(existsSync(new URL('../assets/VO/en/' + k + '.m4a', import.meta.url)), 'missing clip ' + k) }
 const gems = runs.flatMap(r => r.crystals)
 assert.equal(new Set(gems.map(c => c.id)).size, gems.length)
@@ -99,7 +99,7 @@ for (const kind of ['focus', 'burst', 'flow']) {
   assert(!r.collect('second', kind))
   assert(r.activate())
   assert(!r.activate())
-  assert.deepEqual(r.fire(0), { count: kind === 'burst' ? 1 : 3, mode: kind, spent: kind === 'flow' ? 0 : 1 })
+  assert.deepEqual(r.fire(0), { count: kind === 'burst' ? 1 : Math.min(e.maxVolley, 1 + Math.floor(20 / e.comboStep)), mode: kind, spent: kind === 'flow' ? 0 : 1 })
   r.tick(2)
   r = startRun(e, r.snapshot())
   assert.equal(r.snapshot().remaining, 3)
@@ -129,6 +129,6 @@ for (const file of ['kite', 'twin', 'star', 'reward']) {
   const gl = JSON.parse(bin.subarray(20, 20 + jsonSize).toString())
   assert(gl.meshes.length > 0)
 }
-console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / 31 recorded VO lines / ${gems.length} crystals / 4 GLBs / obstacles per run ${runs.map(count).join('-')}`)
+console.log(`PASS • 8 gates / 7 runs / 12 CSS diagrams / ${voiced.length} recorded VO lines / ${gems.length} crystals / 4 GLBs / obstacles per run ${runs.map(count).join('-')}`)
 console.log('PASS • ammo, cooldown, last shot rescue, crash immunity, combos, retry, boosts')
 console.log('Reserve in clean single-hit accounting cases =', ideal.balls, 'with crystals and boost shots,', noRefill.balls, 'without either.')

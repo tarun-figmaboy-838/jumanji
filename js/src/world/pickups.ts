@@ -16,14 +16,14 @@ let haloTex: THREE.Texture | null = null
 function halo(): THREE.Texture {
   if (haloTex) return haloTex
   const c = document.createElement('canvas')
-  c.width = c.height = 64
+  c.width = c.height = 128
   const g = c.getContext('2d')!
-  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64)
   grd.addColorStop(0, 'rgba(255,255,255,0.75)')
   grd.addColorStop(0.4, 'rgba(255,255,255,0.22)')
   grd.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grd
-  g.fillRect(0, 0, 64, 64)
+  g.fillRect(0, 0, 128, 128)
   haloTex = new THREE.CanvasTexture(c)
   haloTex.colorSpace = THREE.SRGBColorSpace
   return haloTex

@@ -352,7 +352,7 @@
         40
       ],
       "durationSec": 38,
-      "speedMps": 4.8,
+      "speedMps": 5.2,
       "cleanHits": 14,
       "obstacles": [
         {
@@ -615,7 +615,7 @@
         43.5
       ],
       "durationSec": 41.5,
-      "speedMps": 5,
+      "speedMps": 5.5,
       "cleanHits": 16,
       "obstacles": [
         {
@@ -923,7 +923,7 @@
         47
       ],
       "durationSec": 45,
-      "speedMps": 5.1,
+      "speedMps": 5.8,
       "cleanHits": 18,
       "obstacles": [
         {
@@ -1253,7 +1253,7 @@
         50
       ],
       "durationSec": 48,
-      "speedMps": 5.2,
+      "speedMps": 6.1,
       "cleanHits": 20,
       "obstacles": [
         {
@@ -1632,7 +1632,7 @@
         57.5
       ],
       "durationSec": 55.5,
-      "speedMps": 5.2,
+      "speedMps": 6.4,
       "cleanHits": 26,
       "obstacles": [
         {
@@ -2034,7 +2034,7 @@
         61
       ],
       "durationSec": 59,
-      "speedMps": 5.4,
+      "speedMps": 6.7,
       "cleanHits": 28,
       "obstacles": [
         {
@@ -2497,7 +2497,7 @@
         64
       ],
       "durationSec": 62,
-      "speedMps": 5.9,
+      "speedMps": 7.1,
       "cleanHits": 30,
       "obstacles": [
         {
@@ -2990,7 +2990,7 @@
     },
     "collisionCost": 5,
     "collisionCooldownSec": 1,
-    "comboStep": 10,
+    "comboStep": 5,
     "maxVolley": 5,
     "practiceCost": 0,
     "gateCost": 0,

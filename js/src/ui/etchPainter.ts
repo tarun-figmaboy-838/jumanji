@@ -78,7 +78,8 @@ export class EtchPainter {
 
   private bake(etch: Etch, src: EtchSource): void {
     this.entries = []
-    const ppm = src.ppm * DPR() * 1.25
+    const ppm = src.ppm * DPR() * 1.5
+    etch.density = DPR()
     // ---- the top line: every word cut where the layout put it
     const t = src.textRect
     const c0 = etch.begin(0, t[0], t[1], t[2], t[3], ppm, src.map)
@@ -191,22 +192,20 @@ export class EtchPainter {
       case 'line': if (els[0]) strokeSeg(c1, S(p.a), S(p.b), w, next(els[0], 'stroke', base?.[0])); break
       case 'poly': {
         let j = 0
-        if (p.part === 'square' && p.pts.length === 3 && els.length === 3) {
-          const [a, b, c] = p.pts
-          const corners: Pt[] = [a, b, c, [a[0] + c[0] - b[0], a[1] + c[1] - b[1]]]
-          fillPoly(c1, corners.map(S), next(els[0], 'fill', base?.[0], 1))
-          j = 1
-        }
+        // a right-angle square is its two shiny sides only (no filled block)
+        if (p.part === 'square' && p.pts.length === 3 && els.length === 3) j = 1
         p.pts.slice(1).forEach((q, i) => { const el = els[j + i]; if (el) strokeSeg(c1, S(p.pts[i]), S(q), w, next(el, 'stroke', base?.[j + i])) })
         break
       }
       case 'arc': {
         if (!els[0]) break
-        // the angle: a crystal arc line as clear as the edges, the wedge inside it only tinted
-        const i = next(els[0], 'arc', base?.[0])
+        // the angle: a soft fill in its colour (frosted layer, tinted) under one shiny crystal arc line
         const c = S(p.c), r = p.r * k, a0 = (p.a0 * Math.PI) / 180, a1 = ((p.a0 + p.sw) * Math.PI) / 180
-        c2.fillStyle = idStyle(i)
-        c2.beginPath(); c2.moveTo(c[0], c[1]); c2.arc(c[0], c[1], r, a0, a1); c2.closePath(); c2.fill()
+        if (!mark) {
+          c2.fillStyle = idStyle(next(els[0], 'fill', base?.[0], 1))
+          c2.beginPath(); c2.moveTo(c[0], c[1]); c2.arc(c[0], c[1], r, a0, a1); c2.closePath(); c2.fill()
+        }
+        const i = next(els[0], 'arc', base?.[0])
         c1.strokeStyle = idStyle(i, 0); c1.lineWidth = Math.max(3, 4.5 * k * 1.1) + (mark ? Math.max(2, 3 * k) : 0); c1.lineCap = 'round'
         c1.beginPath(); c1.arc(c[0], c[1], r, a0, a1); c1.stroke()
         break

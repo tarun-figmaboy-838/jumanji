@@ -26,7 +26,7 @@
                                         right key mint (the same as the keys), never used for content
    Every mark sits on a soft dark bed in the crystal (js/src/world/etch.ts), so the light colours keep a 4.5:1 contrast
    or better over the bright parts of the wall too. */
-.gate-panel { --c-line: #BDF2FF; --c-angle: #AE96FF; --c-given: #FFFFFF; --c-unknown: #FF7DD4; --c-frame: #7FE6FF; }
+.gate-panel { --c-line: #5EEBFF; --c-angle: #B892FF; --c-given: #FFFFFF; --c-unknown: #FF7DD4; --c-frame: #7FE6FF; }
 /* the top line: the question and the message share one place and one reserved height, centred in it; only one of
    them shows. Centred by its margins (its transform is left to the fades). A tech readout: Space Grotesk bold, white,
    framed by four crystal corner brackets cut into the wall (js/src/ui/etchPainter.ts); the praise and the working
@@ -84,7 +84,8 @@ html.reduce-motion .switch { transition: none; }
 .dgm__world, .dgm__marks { filter: drop-shadow(0 -1.5px 0 rgba(2, 10, 28, .8)) drop-shadow(0 2px 0 rgba(200, 244, 255, .4)); }
 .dgm__world > *, .dgm__marks > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 .dg-line { border-radius: 999px; background: currentColor; }
-.dg-wedge { border-radius: 50%; background: currentColor; }
+/* an angle: its arc line on the rim of a soft fill in the same colour */
+.dg-wedge { box-sizing: border-box; border-radius: 50%; border: 0 solid currentColor; background: color-mix(in srgb, currentColor 34%, transparent); }
 .dg-fill { background: currentColor; }
 .dg-region { background: rgba(21, 79, 145, .6); }
 /* pale cyan crystal lines cut into the wall; every angle mark (arc, wedge, right-angle square) in violet */
@@ -98,7 +99,34 @@ html.reduce-motion .switch { transition: none; }
 .dg-text { font-family: var(--display); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--c-given);
   text-shadow: 0 0 .18em rgba(3, 14, 34, .9), 0 0 .4em rgba(3, 14, 34, .55); }
 .dg-part.dg-text[data-key="varX"] { color: var(--c-unknown); font-style: italic; }
+/* the points' letters in the plain UI face: the display face's capitals carry typewriter spurs that read oddly as A, B, C */
+.dg-text[data-key^="pt"] { font-family: var(--ui); }
 .dg-mark.is-hint { color: var(--amber); }
 .dg-mark.is-ok { color: var(--mint); }
 .dg-mark.dg-text.is-ok { color: var(--mint); }
 .dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--mint); }
+
+/* ---------- the bonus panel: a bonus question on a solid crystal card over the dimmed run (no wall). The card is
+   the frame only (cyan corner brackets, like the run report); js/src/ui/gateOverlay.ts lays the question, its drawing
+   and its three round keys inside its rectangle. The drawing is neon crystal lines: a white-hot core in its colour,
+   a soft light round it, arcs as lines and the right angle as its two sides (no filled squares or wedges) */
+.bonus-dim { position: fixed; inset: 0; z-index: 16; pointer-events: none; opacity: 0; background: radial-gradient(ellipse 80% 70% at 50% 52%, rgba(4, 12, 28, .5) 0%, rgba(4, 12, 28, .82) 100%); }
+.bonus-card { position: fixed; z-index: 17; left: 0; right: 0; margin: 0 auto; top: calc(84px + var(--safe-t, 0px)); bottom: calc(96px + var(--safe-b, 0px)); width: min(calc(100vw - 32px), 900px); border-radius: 10px; pointer-events: none; opacity: 0;
+  background:
+    linear-gradient(var(--cyan), var(--cyan)) left top / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left top / 2px 28px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) right top / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right top / 2px 28px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) left bottom / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left bottom / 2px 28px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) right bottom / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right bottom / 2px 28px no-repeat,
+    linear-gradient(165deg, #1E4E8C 0%, #0A2042 52%, #061329 100%);
+  box-shadow: inset 0 1px 0 rgba(160, 225, 255, .4), inset 0 0 0 1px rgba(127, 230, 255, .18), 0 24px 60px rgba(0, 6, 18, .6); }
+/* a short screen (a phone on its side): the card runs nearly top to bottom, clear of the HUD's corners */
+@media (max-height: 520px) { .bonus-card { top: calc(64px + var(--safe-t, 0px)); bottom: calc(12px + var(--safe-b, 0px)); width: min(calc(100vw - 2 * 150px), 900px); } }
+.gate-panel--card .dgm__world, .gate-panel--card .dgm__marks { filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 6px rgba(94, 235, 255, .45)); }
+.gate-panel--card .dg-part.dg-line { background: linear-gradient(180deg, currentColor 0%, #FFFFFF 50%, currentColor 100%); }
+.gate-panel--card .dg-fill { display: none; }
+/* a right-angle square set inside its corner (diagram.ts cornerEl): its two free sides on a soft fill, the same violet
+   and fill as the angles' arcs, tucked against the inner edges of the triangle's sides */
+.dg-corner { box-sizing: border-box; border: 0 solid currentColor; background: color-mix(in srgb, currentColor 34%, transparent); }
+/* the keys' words: the unit stands a little apart under the value */
+.gate-panel--card .switch__text { gap: .24em; }
+.gate-panel--card .dg-face { background: linear-gradient(180deg, rgba(94, 235, 255, .06) 0%, rgba(94, 235, 255, .14) 100%); }

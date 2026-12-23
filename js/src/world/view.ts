@@ -44,7 +44,8 @@ export class View {
     renderer.toneMapping = THREE.NeutralToneMapping
     renderer.toneMappingExposure = 1.0
     this.maxDpr = Math.min(window.devicePixelRatio || 1, 2)
-    this.minDpr = Math.min(1, this.maxDpr)
+    // a dense screen never falls below 1.5x (1x there reads as blurred, pixelated edges)
+    this.minDpr = Math.min(this.maxDpr, Math.max(1, this.maxDpr * 0.75))
     this.dpr = this.maxDpr
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.08, 1400)
     this.camera.position.set(0, EYE, 0)
@@ -111,9 +112,9 @@ export class View {
     if (this.fpsAcc >= 0.5) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0 }
     if (dtReal > 0.25) return // a hitch (tab switch, GC): ignore
     if (dtReal > 1 / 42) { this.slow += dtReal; this.fast = 0 } else if (dtReal < 1 / 57) { this.fast += dtReal; this.slow = Math.max(0, this.slow - dtReal * 0.5) }
-    if (this.slow > 1.2 && this.dpr > this.minDpr) { this.setDpr(this.dpr * 0.85); this.slow = 0 }
-    else if (this.slow > 1.2) this.slow = 0
-    else if (this.fast > 6 && this.dpr < this.maxDpr) { this.setDpr(Math.min(this.maxDpr, this.dpr * 1.1)); this.fast = 0 }
+    if (this.slow > 2 && this.dpr > this.minDpr) { this.setDpr(this.dpr * 0.9); this.slow = 0 }
+    else if (this.slow > 2) this.slow = 0
+    else if (this.fast > 3 && this.dpr < this.maxDpr) { this.setDpr(Math.min(this.maxDpr, this.dpr * 1.1)); this.fast = 0 }
   }
   private setDpr(d: number): void {
     this.dpr = Math.max(this.minDpr, Math.min(this.maxDpr, d))

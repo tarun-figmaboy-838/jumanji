@@ -61,9 +61,49 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   draw(c.getContext('2d')!)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 4
+  t.anisotropy = 8
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping
   return t
+}
+
+/** a honeycomb hologram: pointy-top hex cells in fine light, a few cells softly lit; it tiles both ways (6 columns
+ *  across, 4 row pairs up), so it can scroll */
+const HEX_COLS = 6, HEX_PAIRS = 4, HEX_W = 256
+const HEX_R = HEX_W / (HEX_COLS * Math.sqrt(3)), HEX_H = Math.round(3 * HEX_R * HEX_PAIRS)
+function honeycombTexture(): THREE.CanvasTexture {
+  return canvasTexture(HEX_W, HEX_H, g => {
+    const r = HEX_R, dx = Math.sqrt(3) * r
+    let seed = 7
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    const cell = (cx: number, cy: number) => {
+      g.beginPath()
+      for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; g.lineTo(cx + r * 0.9 * Math.cos(a), cy + r * 0.9 * Math.sin(a)) }
+      g.closePath()
+      const v = rnd()
+      if (v > 0.82) { g.fillStyle = `rgba(255,255,255,${v > 0.95 ? 0.34 : 0.14})`; g.fill() }
+      g.stroke()
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.6; g.lineJoin = 'round'
+    // every row (with its neighbours over the edges, so the tile wraps cleanly)
+    for (let row = -1; row <= HEX_PAIRS * 2; row++) {
+      const cy = row * 1.5 * r, off = row % 2 ? dx / 2 : 0
+      for (let col = -1; col <= HEX_COLS; col++) cell(col * dx + off, cy)
+    }
+  }, true)
+}
+/** the panel's edges fade out (alpha in green, as alphaMap reads it) and two lit corner brackets frame it */
+function panelFadeTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 128, g => {
+    const img = g.createImageData(128, 128)
+    const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const u = (x + 0.5) / 128, v = (y + 0.5) / 128
+      const a = ss(0, 0.2, u) * ss(0, 0.2, 1 - u) * ss(0, 0.16, v) * ss(0, 0.16, 1 - v)
+      const o = (y * 128 + x) * 4, c = Math.round(255 * a)
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = c; img.data[o + 3] = 255
+    }
+    g.putImageData(img, 0, 0)
+  })
 }
 
 /** floor plates: dark, with fine seams along the plate edges and two faint lane margins near the walls */
@@ -223,6 +263,7 @@ export class Tunnel {
   private parts: { m: THREE.InstancedMesh; s: number[] }[] = []
   private limitS = Infinity
   private exit: THREE.Mesh | null = null
+  private holo: { tex: THREE.Texture; mat: THREE.MeshBasicMaterial } | null = null
 
   constructor(route: RouteLayout, mats: Materials, skipRibs: number[]) {
     const s0 = route.tunnelStartS, s1 = route.tunnelEndS
@@ -274,6 +315,21 @@ export class Tunnel {
     inst(fixtureModule(), fixture, this.moduleS, mid((s, o) => colorAt(s, 'light', o)))
     inst(bayLightModule(0.62), fixture, even, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.9)))
     inst(bayLightModule(0.14), fixture, odd, mid((s, o) => colorAt(s, 'bay', o).multiplyScalar(0.8)))
+    // honeycomb holograms: one panel in each deep bay, on the left and the right in turn (so each wall has one every
+    // 28 m, never crowded), standing just off the glazing between the bay's two light strips; additive, in the zone's
+    // light colour, the cells scrolling slowly up (Tunnel.update)
+    const hexTex = honeycombTexture(), fadeTex = panelFadeTexture()
+    const PW = 2.1, PH = 1.75 * K
+    hexTex.repeat.set(PW / 1.7, PH / (1.7 * HEX_H / HEX_W))
+    const holoMat = new THREE.MeshBasicMaterial({ map: hexTex, alphaMap: fadeTex, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: true })
+    this.holo = { tex: hexTex, mat: holoMat }
+    this.disposables.push(hexTex, fadeTex, holoMat)
+    const panel = (sd: number) => {
+      const p = new THREE.PlaneGeometry(PW, PH).rotateY(-sd * Math.PI / 2).translate(sd * (TUNNEL_HALF_W + 0.62 - 0.07), 2.5 * K, -MODULE / 2)
+      return p
+    }
+    inst(panel(-1), holoMat, even.filter((_, i) => i % 2 === 0), mid((s, o) => colorAt(s, 'light', o)), 2)
+    inst(panel(1), holoMat, even.filter((_, i) => i % 2 === 1), mid((s, o) => colorAt(s, 'light', o)), 2)
     // floor plates (uv across the width, one plate per module)
     const fl = new THREE.BoxGeometry(TUNNEL_HALF_W * 2 + 0.1, 0.2, MODULE).translate(0, -0.1, -MODULE / 2)
     inst(fl, floor, this.moduleS, null)
@@ -327,6 +383,12 @@ export class Tunnel {
       p.m.count = lo
     }
     if (this.exit) this.exit.visible = -this.exit.position.z <= s + 1
+  }
+  /** the holograms' slow life: the cells rise and the light breathes (still where motion is reduced) */
+  update(t: number, reduced: boolean): void {
+    if (!this.holo) return
+    this.holo.tex.offset.y = reduced ? 0 : -t * 0.045
+    this.holo.mat.opacity = reduced ? 0.5 : 0.46 + 0.08 * Math.sin(t * 1.1)
   }
   dispose(): void { for (const d of this.disposables) d.dispose() }
 }

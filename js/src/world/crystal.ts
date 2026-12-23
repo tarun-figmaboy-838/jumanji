@@ -6,19 +6,21 @@ import * as THREE from 'three'
  *  in each wall's own colour by the face shader */
 export const crystal = { tex: new THREE.Texture(), on: { value: 0 } }
 /** the keys' cap: a Figma AI generated glossy game button (assets/images/key-cap.webp, greyscale with alpha), shaded
- *  in each state's colour: its light (0..1) and its alpha at 256 x 256 */
+ *  in each state's colour: its light (0..1) and its alpha at CAP_PX x CAP_PX (the art's own size, so the cap stays sharp
+ *  on a high-density screen) */
+export const CAP_PX = 512
 let cap: { l: Float32Array; a: Float32Array } | null = null
 export const capArt = () => cap
 async function loadCap(): Promise<void> {
   try {
     const r = await fetch('assets/images/key-cap.webp')
     if (!r.ok) return
-    const bmp = await createImageBitmap(await r.blob(), { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'high' })
+    const bmp = await createImageBitmap(await r.blob(), { resizeWidth: CAP_PX, resizeHeight: CAP_PX, resizeQuality: 'high' })
     const c = document.createElement('canvas')
-    c.width = c.height = 256
+    c.width = c.height = CAP_PX
     const g = c.getContext('2d')!
     g.drawImage(bmp, 0, 0)
-    const d = g.getImageData(0, 0, 256, 256).data, l = new Float32Array(256 * 256), a = new Float32Array(256 * 256)
+    const d = g.getImageData(0, 0, CAP_PX, CAP_PX).data, l = new Float32Array(CAP_PX * CAP_PX), a = new Float32Array(CAP_PX * CAP_PX)
     for (let i = 0; i < l.length; i++) { l[i] = d[i * 4] / 255; a[i] = d[i * 4 + 3] / 255 }
     cap = { l, a }
   } catch (e) { console.warn(e) }
@@ -98,18 +100,20 @@ export function solidCrystal(color: string, tint = 0.75, vertexColors = false): 
 /** the title prism: the same solid crystal (never see-through), deep sapphire to ice-white facets from the matcap,
  *  with a soft light sweep across each facet (deeper at one corner, bright at the other): cut glass, not flat paint */
 export function prismCrystal(): THREE.MeshMatcapMaterial {
-  const m = new THREE.MeshMatcapMaterial({ color: '#FFFFFF', flatShading: true, fog: true })
+  // no fog: the title's hero stands out crisp against the hazy city behind it, at any distance
+  const m = new THREE.MeshMatcapMaterial({ color: '#FFFFFF', flatShading: true, fog: false })
   if (gem.on) m.matcap = gem.tex
   m.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;')
     sh.fragmentShader = 'varying vec3 vObj;\n' + sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', `
       float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
-      // three tones by the facet's light: deep sapphire, bright sapphire, ice-white
-      vec3 deep = vec3(0.05, 0.16, 0.55), mid = vec3(0.22, 0.56, 1.0), ice = vec3(0.92, 0.98, 1.0);
-      vec3 col = mix(deep, mid, smoothstep(0.18, 0.55, mcL));
-      col = mix(col, ice, smoothstep(0.62, 0.95, mcL));
+      // three tones by the facet's light: deep sapphire, saturated sapphire, ice-white only on the brightest facets
+      // (strong contrast between the faces so the solid form reads at a glance)
+      vec3 deep = vec3(0.02, 0.07, 0.34), mid = vec3(0.1, 0.38, 0.98), ice = vec3(0.9, 0.97, 1.0);
+      vec3 col = mix(deep, mid, smoothstep(0.2, 0.6, mcL));
+      col = mix(col, ice, smoothstep(0.74, 0.98, mcL));
       float sweep = smoothstep(-9.0, 9.0, vObj.x * 0.8 + vObj.y + vObj.z * 0.5);
-      vec3 outgoingLight = col * (0.62 + 0.6 * sweep) + vec3(0.5 * pow(mcL, 4.0) + 0.14 * pow(sweep, 5.0));`)
+      vec3 outgoingLight = col * (0.68 + 0.5 * sweep) + vec3(0.4 * pow(mcL, 6.0) + 0.1 * pow(sweep, 6.0));`)
   }
   m.customProgramCacheKey = () => 'prismCrystal'
   return m

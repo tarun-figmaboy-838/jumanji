@@ -12,7 +12,7 @@
 // top, its unit small underneath. States carry no icons, rings or glows and never break the row: a wrong key turns
 // amber and presses in a little; the right key turns mint and grows a little.
 import { type GateData } from '../core/data.ts'
-import { Diagram, type Prim } from './diagram.ts'
+import { Diagram, diagramAspect, diagramSwaps, type Prim } from './diagram.ts'
 import type { View } from '../world/view.ts'
 import type { GateWall } from '../world/gateWall.ts'
 import { wordSpans, lightWords, type OnWord } from '../audio/voice.ts'
@@ -66,13 +66,19 @@ export class GateOverlay {
   mounted = false
   onPick: ((i: number) => void) | null = null
 
-  mount(gate: GateData | null, index: number): void {
+  /** a single wide drawing stands upright (a quarter turn) on a tall screen, where its width would make it small */
+  private wantTurn(count: number, id: string, portrait: boolean): boolean { return portrait && count === 1 && diagramAspect(id) > 1.5 }
+
+  /** card: lay the question out on an HTML card (a bonus question) instead of engraving it in a wall; its keys and
+   *  drawing are drawn in HTML and the keys are tapped directly */
+  mount(gate: GateData | null, index: number, card = false): void {
     this.unmount()
     this.mounted = true
     this.gate = gate
     this.gateIndex = index
+    this.card = card
     const p = document.createElement('div')
-    p.className = 'gate-panel is-etched' + (gate ? '' : ' gate-panel--demo')
+    p.className = 'gate-panel' + (card ? ' gate-panel--card' : ' is-etched') + (gate ? '' : ' gate-panel--demo')
     p.innerHTML = `<h2 class="gate-q gate-top"><span class="gate-q__text"></span></h2>
       <p class="gate-msg gate-top" aria-live="polite"><span class="gate-msg__text"></span></p>
       <p class="gate-measure gate-top" aria-hidden="true"></p>
@@ -93,7 +99,7 @@ export class GateOverlay {
         const cell = document.createElement('div')
         cell.className = 'gate-fig__cell'
         cell.dataset.tag = T(gate.options[this.cells.length]?.key ?? '')
-        const fig = new Diagram(id)
+        const fig = new Diagram(id, this.wantTurn(gate.diagrams.length, id, innerWidth / Math.max(1, innerHeight) < 0.9))
         cell.appendChild(fig.el)
         this.figRow.appendChild(cell)
         this.cells.push(cell)
@@ -132,7 +138,71 @@ export class GateOverlay {
     gsap.set(p, { opacity: 0 })
     this.root.appendChild(p)
     this.root.hidden = false
-    this.painter.attach(p)
+    if (!card) this.painter.attach(p)
+  }
+  private card = false
+
+  /** lay a card question out inside the card's rectangle (screen px): the top line, the drawing between it and the
+   *  keys, the three round keys on columns along the card's foot */
+  layoutCard(cardEl: HTMLElement): void {
+    if (!this.mounted || !this.card) return
+    const r = cardEl.getBoundingClientRect()
+    const portrait = r.width / Math.max(1, r.height) < 0.9
+    const padX = Math.max(16, r.width * 0.05), padY = Math.max(16, r.height * 0.05)
+    const x0 = r.left + padX, ww = r.width - 2 * padX
+    this.panel.classList.toggle('is-portrait', portrait)
+    this.panel.style.setProperty('--wall-l', x0 + 'px')
+    this.panel.style.setProperty('--wall-w', ww + 'px')
+    const three = this.cells.length === 3, stack = three && ww < 560
+    this.stacked = stack
+    const span = three && !stack ? 0.31 : 0.27
+    const col = (k: number) => x0 + ww * (0.5 + span * k)
+    const bd = Math.round(Math.min(96, Math.max(56, ww * 0.19, r.height * 0.12)))
+    const q0 = r.top + padY
+    const qw = Math.min(ww - 8, 900)
+    this.q.style.maxWidth = this.msg.style.maxWidth = qw + 'px'
+    const lineH = this.reserve(qw)
+    for (const e of [this.q, this.msg]) { e.style.top = q0 + 'px'; e.style.height = lineH + 'px' }
+    const sy = Math.round(r.bottom - padY - bd / 2)
+    const figTop = q0 + lineH + 12, figH = Math.max(60, sy - bd / 2 - 18 - figTop)
+    this.figRow.style.top = figTop + 'px'
+    this.figRow.style.height = figH + 'px'
+    this.cells.forEach((c, i) => {
+      const cw = stack ? Math.min(ww - 40, 360) : three ? ww * 0.31 : ww * 0.92
+      const ch = stack ? figH / 3 : figH
+      c.style.left = (three && !stack ? col(i - 1) : x0 + ww / 2) - cw / 2 + 14 * +stack + 'px'
+      c.style.top = (stack ? i * ch : 0) + 'px'
+      c.style.width = cw + 'px'
+      c.style.height = ch + 'px'
+      c.classList.toggle('is-tagged', stack)
+    })
+    // one drawing stands up on a tall card where it is wide (as on the wall), or, where it stands up by trading its
+    // legs (a right triangle), in whichever way it is drawn larger in its cell
+    if (this.figs.length === 1 && this.gate) {
+      const id = this.gate.diagrams[0], c = this.cells[0]
+      const turn = diagramSwaps(id) ? this.standsLarger(id, parseFloat(c.style.width), parseFloat(c.style.height)) : this.wantTurn(1, id, portrait)
+      if (turn !== this.figs[0].turned) { const fig = new Diagram(id, turn); c.replaceChildren(fig.el); this.figs[0] = fig }
+    }
+    const kd = Math.max(44, Math.round(bd * 0.9))
+    let fs = Math.min(36, Math.max(16, Math.round(kd * 0.36)))
+    this.switches.forEach((b, i) => {
+      b.style.width = b.style.height = bd + 'px'; b.style.fontSize = fs + 'px'
+      b.style.left = col(i - 1) - bd / 2 + 'px'; b.style.top = sy - bd / 2 + 'px'
+      const k = this.keys[i]
+      if (k) k.style.width = k.style.height = kd + 'px'
+    })
+    // the widest words fit 62 % of the key, so about a fifth of its width stays clear on each side of them
+    const widest = Math.max(1, ...this.texts.map(t => t.offsetWidth))
+    if (widest > kd * 0.62) {
+      fs = Math.max(13, Math.floor((fs * kd * 0.62) / widest))
+      for (const b of this.switches) b.style.fontSize = fs + 'px'
+    }
+    requestAnimationFrame(() => { if (this.mounted) this.fitFigures() })
+  }
+  /** is a drawing larger in a cw x ch cell stood up than lying flat (by its drawn extent, labels included)? */
+  private standsLarger(id: string, cw: number, ch: number): boolean {
+    const scale = (f: Diagram) => { const b = f.bounds(); return Math.min(cw / b.w, ch / b.h) }
+    return scale(new Diagram(id, true)) > scale(new Diagram(id, false))
   }
 
   /** lay the words and buttons out from the wall's projection, put the sockets under the buttons and set the
@@ -151,13 +221,25 @@ export class GateOverlay {
     const ppm = (r.x - l.x) / (2 * WALL_HALF_W)
     const portrait = W / H < 0.9
     const R = portrait ? ROWS.port : ROWS.land
+    // a phone turned while the gate shows: a wide drawing stands up (or lies down again) to suit
+    if (this.figs.length === 1 && this.gate) {
+      const id = this.gate.diagrams[0], turn = this.wantTurn(1, id, portrait)
+      if (turn !== this.figs[0].turned) {
+        const fig = new Diagram(id, turn)
+        this.cells[0].replaceChildren(fig.el)
+        this.figs[0] = fig
+      }
+    }
     // where the wall runs off the screen, the columns use the screen's width (inside the safe area)
     x0 = Math.max(x0, ins.l + 10); x1 = Math.min(x1, W - ins.r - 10)
     const ww = x1 - x0
     this.panel.classList.toggle('is-portrait', portrait)
     this.panel.style.setProperty('--wall-l', x0 + 'px')
     this.panel.style.setProperty('--wall-w', ww + 'px')
-    const col = (k: number) => x0 + ww * (0.5 + 0.25 * k)
+    // the key columns: 25 % of the wall apart, or under the three drawings (31 % apart) where three stand side by side
+    const sideBySide = this.cells.length === 3 && !portrait
+    const span = sideBySide ? 0.31 : 0.25
+    const col = (k: number) => x0 + ww * (0.5 + span * k)
     // the round keys at full size, or shrunk to leave clear gaps between the columns where they are close (portrait)
     // or to a fifth of the height on a short screen, so the drawing keeps its room; each button is 48 CSS px across
     // or more
@@ -181,20 +263,20 @@ export class GateOverlay {
     const stack = three && portrait
     this.stacked = stack
     this.cells.forEach((c, i) => {
-      // side by side, the three fields stand a little wider apart than the keys (30 % of the wall either side of the
-      // middle), so each drawing can be larger and still sit over its own key
-      const cw = stack ? Math.min(ww - 64, 360) : three ? ww * 0.29 : Math.min(ww * (portrait ? 0.96 : 0.82), figH * 2.4)
+      // side by side, each of the three fields stands right over its own key (the same columns, 31 % apart) and
+      // takes the full width of its column, so the drawings are as large as they can be
+      const cw = stack ? Math.min(ww - 64, 360) : three ? ww * 0.31 : Math.min(ww * (portrait ? 0.96 : 0.82), figH * 2.4)
       const ch = stack ? figH / 3 : figH
-      c.style.left = (three && !stack ? x0 + ww * (0.5 + 0.3 * (i - 1)) : x0 + ww / 2) - cw / 2 + 14 * +stack + 'px'
+      c.style.left = (three && !stack ? col(i - 1) : x0 + ww / 2) - cw / 2 + 14 * +stack + 'px'
       c.style.top = (stack ? i * ch : 0) + 'px'
       c.style.width = cw + 'px'
       c.style.height = ch + 'px'
       c.classList.toggle('is-tagged', stack)
     })
-    // the round answer buttons, each with its key (nearly the button's size, 44 CSS px or more); the value about 40 %
-    // of the key's width high (18 CSS px or larger), smaller where the widest would not fit
+    // the round answer buttons, each with its key (nearly the button's size, 44 CSS px or more); the value about a
+    // third of the key's width high (18 CSS px or larger), smaller where the widest would not fit with room round it
     const kd = Math.max(44, Math.round(bd * 0.9))
-    let fs = Math.min(40, Math.max(18, Math.round(kd * 0.4)))
+    let fs = Math.min(40, Math.max(18, Math.round(kd * 0.34)))
     this.switches.forEach((b, i) => {
       b.style.width = b.style.height = bd + 'px'; b.style.fontSize = fs + 'px'
       b.style.left = col(i - 1) - bd / 2 + 'px'; b.style.top = sy - bd / 2 + 'px'
@@ -202,15 +284,15 @@ export class GateOverlay {
       if (k) k.style.width = k.style.height = kd + 'px'
     })
     const widest = Math.max(1, ...this.texts.map(t => t.offsetWidth))
-    if (widest > kd * 0.72) {
-      fs = Math.max(16, Math.floor((fs * kd * 0.72) / widest))
+    if (widest > kd * 0.62) {
+      fs = Math.max(16, Math.floor((fs * kd * 0.62) / widest))
       for (const b of this.switches) b.style.fontSize = fs + 'px'
     }
-    // the same words on the wall's keys: the value as large on screen as on the button, inside 74 % of the cap
+    // the same words on the wall's keys: the value as large on screen as on the button, inside 62 % of the cap
     const capPx = 2 * KEY_R * ppm * ks
     const wNow = Math.max(1, ...this.texts.map(t => t.offsetWidth))
     let ratio = fs / capPx
-    if (wNow > capPx * 0.74) ratio *= (capPx * 0.74) / wNow
+    if (wNow > capPx * 0.62) ratio *= (capPx * 0.62) / wNow
     const numEl = this.switches[0]?.querySelector<HTMLElement>('.switch__num')
     wall.setKeyFaces(this.switches.map(b => {
       const u = b.querySelector<HTMLElement>('.switch__unit')!
@@ -391,7 +473,7 @@ export class GateOverlay {
     for (const i of targets) {
       const f = this.figs[i]
       if (!f) continue
-      for (let p of m.prim ? [m.prim] : f.prims(m.part!, m.index)) {
+      for (let p of m.prim ? [f.local(m.prim)] : f.prims(m.part!, m.index)) {
         if (m.reverse && p.t === 'line') p = { ...p, a: p.b, b: p.a }
         out.push(...f.mark(p, cls))
       }
@@ -443,7 +525,8 @@ export class GateOverlay {
       case 5:
         { const t1 = on('whole', 0.7)
         all = this.draw(tl, [{ fig: 0, part: 'ab' }, { fig: 0, prim: { t: 'line', part: 'ab', a: [110, 43], b: [302.258, 154] } }, { fig: 0, part: 'ad' }], HINT, 0, 0.5)
-        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'square' }], HINT, t1))
+        // (no right-angle square on this drawing: the question states angle A, so x's wedge pulses instead)
+        all = all.concat(this.pulseMarks(tl, [{ fig: 0, part: 'arc' }], HINT, t1))
         if (!second) this.fadeOut(tl, all, t1 + 1.7) } break
       case 6:
         { const t0 = on('6', 0), t1 = Math.max(t0 + 0.6, on('8', 0.6) + 0.5)

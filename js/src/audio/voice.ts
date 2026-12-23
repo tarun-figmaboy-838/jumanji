@@ -116,7 +116,8 @@ export class Voice {
       void clipP.then(buf => {
         if (this.current !== cur) return
         const ctx = this.audio.ctx, bus = this.audio.bus('voice')
-        if (!buf || !ctx || !bus) { this.speakOrWait(cur, spoken, onEnd); return }
+        // a recorded line that will not play is shown in silence (timed): never handed to the system's own voice
+        if (!buf || !ctx || !bus) { this.speakOrWait(cur, spoken, onEnd, false); return }
         const src = ctx.createBufferSource()
         src.buffer = buf
         src.connect(bus)
@@ -134,8 +135,9 @@ export class Voice {
     })
   }
 
-  private speakOrWait(cur: Current, spoken: string, onEnd: () => void): void {
-    const v = this.enabled && !this.audio.muted ? this.speechVoice() : null
+  /** a line with no recording in this language: the device's own voice reads it if allowed, else it is timed */
+  private speakOrWait(cur: Current, spoken: string, onEnd: () => void, speech = true): void {
+    const v = speech && this.enabled && !this.audio.muted ? this.speechVoice() : null
     if (v) {
       try {
         const u = new SpeechSynthesisUtterance(spoken)

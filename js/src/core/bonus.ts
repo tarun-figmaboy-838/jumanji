@@ -25,8 +25,8 @@ const deg = (n: number): OptionRef => ({ key: 'degValue', n })
 
 export const BONUS_BANK: BonusQ[] = [
   // Gate 1: equilateral triangles (three equal sides)
-  { id: 'b1a', need: 1, question: 'b1aQuestion', options: [{ key: 'b1aOptA' }, { key: 'b1aOptB' }, { key: 'b1aOptC' }], correctIndex: 1, diagram: null, hints: ['b1Hint1', 'b1Hint2'], working: ['b1aWork'] },
-  { id: 'b1b', need: 1, question: 'b1aQuestion', options: [{ key: 'b1bOptA' }, { key: 'b1bOptB' }, { key: 'b1bOptC' }], correctIndex: 2, diagram: null, hints: ['b1Hint1', 'b1Hint2'], working: ['b1bWork'] },
+  { id: 'b1a', need: 1, question: 'b1aQuestion', options: [{ key: 'b1aOptA' }, { key: 'b1aOptB' }, { key: 'b1aOptC' }], correctIndex: 1, diagram: 'b1', hints: ['b1Hint1', 'b1Hint2'], working: ['b1aWork'] },
+  { id: 'b1b', need: 1, question: 'b1aQuestion', options: [{ key: 'b1bOptA' }, { key: 'b1bOptB' }, { key: 'b1bOptC' }], correctIndex: 2, diagram: 'b1', hints: ['b1Hint1', 'b1Hint2'], working: ['b1bWork'] },
   // Gate 4: the angles of a triangle add up to 180 degrees
   { id: 'b2a', need: 4, question: 'b2Question', options: [deg(70), deg(80), deg(110)], correctIndex: 0, diagram: 'b2a', hints: ['b2Hint1', 'b2aHint2'], working: ['b2aWork'] },
   { id: 'b2b', need: 4, question: 'b2Question', options: [deg(50), deg(120), deg(60)], correctIndex: 2, diagram: 'b2b', hints: ['b2Hint1', 'b2bHint2'], working: ['b2bWork'] },

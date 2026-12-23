@@ -43,6 +43,8 @@ uniform float uGlow;
 uniform float uPattern;
 uniform float uCrack;
 uniform float uAlpha;
+uniform float uHex;
+uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormalW;
@@ -148,6 +150,27 @@ void main() {
     col *= 1.0 - 0.2 * uCrack;
     col = mix(col, vec3(1.0), (1.0 - smoothstep(0.004, 0.016, l)) * step(0.025, r) * uCrack * 0.95);
   }
+  // the honeycomb hologram: fine lit hex lines through the jewel, a few cells breathing light on their own beat and a
+  // slow scan band rising through it (inside the rim only, so the outline stays clean)
+  if (uHex > 0.0) {
+    const vec2 hs = vec2(1.0, 1.7320508);
+    vec2 hp = vLocal.xy / 0.42;
+    vec4 hc = floor(vec4(hp, hp - vec2(0.5, 1.0)) / hs.xyxy) + 0.5;
+    vec4 hh = vec4(hp - hc.xy * hs, hp - (hc.zw + 0.5) * hs);
+    bool first = dot(hh.xy, hh.xy) < dot(hh.zw, hh.zw);
+    vec2 hq = first ? hh.xy : hh.zw;
+    vec2 hid = first ? hc.xy : hc.zw + 0.5;
+    vec2 ha = abs(hq);
+    float hd = 0.5 - max(dot(ha, hs * 0.5), ha.x);
+    float inside = smoothstep(0.05, 0.12, e) * uHex;
+    float hline = (1.0 - smoothstep(0.012, 0.05, hd)) * inside;
+    float hr = hash21(hid * 1.37 + 0.11);
+    float hcell = step(0.72, hr) * (0.5 + 0.5 * sin(uTime * (1.4 + hr * 1.8) + hr * 40.0)) * smoothstep(0.05, 0.2, hd) * inside;
+    float scan = exp(-pow((vLocal.y + uHalf.y - mod(uTime * 0.9, 2.0 * uHalf.y + 1.6) + 0.8) * 3.0, 2.0)) * inside;
+    vec3 holo = mix(uTint, vec3(1.0), 0.55);
+    col += holo * (hline * 0.55 + hcell * 0.16 + scan * 0.22);
+    a = max(a, hline * 0.85);
+  }
   col = mix(col, uKey, key * 0.92);
   col = mix(uSkyHor, col, uFocus);
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * uFade);
@@ -159,6 +182,8 @@ void main() {
 export class Materials {
   readonly shared: {
     uSkyTop: THREE.IUniform<THREE.Color>; uSkyHor: THREE.IUniform<THREE.Color>; uSun: THREE.IUniform<THREE.Color>
+    /** seconds of game time, for the holograms' slow motion */
+    uTime: THREE.IUniform<number>
   }
   private named = new Map<string, THREE.Material>()
   private glassCache = new Map<string, THREE.ShaderMaterial>()
@@ -180,6 +205,7 @@ export class Materials {
       uSkyTop: { value: new THREE.Color('#8ACFF4') },
       uSkyHor: { value: new THREE.Color('#F1F7FF') },
       uSun: { value: new THREE.Color('#FFF4E0') },
+      uTime: { value: 0 },
     }
     this.ball = new THREE.MeshStandardMaterial({ color: '#F1FAFF', metalness: 1, roughness: 0.06, emissive: new THREE.Color('#4A6C94'), emissiveIntensity: 0.42, envMapIntensity: 1.9 })
     this.ballPulse = new THREE.MeshStandardMaterial({ color: '#D8D2FF', metalness: 0.9, roughness: 0.12, emissive: new THREE.Color('#8C7CFF'), emissiveIntensity: 0.6, envMapIntensity: 1.4 })
@@ -261,6 +287,8 @@ export class Materials {
         uPattern: { value: 0 },
         uCrack: { value: 0 },
         uAlpha: { value: 0.7 },
+        uHex: { value: 0 },
+        uTime: this.shared.uTime,
       },
       fog: true,
       transparent: true,
@@ -273,14 +301,14 @@ export class Materials {
 /** a soft round contact shadow (drawn once on a small canvas) */
 function contactShadowTexture(): THREE.Texture {
   const c = document.createElement('canvas')
-  c.width = c.height = 64
+  c.width = c.height = 128
   const g = c.getContext('2d')!
-  const grd = g.createRadialGradient(32, 32, 2, 32, 32, 31)
+  const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62)
   grd.addColorStop(0, 'rgba(255,255,255,1)')
   grd.addColorStop(0.5, 'rgba(255,255,255,0.45)')
   grd.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grd
-  g.fillRect(0, 0, 64, 64)
+  g.fillRect(0, 0, 128, 128)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t

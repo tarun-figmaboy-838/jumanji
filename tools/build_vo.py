@@ -9,7 +9,8 @@ reads aloud well, e.g. "forty degrees" for "40°"), else the key's own text. The
 Setup (once, outside the game folder):
     uv venv --python 3.11 <venv>
     uv pip install --python <venv> "kokoro==0.9.4" soundfile numpy
-    Model files from Hugging Face hexgrad/Kokoro-82M in one folder: config.json, kokoro-v1_0.pth, voices/af_heart.pt
+    Model files from Hugging Face hexgrad/Kokoro-82M in one folder: config.json, kokoro-v1_0.pth, voices/af_heart.pt,
+    voices/af_bella.pt
 Run (macOS: AAC is encoded with /usr/bin/afconvert):
     <venv>/bin/python tools/build_vo.py --model-dir <model-dir>             # all clips
     <venv>/bin/python tools/build_vo.py --model-dir <model-dir> --only g4Hint2
@@ -31,10 +32,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOCALES = ROOT / 'locales' / 'locales.json'
 OUT = ROOT / 'assets' / 'VO' / 'en'
 SR = 24000
-VOICES = [('af_heart', 0.6), ('bf_emma', 0.4)]   # one warm, clear narrator of our own
+VOICES = [('af_heart', 0.65), ('af_bella', 0.35)]   # one warm, clear narrator of our own: Kokoro's two best-graded voices, one accent
 SPEED = 0.96
 WORDS = ROOT / 'tools' / 'vo_words.json'
-KEYS = (['s02Mission', 's03Practice', 's04Demo']
+KEYS = (['s02Mission', 's03Practice', 's04Demo', 's04Reward']
         + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2')]
         + ['fbWellDone', 'fbAmazing', 'fbGreatJob']
         + ['s20Voice'])

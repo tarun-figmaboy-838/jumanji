@@ -78,9 +78,9 @@ test('every crystal and boost sits inside the tunnel section, clear of the walls
 // the brief's run table: each run opens with exactly these letters at these speeds and gaps, then runs on (longer
 // journeys) with machines it has already met
 const BRIEF = [
-  [4.8, 2.6, 'CLSRCLSR', null], [5.0, 2.5, 'LRVLRSVLRV', null], [5.1, 2.4, 'SVPCSRPLSRV', 'focus'],
-  [5.2, 2.3, 'SSDCPVSLPVSRP', null], [5.2, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [5.4, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
-  [5.9, 2.15, 'VPCSHRPSHDPLVPHRS', null],
+  [5.2, 2.6, 'CLSRCLSR', null], [5.5, 2.5, 'LRVLRSVLRV', null], [5.8, 2.4, 'SVPCSRPLSRV', 'focus'],
+  [6.1, 2.3, 'SSDCPVSLPVSRP', null], [6.4, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [6.7, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
+  [7.1, 2.15, 'VPCSHRPSHDPLVPHRS', null],
 ]
 const COUNTS = [14, 16, 18, 20, 22, 24, 26]
 test("the brief's run table opens every run (speeds, gaps, letter order, boosts); the runs then go on, longer each time", () => {

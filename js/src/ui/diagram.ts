@@ -1,9 +1,9 @@
 // Gate diagrams drawn with HTML and CSS (no SVG). js/src/content/diagrams.json describes each figure in design units
 // (its original 600 x 300 or 360 x 260 box): lines, polylines (right-angle squares), angles, a shaded region and
 // labels. Every part becomes one absolutely placed element: a line is a rounded bar rotated into place, an angle is a
-// solid purple wedge (a disc masked to its angle with a conic gradient), a right-angle square is a solid ink square
-// with its two sides, a region or face is a clip-path polygon, a label is text by key. Wedges and areas lie under the
-// edges and squares. Flat solid colours only: no shadows or glows.
+// violet arc line on a soft fill (a disc and its border masked to its angle with a conic gradient), a right-angle square is
+// its two sides (its fill is hidden wherever the drawing shows), a region or face is a clip-path polygon, a label is
+// text by key. Areas lie under the edges and squares.
 // Labels are placed by rule at the size they are actually shown, so they never touch a line at any screen size:
 // a side label stands off its edge (outward, clear of any tick), an angle label sits inside its arc on the angle's
 // bisector, a point label stands off its vertex. The drawing is cropped to what it shows, centred on its triangle,
@@ -14,13 +14,20 @@ import { gsap } from './motion.ts'
 export type Pt = [number, number]
 export type Prim =
   | { t: 'line'; part: string; a: Pt; b: Pt }
-  | { t: 'poly'; part: string; pts: Pt[] }
+  /** inside: a right-angle square (part 'square', its two free sides a, corner, c) drawn as a box tucked inside its
+   *  corner against the inner edges of the two sides, with a soft fill like an angle's wedge (the bonus cards) */
+  | { t: 'poly'; part: string; pts: Pt[]; inside?: boolean }
   | { t: 'arc'; part: string; c: Pt; r: number; a0: number; sw: number }
   | { t: 'region'; pts: Pt[] }
   | TextPrim
-/** a label: by key; placed beside an edge (side), inside an arc (angle = arc index), off a vertex (at), or at x, y */
-export type TextPrim = { t: 'text'; x: number; y: number; size: number; key: string; n?: number; side?: string; angle?: number; at?: Pt }
-type Def = { box: [number, number, number, number]; label: string; parts: Prim[] }
+/** a label: by key; placed beside an edge (side), inside an arc (angle = arc index), off a vertex (at), or at x, y.
+ *  gap: a side label's clear gap from its edge's centre line, in CSS px on screen (default 9 design units) */
+export type TextPrim = { t: 'text'; x: number; y: number; size: number; key: string; n?: number; side?: string; angle?: number; at?: Pt; gap?: number }
+/** centre 'all': the whole drawing (labels too) is centred in its cell instead of its triangle (a lopsided figure whose
+ *  wide label on one side would otherwise be matched by as much empty room on the other). stand 'swap': stood up for
+ *  a tall cell by a reflection that trades a right triangle's legs (its right angle stays at the bottom-left), not by
+ *  a quarter turn */
+type Def = { box: [number, number, number, number]; label: string; parts: Prim[]; centre?: 'all'; stand?: 'swap' }
 export type Box = { x: number; y: number; w: number; h: number }
 
 const DEFS = DATA as unknown as Record<string, Def>
@@ -32,6 +39,46 @@ function outlineOf(def: Def): Pt[] | null {
 }
 /** the triangle of a diagram by id (for the door's pattern) */
 export const diagramOutline = (id: string): Pt[] | null => (DEFS[id] ? outlineOf(DEFS[id]) : null)
+
+/** a quarter turn clockwise as seen (y down) inside the box [x, y, w, h]: a wide drawing stood upright for a tall
+ *  screen. The new box is [x, y, h, w]; angles turn by 90 degrees; labels stay upright (they are placed by rule) */
+function turnPt(q: Pt, b: Def['box']): Pt { return [b[0] + (b[1] + b[3] - q[1]), b[1] + (q[0] - b[0])] }
+export function turnPrim(p: Prim, b: Def['box']): Prim {
+  switch (p.t) {
+    case 'line': return { ...p, a: turnPt(p.a, b), b: turnPt(p.b, b) }
+    case 'poly': return { ...p, pts: p.pts.map(q => turnPt(q, b)) }
+    case 'region': return { ...p, pts: p.pts.map(q => turnPt(q, b)) }
+    case 'arc': return { ...p, c: turnPt(p.c, b), a0: p.a0 + 90 }
+    case 'text': { const [x, y] = turnPt([p.x, p.y], b); return { ...p, x, y, ...(p.at ? { at: turnPt(p.at, b) } : {}) } }
+  }
+}
+/** a reflection through the box's rising diagonal (rightwards becomes upwards and upwards rightwards): how a figure
+ *  with stand 'swap' stands up for a tall cell. A right triangle with its right angle at the bottom-left keeps it
+ *  there, its two legs trading places. The new box is [x, y, h, w]; labels stay upright (they are placed by rule) */
+function swapPt(q: Pt, b: Def['box']): Pt { return [b[0] + (b[1] + b[3] - q[1]), b[1] + (b[0] + b[2] - q[0])] }
+function swapPrim(p: Prim, b: Def['box']): Prim {
+  switch (p.t) {
+    case 'line': return { ...p, a: swapPt(p.a, b), b: swapPt(p.b, b) }
+    case 'poly': return { ...p, pts: p.pts.map(q => swapPt(q, b)) }
+    case 'region': return { ...p, pts: p.pts.map(q => swapPt(q, b)) }
+    case 'arc': return { ...p, c: swapPt(p.c, b), a0: -90 - p.a0 - p.sw }
+    case 'text': { const [x, y] = swapPt([p.x, p.y], b); return { ...p, x, y, ...(p.at ? { at: swapPt(p.at, b) } : {}) } }
+  }
+}
+/** a drawing stood up for a tall cell: a quarter turn, or the reflection for a figure with stand 'swap' */
+const standPrim = (d: Def) => (d.stand === 'swap' ? swapPrim : turnPrim)
+const turnDef = (d: Def): Def => ({ ...d, box: [d.box[0], d.box[1], d.box[3], d.box[2]], parts: d.parts.map(p => standPrim(d)(p, d.box)) })
+/** does a drawing stand up by the reflection (stand 'swap')? Then it stands up wherever that makes it larger */
+export const diagramSwaps = (id: string): boolean => DEFS[id]?.stand === 'swap'
+/** width over height of a drawing's lines (design units) */
+export function diagramAspect(id: string): number {
+  const d = DEFS[id]
+  if (!d) return 1
+  const xs: number[] = [], ys: number[] = []
+  for (const p of d.parts) if (p.t === 'line') { xs.push(p.a[0], p.b[0]); ys.push(p.a[1], p.b[1]) }
+  if (!xs.length) return 1
+  return (Math.max(...xs) - Math.min(...xs)) / Math.max(1, Math.max(...ys) - Math.min(...ys))
+}
 
 /** stroke widths in design units, by part (the marks draw a little wider) */
 const WIDTH: Record<string, number> = { ab: 6, bc: 6, ca: 6, ad: 6, tick: 5, square: 5, arc: 4.5, leader: 3 }
@@ -51,10 +98,30 @@ export function lineEl(a: Pt, b: Pt, w: number, cls: string): HTMLDivElement {
   gsap.set(e, { rotation: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI, transformOrigin: `${px(w / 2)} 50%` })
   return e
 }
-function sectorEl(c: Pt, r: number, a0: number, sw: number, cls: string): HTMLDivElement {
+/** an angle's mark: a disc with a soft fill and its border (w wide) as the arc, masked to its angle with a conic gradient */
+function sectorEl(c: Pt, r: number, a0: number, sw: number, w: number, cls: string): HTMLDivElement {
   const e = div(cls)
-  e.style.left = px(c[0] - r); e.style.top = px(c[1] - r); e.style.width = e.style.height = px(2 * r)
+  const R = r + w / 2
+  e.style.left = px(c[0] - R); e.style.top = px(c[1] - R); e.style.width = e.style.height = px(2 * R)
+  e.style.borderWidth = px(w)
   e.style.setProperty('mask-image', conic(a0, sw)); e.style.setProperty('-webkit-mask-image', conic(a0, sw))
+  return e
+}
+/** a right-angle square inside its corner (pts: a on one side, the square's far corner, c on the other; the triangle's
+ *  vertex is a + c - corner): a box of the square's size tucked against the inner edges of the two sides, so it never
+ *  lies over them, its two free sides a w-wide border on a soft fill in its colour (as an angle's wedge) */
+function cornerEl(pts: Pt[], w: number, cls: string): HTMLDivElement {
+  const [a, b, c] = pts, V: Pt = [a[0] + c[0] - b[0], a[1] + c[1] - b[1]]
+  const la = Math.hypot(a[0] - V[0], a[1] - V[1]) || 1, lc = Math.hypot(c[0] - V[0], c[1] - V[1]) || 1
+  const u: Pt = [(a[0] - V[0]) / la, (a[1] - V[1]) / la], v: Pt = [(c[0] - V[0]) / lc, (c[1] - V[1]) / lc]
+  // the inner corner: half an edge's width in from both sides
+  const h = WIDTH.ab / 2, s = (la + lc) / 2
+  const e = div('dg-corner ' + cls)
+  e.style.left = px(V[0] + (u[0] + v[0]) * h); e.style.top = px(V[1] + (u[1] + v[1]) * h)
+  e.style.width = e.style.height = px(s)
+  e.style.borderRightWidth = e.style.borderBottomWidth = px(w)
+  // the box's own x runs along u and its y along v (mirrored where v turns the other way from u)
+  gsap.set(e, { rotation: (Math.atan2(u[1], u[0]) * 180) / Math.PI, scaleY: u[0] * v[1] - u[1] * v[0] < 0 ? -1 : 1, transformOrigin: '0 0' })
   return e
 }
 function areaEl(pts: Pt[], cls: string, box: Def['box']): HTMLDivElement {
@@ -70,6 +137,9 @@ export function partEls(p: Prim, box: Def['box'], mark = ''): HTMLElement[] {
   switch (p.t) {
     case 'line': { const e = lineEl(p.a, p.b, w(p.part), cls); e.dataset.part = p.part; return [e] }
     case 'poly': {
+      if (p.inside && p.part === 'square' && p.pts.length === 3) {
+        const e = cornerEl(p.pts, WIDTH.arc + (mark ? MARK_EXTRA : 0), cls); e.dataset.part = p.part; return [e]
+      }
       const sides = p.pts.slice(1).map((q, i) => { const e = lineEl(p.pts[i], q, w(p.part), cls); e.dataset.part = p.part; return e })
       if (p.part !== 'square' || p.pts.length !== 3) return sides
       // a right-angle square is filled solid (its fourth corner closes the parallelogram), its two sides on top
@@ -78,7 +148,7 @@ export function partEls(p: Prim, box: Def['box'], mark = ''): HTMLElement[] {
       fill.dataset.part = p.part
       return [fill, ...sides]
     }
-    case 'arc': { const e = sectorEl(p.c, p.r, p.a0, p.sw, 'dg-wedge ' + cls); e.dataset.part = p.part; return [e] }
+    case 'arc': { const e = sectorEl(p.c, p.r, p.a0, p.sw, w(p.part), 'dg-wedge ' + cls); e.dataset.part = p.part; return [e] }
     case 'region': return [areaEl(p.pts, 'dg-region ' + cls, box)]
     case 'text': {
       const e = document.createElement('span')
@@ -114,9 +184,11 @@ export class Diagram {
   private texts: { prim: TextPrim; el: HTMLElement; size: number }[] = []
   private centroid: Pt = [0, 0]
 
-  constructor(readonly id: string) {
-    const def = DEFS[id]
-    if (!def) throw new Error('Missing diagram ' + id)
+  /** turned: stood up for a tall screen (a quarter turn, or the reflection for a figure with stand 'swap') */
+  constructor(readonly id: string, readonly turned = false) {
+    const raw = DEFS[id]
+    if (!raw) throw new Error('Missing diagram ' + id)
+    const def = turned ? turnDef(raw) : raw
     this.def = def
     this.el.setAttribute('role', 'img')
     this.el.setAttribute('aria-label', T(def.label))
@@ -159,7 +231,8 @@ export class Diagram {
         if ((mx - this.centroid[0]) * nx + (my - this.centroid[1]) * ny < 0) { nx = -nx; ny = -ny }
         // a tick on this edge (its middle on the line) needs extra room
         const ticked = parts.some(q => q.t === 'line' && q.part === 'tick' && segDist((q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2, l.a, l.b) < 4)
-        const d = Math.abs(nx) * hw + Math.abs(ny) * hh + 9 + (ticked ? 13 : 0)
+        const gap = p.gap !== undefined ? Math.max(9, p.gap / this.k) : 9
+        const d = Math.abs(nx) * hw + Math.abs(ny) * hh + gap + (ticked ? 13 : 0)
         return [mx + nx * d, my + ny * d]
       }
     }
@@ -180,6 +253,15 @@ export class Diagram {
       return [p.at[0] + ux * d, p.at[1] + uy * d]
     }
     return [p.x, p.y]
+  }
+  /** do any two labels' boxes touch, as placed at their current sizes (design units)? */
+  private labelsTouch(): boolean {
+    const B = this.texts.map(t => { const [x, y] = this.place(t.prim, t.size), e = extent(t.prim, t.size); return { x, y, hw: e.hw, hh: e.hh } })
+    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
+      const a = B[i], c = B[j]
+      if (Math.abs(a.x - c.x) < a.hw + c.hw + 2 && Math.abs(a.y - c.y) < a.hh + c.hh + 1) return true
+    }
+    return false
   }
   private placeTexts(): void {
     for (const t of this.texts) {
@@ -205,9 +287,10 @@ export class Diagram {
       const [x, y] = this.place(t.prim, t.size), { hw, hh } = extent(t.prim, t.size)
       add(x, y, hw, hh)
     }
-    // the triangle stands on the cell's centre line: the box widens on the narrower side to match the other
+    // the triangle stands on the cell's centre line: the box widens on the narrower side to match the other (unless
+    // the whole drawing is to be centred)
     const o = outlineOf(this.def)
-    if (o) {
+    if (o && this.def.centre !== 'all') {
       const xs = o.map(q => q[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2
       const half = Math.max(cx - x0, x1 - cx)
       x0 = cx - half; x1 = cx + half
@@ -235,7 +318,14 @@ export class Diagram {
     this.el.style.left = px((cellW - w) / 2); this.el.style.top = px((cellH - h) / 2)
     this.el.style.transform = `scale(${k.toFixed(4)})`
     this.k = k
-    for (const t of this.texts) t.size = Math.min(t.prim.size * 2.2, Math.max(t.prim.size, 22 / k))
+    // labels 22 CSS px or larger where there is room; where enlarged labels would touch (small angles in a small
+    // drawing), they come back down together until they are clear again (never below 80 % of their drawn size)
+    let f = 1
+    for (let it = 0; it < 14; it++) {
+      for (const t of this.texts) t.size = Math.max(t.prim.size * 0.8, Math.min(t.prim.size * 2.2, Math.max(t.prim.size, 22 / k)) * f)
+      if (!this.labelsTouch()) break
+      f *= 0.9
+    }
     this.placeTexts()
     return { w, h }
   }
@@ -262,6 +352,8 @@ export class Diagram {
     const all = this.def.parts.filter(p => 'part' in p && p.part === part)
     return index === undefined ? all : all.slice(index, index + 1)
   }
+  /** a shape given in the drawing's own (unturned) design units, in this drawing's frame */
+  local(p: Prim): Prim { const raw = DEFS[this.id]; return this.turned ? standPrim(raw)(p, raw.box) : p }
   /** add a mark (an amber or green copy of a part, or an extra shape) to the marks layer */
   mark(p: Prim, cls: string): HTMLElement[] {
     const els = partEls(p, this.def.box, cls)
