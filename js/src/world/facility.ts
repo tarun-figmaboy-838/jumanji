@@ -62,6 +62,8 @@ export class Facility {
   /** the suspended crystal prism of the title (its own group: it is lit and turned on its own) */
   readonly prism = new THREE.Group()
   private prismSpin = new THREE.Group()
+  /** the glowing core and inner reflections: they turn slowly against the crystal (depth as it turns) */
+  private prismCore = new THREE.Group()
   /** the plaza and the facade near the entrance: kept a little longer than the rest as the drone flies in */
   readonly near = new THREE.Group()
   readonly gatesAt: THREE.Vector3[] = []
@@ -244,19 +246,37 @@ export class Facility {
     const monoMesh = new THREE.Mesh(merge(mono), monoMat)
     monoMesh.renderOrder = 5
     this.near.add(monoMesh)
-    // ---- the title prism: a large solid crystal suspended high over the network
-    // a triangular crystal, its long axis toward the first frame of the flight (the game turns the group to face it),
-    // opaque and faceted: every edge is bevelled so it catches the light as the crystal turns full circle (update)
+    // ---- the title prism: a large crystal suspended high over the network
+    // a triangular crystal, its long axis toward the first frame of the flight (the game turns the group to face it).
+    // Transparent and solid at once: its far facets show through (deep, lit from inside), a glowing core floats in it,
+    // and its near faces are clear glass that turns bright at grazing angles; every edge is bevelled and catches the
+    // light as it turns full circle (update)
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
     const pg = prismGeometry(outline, 9, 0.9)
-    const pMat = mats.std({ color: '#B4F1FF', roughness: 0.03, metalness: 0.65, emissive: new THREE.Color('#1A4FA0'), emissiveIntensity: 0.4, envMapIntensity: 3.4, flatShading: true })
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg, 20), new THREE.LineBasicMaterial({ color: '#E6FCFF', fog: true }))
-    this.prismSpin.add(new THREE.Mesh(pg, pMat), edges)
+    const back = mats.std({ color: '#3E86E0', roughness: 0.04, metalness: 0.2, emissive: new THREE.Color('#1D5DB8'), emissiveIntensity: 0.55, envMapIntensity: 2.6, flatShading: true, side: THREE.BackSide, transparent: true, opacity: 0.62, depthWrite: false })
+    const core = mats.std({ color: '#BFF4FF', roughness: 0.1, metalness: 0, emissive: new THREE.Color('#7FE3FF'), emissiveIntensity: 1.1, flatShading: true, transparent: true, opacity: 0.55, depthWrite: false })
+    const front = mats.std({ color: '#E4FAFF', roughness: 0.02, metalness: 0.15, emissive: new THREE.Color('#2C6FC8'), emissiveIntensity: 0.12, envMapIntensity: 3.4, flatShading: true, transparent: true, opacity: 1, depthWrite: false })
+    // clear where it faces the camera, bright glass where it grazes (Fresnel)
+    front.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float pFr = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.4);
+        gl_FragColor.a = mix(0.16, 0.92, pFr);`)
+    }
+    const backMesh = new THREE.Mesh(pg, back), frontMesh = new THREE.Mesh(pg, front)
+    const coreMesh = new THREE.Mesh(prismGeometry(outline.map(v => v * 0.42), 9 * 0.62, 0.5), core)
+    backMesh.renderOrder = 1; coreMesh.renderOrder = 2; frontMesh.renderOrder = 3
+    // internal reflections: a fainter, smaller set of the crystal's edges inside it, turning against it
+    const inner = new THREE.LineSegments(new THREE.EdgesGeometry(prismGeometry(outline.map(v => v * 0.6), 9 * 0.7, 0.5), 20), new THREE.LineBasicMaterial({ color: '#9FE8FF', fog: true, transparent: true, opacity: 0.32, depthWrite: false }))
+    inner.renderOrder = 2
+    this.prismCore.add(coreMesh, inner)
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg, 20), new THREE.LineBasicMaterial({ color: '#E6FCFF', fog: true, transparent: true, opacity: 0.85 }))
+    edges.renderOrder = 4
+    this.prismSpin.add(backMesh, this.prismCore, frontMesh, edges)
+    this.disposables.push(back, core, front)
     this.prism.add(this.prismSpin)
     this.prism.position.set(-62, 182, -96)
     g.add(this.prism)
-    this.disposables.push(pMat)
   }
 
   /** slow motion while the hall is on screen: light pulses along the paths and the prism's turn (a full circle
@@ -281,6 +301,7 @@ export class Facility {
     // turned three-quarters to the lens (an end face and a side face both show), it rolls about its own long axis,
     // so it reads as a triangular prism at every angle (Euler XYZ: the z spin is applied first, in the prism's frame)
     this.prismSpin.rotation.set(-0.3, 0.5, reduced ? 0 : (this.time * Math.PI * 2) / 10)
+    this.prismCore.rotation.z = reduced ? 0 : -(this.time * Math.PI * 2) / 16
   }
   dispose(): void { for (const d of this.disposables) d.dispose() }
 }

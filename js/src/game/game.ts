@@ -16,10 +16,12 @@ import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
 import { Env } from '../world/env.ts'
 import { Tunnel } from '../world/tunnel.ts'
+import { Chambers } from '../world/chamber.ts'
+import { poseAt, gravityDir, type FlightPose } from '../core/maneuvers.ts'
 import { Facility } from '../world/facility.ts'
 import { ZONES, zoneAt } from '../world/palette.ts'
 import type { Kit } from '../world/assets.ts'
-import { buildObstacle, Target, Hub, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
+import { buildObstacle, Target, Hub, copyBox, type Obstacle, type GlassUnit } from '../world/obstacles.ts'
 import { insideShape, type ShapeKind } from '../world/shapes.ts'
 import { Bend, BENDS, installBend, MAX_PITCH } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
@@ -182,6 +184,19 @@ export class Game implements InputTarget {
   finaleT = 0
   farthest = 0
   private acc = 0
+  // ---- the presented frame (the simulation never reads it back): the camera's pose and the course clock after the
+  // last two fixed steps; every frame is drawn `alpha` of the way between them, so motion is even at any refresh rate
+  private chambers: Chambers
+  /** the camera: level (comfort, or reduced motion) or the full authored rolls */
+  private comfort = false
+  private stepNo = 0
+  private poseA = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 0, amt: 0 }
+  private poseB = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 0, amt: 0, step: -1 }
+  private poseReady = false
+  private runTPrev = 0
+  private alpha = 1
+  private saved: Box[] = []
+  private cuedChamber = -1
   /** QA: multiply game time */
   warp = 1
 
@@ -195,6 +210,8 @@ export class Game implements InputTarget {
     this.env = new Env(scene, view.renderer, this.mats)
     this.tunnel = new Tunnel(R, this.mats, [R.entranceS, R.demoGateS, ...R.gateS])
     scene.add(this.tunnel.group)
+    this.chambers = new Chambers(R, this.mats)
+    scene.add(this.chambers.group)
     this.facility = new Facility(this.mats)
     scene.add(this.facility.group)
     this.music = new Music(this.audio)
@@ -277,7 +294,9 @@ export class Game implements InputTarget {
     this.voice.enabled = p.voice
     Motion.set(p.reducedMotion)
     this.shatter.reduced = Motion.reduced
-    this.screens.setPauseLabels(p.sound, p.voice, Motion.reduced)
+    this.comfort = p.comfort || Motion.reduced
+    this.bend.comfort = this.comfort
+    this.screens.setPauseLabels(p.sound, p.voice, Motion.reduced, this.comfort)
   }
   private wireUi(): void {
     const S = this.screens
@@ -290,6 +309,7 @@ export class Game implements InputTarget {
     on('btn-sound', () => { this.store.setPref('sound', !this.store.prefs.sound); this.applyPrefs() })
     on('btn-voice-toggle', () => { this.store.setPref('voice', !this.store.prefs.voice); this.applyPrefs(); if (!this.store.prefs.voice) this.voice.cancel() })
     on('btn-motion', () => { this.store.setPref('reducedMotion', !Motion.reduced); this.applyPrefs() })
+    on('btn-camera', () => { this.store.setPref('comfort', !this.store.prefs.comfort); this.applyPrefs() })
     on('btn-replay', () => { this.resume(); if (this.voice.last) void this.voice.say(this.voice.last, 0.4, !this.overlay.mounted) })
     on('btn-startover', () => { S.closeNow(S.pausePanel); S.openNow(S.confirmPanel) })
     on('btn-cancel', () => { S.closeNow(S.confirmPanel); if (this.phase === 'fail' && !this.paused) S.openNow(S.failPanel); else S.openNow(S.pausePanel) })
@@ -770,6 +790,7 @@ export class Game implements InputTarget {
     this.curGate = -1
     this.passDur = passSeconds(run.v)
     this.runT = -this.passDur
+    this.cuedChamber = -1
     this.runReal = 0
     this.halt = 1; this.halting = false
     this.kick = 0
@@ -947,8 +968,9 @@ export class Game implements InputTarget {
     if (!vol) return false
     const v = this.aim(x, y, new THREE.Vector3())
     const from = this.muzzle(new THREE.Vector3())
+    _camUp.set(0, 1, 0).applyQuaternion(this.view.camera.quaternion)
     for (let i = 0; i < vol.count; i++) {
-      _v.copy(v).applyAxisAngle(_up, FAN[i])
+      _v.copy(v).applyAxisAngle(_camUp, FAN[i])
       this.sim.spawn(from, _v, vol.mode === 'burst')
     }
     this.audio.play('throw', { gain: 0.65, pan: 0.25, rate: 0.97 + Math.random() * 0.06 })
@@ -989,7 +1011,7 @@ export class Game implements InputTarget {
     const target = at(D, _t)
     if (hit) this.lead(hit, target, from)
     const tau = target.distanceTo(from) / LAUNCH_SPEED
-    target.y += 0.5 * GRAVITY * tau * tau
+    target.addScaledVector(this.sim.gravity, -0.5 * tau * tau)
     return out.copy(target).sub(from).normalize().multiplyScalar(LAUNCH_SPEED)
   }
   /** move an aim point on a part of the live run to where that point of the part will be when a ball from `from`
@@ -1115,7 +1137,7 @@ export class Game implements InputTarget {
     this.voice.pause()
     gsap.globalTimeline.pause() // every UI animation freezes with the world
     if (hidden) this.screens.resumeTap.hidden = false
-    else { this.screens.setPauseLabels(this.store.prefs.sound, this.store.prefs.voice, Motion.reduced); this.screens.openNow(this.screens.pausePanel) }
+    else { this.screens.setPauseLabels(this.store.prefs.sound, this.store.prefs.voice, Motion.reduced, this.comfort); this.screens.openNow(this.screens.pausePanel) }
   }
   resume(): void {
     if (!this.paused) return
@@ -1139,6 +1161,8 @@ export class Game implements InputTarget {
       let n = 0
       while (this.acc >= STEP && n < 48) { this.fixed(STEP); this.acc -= STEP; n++ }
       if (n >= 48) this.acc = 0
+      this.alpha = Math.min(1, this.acc / STEP)
+      this.present()
       this.update(dt)
     }
     this.overlay.etchFrame()
@@ -1146,6 +1170,8 @@ export class Game implements InputTarget {
   }
 
   private fixed(h: number): void {
+    this.stepNo++
+    this.runTPrev = this.runT
     this.waits.update(h)
     const R = this.route
     // ---- camera travel
@@ -1157,7 +1183,7 @@ export class Game implements InputTarget {
       this.flight.at(next, _p, _l)
       if (ent.isOpen || -_p.z < R.entranceS - 2.5 || _p.y > TUNNEL_H + 1) this.flightT = next
       this.cueFlight()
-      if (this.flightT >= this.flight.duration) { this.move = { kind: 'hold' }; this.camS = -this.view.camera.position.z; m.res() }
+      if (this.flightT >= this.flight.duration) { this.move = { kind: 'hold' }; this.camS = -_p.z; m.res() }
     } else if (m.kind === 'glide') {
       m.t += h
       const st = m.g.at(m.t)
@@ -1225,6 +1251,8 @@ export class Game implements InputTarget {
     for (const g of this.gates) if (!g.isOpen && Math.abs(g.s - this.camS) < 120) this.sim.solids.push(...g.solids)
     if (!this.demoGate.isOpen) this.sim.solids.push(...this.demoGate.solids)
     if (this.phase === 'warmup' || this.phase === 'practice') for (const o of [this.practice, ...this.warm]) this.sim.solids.push(...o.solids)
+    this.syncGravity()
+    this.chamberCues()
     this.sim.step(h)
     if (this.phase === 'warmup') {
       // a warm-up target the camera reaches still standing breaks against it: a bump, no balls lost
@@ -1286,6 +1314,7 @@ export class Game implements InputTarget {
     this.bend.update(-cam.position.z, Motion.reduced, 0)
     this.view.updateFov()
     cam.updateMatrixWorld()
+    this.recordPose(-cam.position.z, 0)
     // the drone's sound follows its speed
     if (this.drone && h > 0) {
       const sp = cam.position.distanceTo(_lastCam) / h
@@ -1294,8 +1323,9 @@ export class Game implements InputTarget {
     }
   }
 
-  /** first person: 1.7 m up, level, facing along the course; a bank into bends of at most 3 degrees and a pitch of at
-   *  most 2 (none with reduced motion); no head bob, no roll at a gate */
+  /** first person: 1.7 m up, facing along the course; a bank into bends within the run's limit (4-9 degrees) and a
+   *  pitch of at most 2; in the run's chamber the authored climb, S and roll (comfort or reduced motion: level, the
+   *  chamber turns instead). No head bob; level and still at every gate */
   private placeCamera(): void {
     const cam = this.view.camera
     let x = 0, y = EYE, pitch = 0, roll = 0
@@ -1310,11 +1340,86 @@ export class Game implements InputTarget {
       const a = (this.kick / 0.22) * 0.03, t = this.kick * 70
       x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.6; roll += Math.sin(t) * a * 0.4
     }
+    // the run's chamber: the climb to the centre line, the S, and the roll (comfort: half the climb, no roll)
+    const fp = this.flightPose()
+    const c = this.comfort ? 0.5 : 1
+    x += fp.x * c; y += fp.lift * c
+    if (!this.comfort) roll += fp.roll
     cam.position.set(x, y, -this.camS)
     this.bend.update(this.camS, Motion.reduced, this.bendAmt)
     cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)), this.bend.yaw, this.bend.roll + roll)
     this.view.updateFov()
     cam.updateMatrixWorld()
+    this.recordPose(this.camS, this.bendAmt)
+  }
+
+  /** the drone's authored pose in the live run's chamber (level everywhere else) */
+  private flightPose(): FlightPose {
+    const k = this.runIdx
+    const live = (this.phase === 'run' || this.phase === 'fail') && k >= 0 && k < this.route.runs.length
+    const ch = live ? this.route.runs[k].chamber : null
+    return poseAt(ch ? ch.m : NO_MANEUVER, ch ? this.runT - ch.t0 : -1)
+  }
+  /** gravity for this step: turned with the drone in a gravity chamber (in either camera mode), always 9.8 long */
+  private syncGravity(): void {
+    const a = this.flightPose().grav
+    gravityDir(a, _gd)
+    this.sim.gravity.set(_gd.x, _gd.y, _gd.z).multiplyScalar(GRAVITY)
+    this.shatter.gravity.copy(this.sim.gravity)
+  }
+  /** a chamber's sounds start with its motion (once per run pass) */
+  private chamberCues(): void {
+    const k = this.runIdx
+    if (this.phase !== 'run' || k < 0 || k >= this.route.runs.length) return
+    const ch = this.route.runs[k].chamber
+    if (!ch || this.cuedChamber === k) return
+    const w = this.runT - ch.t0 - ch.m.pad
+    if (w < 0 || w > 0.5) return
+    this.cuedChamber = k
+    const m = ch.m, dur = m.tin + m.hold + m.tout
+    if (m.gravity) this.music.gravityCharge(dur, 0.6 + 0.2 * (m.angle / Math.PI))
+    else if (m.kind === 'roll' || m.kind === 'rings') this.music.rollWind(dur, m.kind === 'roll' ? 1 : 0.6)
+  }
+
+  /** the camera as the simulation just placed it: the newest of the two poses frames are drawn between. A second
+   *  placement in the same step replaces it; a jump (a skip, a retry, a cut) is never drawn as motion */
+  private recordPose(s: number, amt: number): void {
+    const cam = this.view.camera, A = this.poseA, B = this.poseB
+    if (B.step !== this.stepNo) { A.p.copy(B.p); A.q.copy(B.q); A.s = B.s; A.amt = B.amt; B.step = this.stepNo }
+    B.p.copy(cam.position); B.q.copy(cam.quaternion); B.s = s; B.amt = amt
+    if (!this.poseReady || A.p.distanceToSquared(B.p) > 1 || Math.abs(A.s - B.s) > 1.5 || A.q.angleTo(B.q) > 0.25) {
+      A.p.copy(B.p); A.q.copy(B.q); A.s = B.s; A.amt = B.amt
+      this.runTPrev = this.runT
+      this.poseReady = true
+    }
+  }
+
+  /** draw this frame between the last two steps: the camera and the course's curve, and the run's moving hazards
+   *  (their colliders are put back exactly as the step left them) */
+  private present(): void {
+    if (!this.poseReady) return
+    const a = this.alpha, A = this.poseA, B = this.poseB, cam = this.view.camera
+    cam.position.lerpVectors(A.p, B.p, a)
+    cam.quaternion.slerpQuaternions(A.q, B.q, a)
+    this.bend.update(A.s + (B.s - A.s) * a, Motion.reduced, A.amt + (B.amt - A.amt) * a)
+    cam.updateMatrixWorld()
+    const k = this.runIdx
+    if ((this.phase !== 'run' && this.phase !== 'fail') || k < 0 || k >= this.runs.length || a >= 1) return
+    const t = this.runTPrev + (this.runT - this.runTPrev) * a
+    const rw = this.runs[k]
+    if (rw.from > this.camS + 220) return
+    let n = 0
+    const keep = (b: Box) => { const d = this.saved[n] ?? (this.saved[n] = {} as Box); copyBox(d, b); n++ }
+    const back = (b: Box) => { copyBox(b, this.saved[n]); n++ }
+    for (const o of rw.obstacles) {
+      n = 0
+      for (const u of o.units) { keep(u.box); keep(u.prev); keep(u.body) }
+      for (const b of o.solids) keep(b)
+      o.update(t)
+      n = 0
+      for (const u of o.units) { back(u.box); back(u.prev); back(u.body) }
+      for (const b of o.solids) back(b)
+    }
   }
 
   private update(dt: number): void {
@@ -1380,8 +1485,12 @@ export class Game implements InputTarget {
     }
     this.shatter.update(dt, cam.position.z, this.view.height * this.view.dpr / (2 * Math.tan((cam.fov * Math.PI) / 360)))
     this.reward.update(dt, Motion.reduced)
+    {
+      const k = this.phase === 'run' || this.phase === 'fail' ? this.runIdx : -1
+      this.chambers.update(k, this.runTPrev + (this.runT - this.runTPrev) * this.alpha, this.waits.t, this.comfort)
+    }
     this.ballView.begin()
-    for (const b of this.sim.balls) this.ballView.add(b.p, b.v, b.pulse)
+    for (const b of this.sim.balls) this.ballView.add(b, this.alpha)
     this.ballView.end(dt, cam.position.z)
     if (this.rules && this.phase === 'run') {
       const run = this.route.runs[this.runIdx]
@@ -1469,4 +1578,7 @@ function glowTexture(): THREE.Texture {
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _lastCam = new THREE.Vector3()
 /** the aim's look-ahead box (written by Obstacle.boxAt) */
 const _lead = {} as Box
-const _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)
+const _gd = { x: 0, y: -1, z: 0 }, _camUp = new THREE.Vector3()
+/** a chamber that never starts (the pose outside every chamber) */
+const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, pad: 0, gravity: false, lift: 0, sway: 0 } as const
+const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

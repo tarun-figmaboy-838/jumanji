@@ -181,7 +181,7 @@ export class Materials {
       uSkyHor: { value: new THREE.Color('#F1F7FF') },
       uSun: { value: new THREE.Color('#FFF4E0') },
     }
-    this.ball = new THREE.MeshStandardMaterial({ color: '#F1FAFF', metalness: 1, roughness: 0.06, emissive: new THREE.Color('#2A3A50'), emissiveIntensity: 0.25, envMapIntensity: 1.6 })
+    this.ball = new THREE.MeshStandardMaterial({ color: '#F1FAFF', metalness: 1, roughness: 0.06, emissive: new THREE.Color('#4A6C94'), emissiveIntensity: 0.42, envMapIntensity: 1.9 })
     this.ballPulse = new THREE.MeshStandardMaterial({ color: '#D8D2FF', metalness: 0.9, roughness: 0.12, emissive: new THREE.Color('#8C7CFF'), emissiveIntensity: 0.6, envMapIntensity: 1.4 })
     this.shard = new THREE.MeshStandardMaterial({ color: '#B4F0F6', metalness: 0.28, roughness: 0.04, envMapIntensity: 1.5, transparent: true, opacity: 1, vertexColors: true, depthWrite: false, side: THREE.DoubleSide })
     this.disk = new THREE.MeshStandardMaterial({ color: '#0F2C52', metalness: 0.35, roughness: 0.32 })

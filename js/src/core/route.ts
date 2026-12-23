@@ -6,6 +6,7 @@
 // crossingSec stands at v x crossingSec past that plane. The next gate's wall is at v x (T - 0.4) + 4.85 m: speed eases
 // v -> 0 with a symmetric smoothstep over the last 0.8 s (covering 0.4 v), leaving the camera 4.85 m before the wall.
 import type { Levels, RunData, ObstacleData, CrystalData, BoostData } from './data.ts'
+import { MANEUVERS, chamberSec, type Maneuver } from './maneuvers.ts'
 
 export const EYE = 1.7
 export const GATE_STOP = 4.85
@@ -74,9 +75,12 @@ export const passSeconds = (v: number, accel = ACCEL_SEC): number => accel + (GA
 export interface PlacedObstacle extends ObstacleData { id: string; s: number; run: number; unitIds: string[] }
 export interface PlacedCrystal extends CrystalData { s: number; run: number }
 export interface PlacedBoost extends BoostData { id: string; s: number; run: number }
+/** a run's hazard-free chamber (see maneuvers.ts): run seconds t0..t1, course metres s0..s1 */
+export interface Chamber { m: Maneuver; t0: number; t1: number; s0: number; s1: number }
 export interface RunLayout {
   index: number; data: RunData; gateS: number; v: number; T: number; stopS: number; nextGateS: number
   obstacles: PlacedObstacle[]; crystals: PlacedCrystal[]; boost: PlacedBoost | null
+  chamber: Chamber | null
 }
 export interface RouteLayout {
   /** the entrance wall in the facility hall (opens free; no target, no cost) */
@@ -185,19 +189,25 @@ export function buildRoute(levels: Levels): RouteLayout {
   const gateS: number[] = [82] // a warm-up stretch after the demo gate (28 m) before Gate 1
   const runs: RunLayout[] = []
   levels.runs.forEach((data, i) => {
-    const g = gateS[i], v = data.speedMps, T = data.durationSec
+    // the run's chamber is inserted at m.at: everything after it moves on by the chamber's length
+    const m = MANEUVERS[i] ?? null
+    const C = m ? chamberSec(m) : 0
+    const shift = (sec: number) => (m && sec > m.at ? sec + C : sec)
+    const g = gateS[i], v = data.speedMps, T = data.durationSec + C
     const at = (sec: number) => g + v * sec
     const count: Record<string, number> = {}
     const obstacles = data.obstacles.map((o): PlacedObstacle => {
       count[o.code] = (count[o.code] ?? 0) + 1
       const id = data.id + o.code + count[o.code]
       const unitIds = o.kind === 'hub' ? [id + 'a', id + 'b'] : [id]
-      return { ...o, id, s: at(o.crossingSec), run: i, unitIds }
+      const sec = shift(o.crossingSec)
+      return { ...o, crossingSec: sec, id, s: at(sec), run: i, unitIds }
     })
-    const crystals = data.crystals.map((c): PlacedCrystal => ({ ...c, s: at(c.crossingSec), run: i }))
-    const boost = data.boost ? { ...data.boost, id: data.id + 'B', s: at(data.boost.crossingSec), run: i } : null
+    const crystals = data.crystals.map((c): PlacedCrystal => { const sec = shift(c.crossingSec); return { ...c, crossingSec: sec, s: at(sec), run: i } })
+    const boost = data.boost ? { ...data.boost, crossingSec: shift(data.boost.crossingSec), id: data.id + 'B', s: at(shift(data.boost.crossingSec)), run: i } : null
+    const chamber = m ? { m, t0: m.at, t1: m.at + C, s0: at(m.at), s1: at(m.at + C) } : null
     const nextGateS = g + v * (T - 0.4) + GATE_STOP
-    runs.push({ index: i, data, gateS: g, v, T, stopS: g + runDistance(T, v, T), nextGateS, obstacles, crystals, boost })
+    runs.push({ index: i, data, gateS: g, v, T, stopS: g + runDistance(T, v, T), nextGateS, obstacles, crystals, boost, chamber })
     gateS.push(nextGateS)
   })
   const g8 = gateS[7]

@@ -375,6 +375,41 @@ export class Music {
     this.bell(pan < 0 ? 90 : 93, t + 0.03, 0.03, 1.8)
   }
 
+  // ---------- the chambers ----------
+  /** gravity charging as a chamber turns: a low energy pulse swelling under a rising wash of air (dur s) */
+  gravityCharge(dur: number, gain = 1): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const o = ctx.createOscillator(); o.type = 'sine'
+    o.frequency.setValueAtTime(38, t); o.frequency.linearRampToValueAtTime(62, t + dur * 0.6); o.frequency.linearRampToValueAtTime(44, t + dur)
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 3.2
+    const lg = ctx.createGain(); lg.gain.value = 0.08 * gain
+    const og = ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.22 * gain, t + dur * 0.35); og.gain.linearRampToValueAtTime(0, t + dur)
+    lfo.connect(lg).connect(og.gain)
+    const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(1800, t + dur * 0.6); bp.frequency.exponentialRampToValueAtTime(500, t + dur)
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.09 * gain, t + dur * 0.4); ng.gain.linearRampToValueAtTime(0, t + dur)
+    o.connect(og).connect(bus); n.connect(bp).connect(ng).connect(bus)
+    o.start(t); lfo.start(t); n.start(t)
+    o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05); n.stop(t + dur + 0.05)
+    o.onended = () => { for (const x of [o, lfo, lg, og, n, bp, ng]) x.disconnect() }
+  }
+  /** the air past the drone as it rolls: a long swell of wind panned round the turn (dur s) */
+  rollWind(dur: number, gain = 1): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9
+    bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(1500, t + dur * 0.5); bp.frequency.exponentialRampToValueAtTime(600, t + dur)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 * gain, t + dur * 0.5); g.gain.linearRampToValueAtTime(0, t + dur)
+    const p = ctx.createStereoPanner()
+    p.pan.setValueAtTime(-0.6, t); p.pan.linearRampToValueAtTime(0.6, t + dur * 0.5); p.pan.linearRampToValueAtTime(-0.2, t + dur)
+    n.connect(bp).connect(g).connect(p).connect(bus)
+    n.start(t); n.stop(t + dur + 0.05)
+    n.onended = () => { for (const x of [n, bp, g, p]) x.disconnect() }
+  }
+
   // ---------- gate mechanics (each phase of a release has its own sound) ----------
   /** latch: a short metallic clack with a low knock; servo: the keys sinking; trace: the light running into the
    *  latches; shimmer: the crystal wall's tiles leaving (dur s, rising or falling); settle: the last tile gone */

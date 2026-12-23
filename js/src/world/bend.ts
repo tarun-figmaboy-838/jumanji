@@ -65,8 +65,13 @@ gl_Position = projectionMatrix * mvPosition;
 
 interface Turn { a: number; b: number; kx: number; ky: number }
 
-/** the camera's limits on a bend (the brief): bank at most 3 degrees, pitch at most 2 */
-export const MAX_BANK = 0.052
+/** each run's bank limit into a bend (rad): Run 01 a gentle 4 degrees, Run 02's S-bends 9, then 6, the last run 5.
+ *  Comfort mode keeps every bank within COMFORT_BANK (a near-level horizon) */
+export const BANK_LIMITS = [4, 9, 6, 6, 6, 6, 5].map(d => (d * Math.PI) / 180)
+export const MAX_BANK = Math.max(...BANK_LIMITS)
+export const COMFORT_BANK = (1.5 * Math.PI) / 180
+/** bank per unit of curvature (rad per 1/m): the S-bends' 0.0085 /m leans about 9 degrees */
+const BANK_GAIN = 18.5
 export const MAX_PITCH = 0.0349
 /** the highest a crest lifts the road (m) */
 export const MAX_CREST = 0.35
@@ -75,7 +80,7 @@ export const MAX_CREST = 0.35
  *  lateral turns [from, to, curvature 1/m] and crests [from, to, height m]. Run 01: straight with one shallow rise;
  *  Run 02: an S-bend; Run 07: level and straight (a level horizon to the last gate) */
 const COURSE: { turns: [number, number, number][]; crests: [number, number, number][] }[] = [
-  { turns: [], crests: [[0.22, 0.78, 0.3]] },
+  { turns: [[0.08, 0.3, -0.0036], [0.62, 0.86, 0.0036]], crests: [[0.22, 0.78, 0.3]] },
   { turns: [[0.12, 0.44, -0.0085], [0.5, 0.82, 0.0085]], crests: [] },
   { turns: [[0.18, 0.66, 0.0065]], crests: [[0.6, 0.95, 0.22]] },
   { turns: [[0.1, 0.42, -0.0075], [0.55, 0.88, 0.006]], crests: [] },
@@ -114,20 +119,45 @@ export class Bend {
   private near: Turn[] = []
   private lastS = NaN
   private lastScale = NaN
+  private lastComfort = false
+  /** each run's span (gate to next gate) and bank limit */
+  private spans: { a: number; b: number; bank: number }[] = []
+  /** comfort mode: a near-level horizon in every bend */
+  comfort = false
 
   constructor(route: RouteLayout) {
-    // straight over every gate stop, gate and the first 8 m past it; each run's own turns and crests in between
+    // straight over every gate stop, gate and the first 8 m past it, and through each run's chamber (its rotations
+    // turn about a straight axis); each run's own turns and crests in the free stretches in between
     route.runs.forEach((r, i) => {
-      const a = r.gateS + 8, b = r.nextGateS - 16, L = b - a
+      this.spans.push({ a: r.gateS, b: r.nextGateS, bank: BANK_LIMITS[i % BANK_LIMITS.length] })
+      const a = r.gateS + 8, b = r.nextGateS - 16
+      // the chamber, with 6 m of straight either side, is cut out of the free stretch: fractions map onto what is left
+      const cut = r.chamber ? [r.chamber.s0 - 6, r.chamber.s1 + 6] : [b, b]
+      const c0 = Math.max(a, Math.min(b, cut[0])), c1 = Math.max(c0, Math.min(b, cut[1]))
+      const L = b - a - (c1 - c0)
       if (L < 12) return
-      const c = COURSE[i % COURSE.length]
-      for (const [f0, f1, k] of c.turns) this.turns.push({ a: a + L * f0, b: a + L * f1, kx: k, ky: 0 })
-      for (const [f0, f1, hgt] of c.crests) {
-        const ca = a + L * f0, cl = L * (f1 - f0), q = cl / 4
+      const map = (f: number) => { const d = a + L * f; return d <= c0 ? d : d + (c1 - c0) }
+      /** a window [f0, f1] kept on one side of the cut (the side with more of it) */
+      const place = (f0: number, f1: number): [number, number] => {
+        let x0 = map(f0), x1 = map(f1)
+        if (x0 < c0 && x1 > c1) { if (c0 - x0 >= x1 - c1) x1 = c0; else x0 = c1 }
+        else if (x0 < c0 && x1 > c0) x1 = c0
+        return [x0, x1]
+      }
+      const cc = COURSE[i % COURSE.length]
+      for (const [f0, f1, k] of cc.turns) { const [x0, x1] = place(f0, f1); if (x1 - x0 > 8) this.turns.push({ a: x0, b: x1, kx: k, ky: 0 }) }
+      for (const [f0, f1, hgt] of cc.crests) {
+        const [ca, ce] = place(f0, f1), cl = ce - ca, q = cl / 4
+        if (cl < 12) continue
         const k = Math.min(hgt, MAX_CREST) / crestPeak(cl)
         this.turns.push({ a: ca, b: ca + q, kx: 0, ky: k }, { a: ca + q, b: ca + 3 * q, kx: 0, ky: -k }, { a: ca + 3 * q, b: ca + cl, kx: 0, ky: k })
       }
     })
+  }
+  /** the bank limit where the camera is (the run it is in; level outside the runs) */
+  private bankAt(s: number): number {
+    for (const sp of this.spans) if (s >= sp.a && s < sp.b) return this.comfort ? Math.min(sp.bank, COMFORT_BANK) : sp.bank
+    return this.comfort ? COMFORT_BANK : BANK_LIMITS[0]
   }
 
   /** kappa over the given turns, into this.kx / this.ky (no allocation) */
@@ -146,8 +176,8 @@ export class Bend {
    *  whole curve (0 = a straight course: the opening flight sees the tunnel from outside) */
   update(s: number, reduced: boolean, amount = 1): void {
     const scale = (reduced ? 0.6 : 1) * amount
-    if (s === this.lastS && scale === this.lastScale) return
-    this.lastS = s; this.lastScale = scale
+    if (s === this.lastS && scale === this.lastScale && this.comfort === this.lastComfort) return
+    this.lastS = s; this.lastScale = scale; this.lastComfort = this.comfort
     this.scale = scale
     const h = 0.5, n = this.ox.length, end = s + n * h
     const near = this.near
@@ -163,8 +193,9 @@ export class Bend {
     }
     for (let j = 0; j < N; j++) { const i = Math.min(n - 1, (j * STEP) / h); table[j * 2] = this.ox[i]; table[j * 2 + 1] = this.oy[i] }
     this.kappaInto(s, near)
-    // the drone banks gently into a bend (at most 3 degrees; none with reduced motion: a level horizon)
-    this.roll = reduced ? 0 : Math.max(-MAX_BANK, Math.min(MAX_BANK, -this.kx * 5.5))
+    // the drone banks into a bend (within its run's limit; none with reduced motion: a level horizon)
+    const lim = this.bankAt(s)
+    this.roll = reduced ? 0 : Math.max(-lim, Math.min(lim, -this.kx * BANK_GAIN))
     const look = 10
     this.yaw = -Math.atan2(this.at(look, 0), look) * 0.45
     this.pitch = reduced ? 0 : Math.max(-MAX_PITCH, Math.min(MAX_PITCH, Math.atan2(this.at(look, 1), look) * 0.35))

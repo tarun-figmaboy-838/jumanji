@@ -28,6 +28,8 @@ const SHARD_ALPHA = 0.5
 /** shards are thin, whatever the sheet's thickness (m, half) */
 const SHARD_HALF = 0.018
 const GRAV = 9.8
+/** the tunnel's roof (m): a floor when gravity is inverted */
+const ROOF = 5.2
 
 const enum St { Wait, Fly, Skid, Rest, Gone }
 
@@ -79,6 +81,8 @@ export class Shatter {
   reduced = false
   /** is there deck under (x, z)? (the simulation's test) */
   deck: (x: number, z: number) => boolean = () => true
+  /** gravity (the simulation's vector: it turns in a gravity chamber) */
+  gravity = new THREE.Vector3(0, -GRAV, 0)
   private rnd = mulberry32(99)
   private sparks: Sparks
   private flashes: { s: THREE.Sprite; t: number; size: number }[] = []
@@ -291,7 +295,13 @@ export class Shatter {
       if (s.lineMat.opacity <= 0) s.lines.visible = false
       if (s.t >= s.swapAt) {
         let moved = false, settled = true
+        // gravity turned away from where a piece lies: it is pulled off toward the new floor
+        const down = this.gravity.y < -GRAV * 0.7
         for (const f of s.frags) {
+          if (f.st === St.Rest || f.st === St.Skid) {
+            const onDeck = f.pos.y < 0.5
+            if ((onDeck && !down) || (!onDeck && down)) f.st = St.Fly
+          }
           if (f.st === St.Gone || f.st === St.Rest) continue
           settled = false
           if (f.st === St.Wait) { if (s.t < f.release) continue; f.st = St.Fly }
@@ -322,12 +332,17 @@ export class Shatter {
   }
 
   private fly(f: Frag, dt: number): void {
-    f.vel.y -= GRAV * dt
+    const g = this.gravity
+    f.vel.addScaledVector(g, dt)
     f.pos.addScaledVector(f.vel, dt)
     const a = f.spin.length() * dt
     if (a > 0) { _q.setFromAxisAngle(_n.copy(f.spin).normalize(), a); f.q.premultiply(_q) }
-    // the tunnel's walls turn a piece back
-    if (Math.abs(f.pos.x) > DECK_HALF - 0.05 && Math.sign(f.vel.x) === Math.sign(f.pos.x)) f.vel.x *= -0.3
+    // the tunnel's walls turn a piece back; in a gravity chamber the wall or the roof gravity points at is a floor
+    if (Math.abs(f.pos.x) > DECK_HALF - 0.05 && Math.sign(f.vel.x) === Math.sign(f.pos.x)) {
+      if (g.x * f.pos.x > GRAV * 0.5) { f.pos.x = Math.sign(f.pos.x) * (DECK_HALF - 0.05); f.vel.set(0, 0, 0); f.spin.multiplyScalar(0.2); f.st = St.Rest; return }
+      f.vel.x *= -0.3
+    }
+    if (g.y > GRAV * 0.5 && f.pos.y > ROOF - 0.05) { f.pos.y = ROOF - 0.05; f.vel.set(0, 0, 0); f.st = St.Rest; return }
     if (f.pos.y >= f.rest) return
     if (f.pos.y > -0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
       f.pos.y = f.rest

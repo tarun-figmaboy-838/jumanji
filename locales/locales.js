@@ -88,6 +88,8 @@ window.I18N_DATA = {
   "voiceOff": "Voice: off",
   "motionFull": "Motion: full",
   "motionReduced": "Motion: reduced",
+  "cameraCinematic": "Camera: cinematic",
+  "cameraComfort": "Camera: comfort",
   "btnStartOver": "Start over",
   "confirmStartOver": "Start again from the beginning? Unlocked gates will be cleared.",
   "btnConfirmStartOver": "Yes, start over",

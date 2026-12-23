@@ -14,7 +14,8 @@ import { fracture } from '../../js/src/game/fracture.ts'
 import { composeRuns, PLAN, FIRST, TAIL } from '../../js/src/core/runs.ts'
 import { axisBox, zBox, sweepBox, sweepSphere, sphereBox, sweepMoving } from '../../js/src/game/collide.ts'
 import { STEP, BALL_R, LAUNCH_SPEED, GRAVITY } from '../../js/src/game/sim.ts'
-import { Bend, MAX_BANK, MAX_PITCH, MAX_CREST } from '../../js/src/world/bend.ts'
+import { Bend, MAX_BANK, MAX_PITCH, MAX_CREST, BANK_LIMITS, COMFORT_BANK } from '../../js/src/world/bend.ts'
+import { MANEUVERS, poseAt, chamberSec, motionSec, gravityDir } from '../../js/src/core/maneuvers.ts'
 import { GateWall, profileAt } from '../../js/src/world/gateWall.ts'
 import { buildObstacle } from '../../js/src/world/obstacles.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
@@ -238,15 +239,23 @@ test('crystal walls open in the brief’s times, one way (no rebound), and never
 })
 
 // ---------------------------------------------------------------- the course's bend
-test('bend limits: bank <= 3 degrees, pitch <= 2 degrees, crests <= 0.35 m, a level horizon with reduced motion, straight at every gate', () => {
+test("bend limits: each run's bank limit (4-9 degrees; 1.5 in comfort), pitch <= 2 degrees, crests <= 0.35 m, a level horizon with reduced motion, straight at every gate and through every chamber", () => {
   const b = new Bend(R)
-  assert(MAX_BANK <= 3 * Math.PI / 180 + 1e-9 && MAX_PITCH <= 2 * Math.PI / 180 + 1e-9 && MAX_CREST <= 0.35)
+  assert(MAX_BANK <= 9 * Math.PI / 180 + 1e-9 && MAX_PITCH <= 2 * Math.PI / 180 + 1e-9 && MAX_CREST <= 0.35)
+  assert.equal(BANK_LIMITS.length, 7)
+  let peak2 = 0
   for (let s = R.gateS[0]; s < R.gateS[7]; s += 0.5) {
-    b.update(s, false)
-    assert(Math.abs(b.roll) <= MAX_BANK + 1e-12 && Math.abs(b.pitch) <= MAX_PITCH + 1e-12)
-    b.update(s, true)
+    const k = R.runs.findIndex(r => s >= r.gateS && s < r.nextGateS)
+    b.comfort = false; b.update(s, false)
+    assert(Math.abs(b.roll) <= BANK_LIMITS[k] + 1e-12 && Math.abs(b.pitch) <= MAX_PITCH + 1e-12)
+    if (k === 1) peak2 = Math.max(peak2, Math.abs(b.roll))
+    b.comfort = true; b.update(s, false)
+    assert(Math.abs(b.roll) <= COMFORT_BANK + 1e-12)
+    b.comfort = false; b.update(s, true)
     assert.equal(b.roll, 0); assert.equal(b.pitch, 0)
   }
+  assert(peak2 >= 5 * Math.PI / 180, 'Run 02 banks 5-9 degrees into its S-bends: ' + (peak2 * 180 / Math.PI).toFixed(1))
+  for (const r of R.runs) if (r.chamber) for (const t of b.list) assert(t.b <= r.chamber.s0 - 5.9 || t.a >= r.chamber.s1 + 5.9, 'a bend in the chamber of ' + r.data.id)
   for (const t of b.list) if (t.ky > 0 || t.ky < 0) { /* crests checked below */ }
   // each crest's rise, measured from its foot (the offset table integrates the curvature as the shader does)
   const crests = b.list.filter(t => t.ky !== 0)
@@ -259,6 +268,58 @@ test('bend limits: bank <= 3 degrees, pitch <= 2 degrees, crests <= 0.35 m, a le
   }
   // no curvature over a gate stop, the gate and the first metres past it
   for (const g of R.gateS) for (const t of b.list) assert(t.b <= g - GATE_STOP - 1 || t.a >= g + 6, 'bend at gate ' + g)
+})
+
+// ---------------------------------------------------------------- the chambers: rotations and gravity
+test('every run has one hazard-free chamber between two obstacle groups, the run lengthened to fit it', () => {
+  R.runs.forEach((r, k) => {
+    const c = r.chamber
+    assert(c, r.data.id + ' chamber')
+    near(r.T, levels.runs[k].durationSec + chamberSec(c.m), 1e-9)
+    near(c.t1 - c.t0, chamberSec(c.m), 1e-9)
+    // no crossing inside the chamber or within 1 s of it; moving hazards stand only at their own crossings
+    for (const o of r.obstacles) assert(o.crossingSec <= c.t0 - 1 || o.crossingSec >= c.t1 + 1, `${o.id} at ${o.crossingSec} near the chamber ${c.t0}-${c.t1}`)
+    assert(c.t0 > 3 && c.t1 < r.T - 3, r.data.id + ' chamber inside the run')
+    // the order of the obstacles is unchanged
+    assert.deepEqual(r.obstacles.map(o => o.code).join(''), levels.runs[k].obstacles.map(o => o.code).join(''))
+  })
+})
+test('rotation timings: 45 in 1.5-2 s, 90 in 2-3 s, 180 in 3-4 s, a full 360 roll in 5-6 s; the roll really turns a full circle', () => {
+  const by = k => MANEUVERS.find(m => m.kind === k)
+  const tilt = by('tilt'), side = by('side'), inv = by('invert'), roll = by('roll')
+  near(tilt.angle, Math.PI / 4); assert(tilt.tin >= 1.5 && tilt.tin <= 2 && tilt.tout >= 1.5 && tilt.tout <= 2)
+  near(side.angle, Math.PI / 2); assert(side.tin >= 2 && side.tin <= 3 && side.tout >= 2 && side.tout <= 3)
+  near(inv.angle, Math.PI); assert(inv.tin >= 3 && inv.tin <= 4 && inv.tout >= 3 && inv.tout <= 4)
+  near(roll.angle, 2 * Math.PI); assert(motionSec(roll) >= 5 && motionSec(roll) <= 6)
+  // explicit roll angle: monotonic through the whole turn, reaching 2 pi (no shortest-path shortcut)
+  let prev = -1
+  for (let u = 0; u < chamberSec(roll); u += 0.01) { const a = poseAt(roll, u).roll; assert(a >= prev - 1e-9); prev = a }
+  near(poseAt(roll, roll.pad + motionSec(roll) - 1e-6).roll, 2 * Math.PI, 1e-4)
+  // a barrel roll never turns gravity
+  for (let u = 0; u <= chamberSec(roll); u += 0.05) assert.equal(poseAt(roll, u).grav, 0)
+})
+test('every rotation is smooth (no jump in angle or angular speed) and back to level, at rest height, at both ends', () => {
+  for (const m of MANEUVERS) {
+    const C = chamberSec(m), h = 0.002
+    let p0 = poseAt(m, 0).roll, w0 = 0
+    for (let u = h; u <= C; u += h) {
+      const p = poseAt(m, u).roll
+      let d = p - p0
+      d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)) // the same attitude: a full turn is no jump
+      const w = d / h
+      assert(Math.abs(w - w0) < 0.05, `${m.kind} angular speed jumps at ${u.toFixed(3)}`)
+      p0 = p; w0 = w
+    }
+    for (const u of [0, C]) { const p = poseAt(m, u); assert.equal(p.lift, 0); assert.equal(p.x, 0); near(p.roll % (2 * Math.PI), 0, 1e-9); assert.equal(p.grav, 0) }
+  }
+})
+test('gravity: turned, never shortened (9.8 m/s^2 through every angle, never zero in the inversion); a ball falls toward the new floor', () => {
+  const g = { x: 0, y: 0, z: 0 }
+  for (let a = 0; a <= Math.PI * 2; a += 0.01) { gravityDir(a, g); near(Math.hypot(g.x, g.y, g.z), 1, 1e-12) }
+  const inv = MANEUVERS.find(m => m.kind === 'invert')
+  for (let u = 0; u <= chamberSec(inv); u += 0.01) { gravityDir(poseAt(inv, u).grav, g); assert(Math.hypot(g.x, g.y) > 0.999) }
+  gravityDir(Math.PI / 2, g); near(g.x, 1, 1e-12); near(g.y, 0, 1e-12) // sideways: toward the right wall
+  gravityDir(Math.PI, g); near(g.y, 1, 1e-12)                          // inverted: toward the roof
 })
 
 // ---------------------------------------------------------------- diagrams

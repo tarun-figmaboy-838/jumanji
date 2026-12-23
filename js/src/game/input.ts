@@ -62,10 +62,11 @@ export class Input {
       if (k === ' ' && this.held && !this.pointers.size) { this.held = false; this.game.release() }
       return
     }
-    if (k === 'p' || k === 'P' || k === 'Escape') { e.preventDefault(); this.game.togglePause(); return }
+    // a held key pauses once (auto-repeat never toggles it back and forth)
+    if (k === 'p' || k === 'P' || k === 'Escape') { e.preventDefault(); if (!e.repeat) this.game.togglePause(); return }
     if (onButton && (k === ' ' || k === 'Enter')) return
     if (k === '1' || k === '2' || k === '3') { if (!e.repeat) this.game.answer(+k - 1); return } // a held key answers once
-    if (k === 'b' || k === 'B') { this.game.useBoost(); return }
+    if (k === 'b' || k === 'B') { if (!e.repeat) this.game.useBoost(); return }
     if (k.startsWith('Arrow')) {
       if (!this.game.keyboardAimAllowed()) return
       e.preventDefault()
@@ -89,6 +90,8 @@ export class Input {
   update(dt: number): void {
     if (!this.kb.on) return
     if (!this.game.keyboardAimAllowed()) { this.reticle.hidden = true; return }
+    // back after a gate, a pause or a cut: the keyboard player's reticle returns where it was
+    if (this.reticle.hidden) this.reticle.hidden = false
     const v = 520 * dt
     if (this.keys.has('ArrowLeft')) this.kb.x -= v
     if (this.keys.has('ArrowRight')) this.kb.x += v

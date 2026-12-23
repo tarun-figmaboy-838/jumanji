@@ -58,7 +58,9 @@ export class Screens {
   }
   close(panel: HTMLElement): void { if (!panel.hidden) void exit(panel, { hide: true, dur: 0.12 }) }
   closeNow(panel: HTMLElement): void { gsap.killTweensOf(panel); panel.hidden = true; panel.style.opacity = '' }
-  setPauseLabels(sound: boolean, voice: boolean, reduced: boolean): void {
+  setPauseLabels(sound: boolean, voice: boolean, reduced: boolean, comfort: boolean): void {
+    $('btn-camera').textContent = T(comfort ? 'cameraComfort' : 'cameraCinematic')
+    $('btn-camera').setAttribute('aria-pressed', String(comfort))
     $('btn-sound').textContent = T(sound ? 'soundOn' : 'soundOff')
     $('btn-voice-toggle').textContent = T(voice ? 'voiceOn' : 'voiceOff')
     $('btn-motion').textContent = T(reduced ? 'motionReduced' : 'motionFull')

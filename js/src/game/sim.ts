@@ -1,5 +1,5 @@
-// Projectile flight at a fixed 1/120 s step. Every ball is a 0.075 m sphere launched at 34 m/s under 9.8 m/s²
-// gravity. Each step sweeps the ball against intact glass (oriented boxes, swept in their own moving frame), opaque solids and the
+// Projectile flight at a fixed 1/120 s step. Every ball is a 0.075 m sphere launched at 34 m/s under 9.8 m/s² (a vector:
+// it turns in the gravity chambers). Each step sweeps the ball against intact glass (oriented boxes, swept in their own moving frame), opaque solids and the
 // deck; the earliest contact wins. Crystals and boost rings are pierced: everything touched before the first
 // blocking contact counts once. Glass is marked broken the moment it is touched, before any effect plays. A ball
 // that has not stopped is removed after 1.8 s of flight. Guided balls (gate switches, the practice throw) follow a
@@ -27,7 +27,13 @@ export interface Ball {
   guide: Guide | null
   dead: boolean
   glassHits: number
+  /** its true positions at the last TRAIL_N steps, newest first (x, y, z): the render interpolates from the newest and
+   *  the trail is drawn through them */
+  trail: Float32Array
+  nTrail: number
 }
+/** steps of position history kept per ball */
+export const TRAIL_N = 5
 export interface SimHooks<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   /** the ball met this glass at `at` (world) and `local` (the part's own u, v, w at contact). 'miss': it met an empty
    *  corner of the part's box and flies on; otherwise the glass broke (consumed once) and the ball goes on, slowed */
@@ -39,6 +45,8 @@ export interface SimHooks<U extends SimUnit, C extends SimPickup, R extends SimR
 
 export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   balls: Ball[] = []
+  /** gravity (m/s^2): straight down, except in a gravity chamber, where it turns with the drone (always 9.8 long) */
+  gravity = new THREE.Vector3(0, -GRAVITY, 0)
   units: U[] = []
   crystals: C[] = []
   rings: R[] = []
@@ -55,8 +63,8 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   constructor(hooks: SimHooks<U, C, R>) { this.hooks = hooks }
 
   private take(): Ball {
-    const b = this.pool.pop() ?? { p: new THREE.Vector3(), v: new THREE.Vector3(), age: 0, pulse: false, guide: null, dead: false, glassHits: 0 }
-    b.age = 0; b.pulse = false; b.guide = null; b.dead = false; b.glassHits = 0
+    const b = this.pool.pop() ?? { p: new THREE.Vector3(), v: new THREE.Vector3(), age: 0, pulse: false, guide: null, dead: false, glassHits: 0, trail: new Float32Array(TRAIL_N * 3), nTrail: 0 }
+    b.age = 0; b.pulse = false; b.guide = null; b.dead = false; b.glassHits = 0; b.nTrail = 0
     this.balls.push(b)
     return b
   }
@@ -83,6 +91,10 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     for (const b of this.balls) {
       if (b.dead) continue
       b.age += h
+      // remember where it was before this step (for the render's interpolation and the trail; never read back here)
+      b.trail.copyWithin(3, 0, (TRAIL_N - 1) * 3)
+      b.trail[0] = b.p.x; b.trail[1] = b.p.y; b.trail[2] = b.p.z
+      b.nTrail = Math.min(TRAIL_N, b.nTrail + 1)
       if (b.guide) { this.stepGuide(b, h); continue }
       if (b.age > MAX_FLIGHT || b.p.y < -8) { if (b.p.y > -8) this.onExpire?.(b.p, b.v); b.dead = true; continue }
       this.stepFree(b, h)
@@ -109,8 +121,8 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
   }
 
   private stepFree(b: Ball, h: number): void {
-    const p0 = b.p, v = b.v
-    const p1 = _p1.set(p0.x + v.x * h, p0.y + v.y * h - 0.5 * GRAVITY * h * h, p0.z + v.z * h)
+    const p0 = b.p, v = b.v, g = this.gravity
+    const p1 = _p1.set(p0.x + v.x * h + 0.5 * g.x * h * h, p0.y + v.y * h + 0.5 * g.y * h * h, p0.z + v.z * h + 0.5 * g.z * h * h)
     // earliest blocking contact
     let tBest = 2, kind = 0, nx = 0, ny = 0, nz = 0
     let unit: U | null = null
@@ -160,13 +172,13 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
     }
     if (kind === 0) {
       p0.copy(p1)
-      v.y -= GRAVITY * h
+      v.addScaledVector(g, h)
       return
     }
     // move to the contact
     const t = Math.max(0, tBest)
     p0.set(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t, p0.z + (p1.z - p0.z) * t)
-    v.y -= GRAVITY * h * t
+    v.addScaledVector(g, h * t)
     if (kind === 1 && unit) {
       unit.intact = false // resolved before any effect
       _d.copy(v).normalize()
@@ -177,7 +189,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
         unit.intact = true
         b.glassHits--
         p0.copy(_p1)
-        v.y -= GRAVITY * h * (1 - t)
+        v.addScaledVector(g, h * (1 - t))
         return
       }
       b.pulse = false

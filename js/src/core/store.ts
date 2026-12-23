@@ -3,11 +3,12 @@
 
 const KEY = 'prismBreak.v1'
 
-export interface Prefs { sound: boolean; voice: boolean; reducedMotion: boolean | null }
+/** comfort: a level camera (the chambers turn round it instead of the drone rolling) */
+export interface Prefs { sound: boolean; voice: boolean; reducedMotion: boolean | null; comfort: boolean }
 interface Saved { prefs: Prefs; best: number }
 
 function read(): Saved {
-  const base: Saved = { prefs: { sound: true, voice: true, reducedMotion: null }, best: 0 }
+  const base: Saved = { prefs: { sound: true, voice: true, reducedMotion: null, comfort: false }, best: 0 }
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return base
@@ -16,6 +17,7 @@ function read(): Saved {
       base.prefs.sound = d.prefs.sound !== false
       base.prefs.voice = d.prefs.voice !== false
       base.prefs.reducedMotion = typeof d.prefs.reducedMotion === 'boolean' ? d.prefs.reducedMotion : null
+      base.prefs.comfort = d.prefs.comfort === true
     }
     if (typeof d.best === 'number' && Number.isFinite(d.best) && d.best >= 0) base.best = d.best
   } catch { /* private mode or bad JSON: defaults */ }
