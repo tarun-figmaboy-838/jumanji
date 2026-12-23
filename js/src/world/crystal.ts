@@ -94,3 +94,23 @@ export function solidCrystal(color: string, tint = 0.75, vertexColors = false): 
   m.customProgramCacheKey = () => `solidCrystal:${t}`
   return m
 }
+
+/** the title prism: the same solid crystal (never see-through), deep sapphire to ice-white facets from the matcap,
+ *  with a soft light sweep across each facet (deeper at one corner, bright at the other): cut glass, not flat paint */
+export function prismCrystal(): THREE.MeshMatcapMaterial {
+  const m = new THREE.MeshMatcapMaterial({ color: '#FFFFFF', flatShading: true, fog: true })
+  if (gem.on) m.matcap = gem.tex
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;')
+    sh.fragmentShader = 'varying vec3 vObj;\n' + sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', `
+      float mcL = dot(matcapColor.rgb, vec3(0.299, 0.587, 0.114));
+      // three tones by the facet's light: deep sapphire, bright sapphire, ice-white
+      vec3 deep = vec3(0.05, 0.16, 0.55), mid = vec3(0.22, 0.56, 1.0), ice = vec3(0.92, 0.98, 1.0);
+      vec3 col = mix(deep, mid, smoothstep(0.18, 0.55, mcL));
+      col = mix(col, ice, smoothstep(0.62, 0.95, mcL));
+      float sweep = smoothstep(-9.0, 9.0, vObj.x * 0.8 + vObj.y + vObj.z * 0.5);
+      vec3 outgoingLight = col * (0.62 + 0.6 * sweep) + vec3(0.5 * pow(mcL, 4.0) + 0.14 * pow(sweep, 5.0));`)
+  }
+  m.customProgramCacheKey = () => 'prismCrystal'
+  return m
+}

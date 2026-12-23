@@ -12,7 +12,7 @@
 // so a moving part is met where it really is when the ball arrives (swept in the part's own frame).
 import * as THREE from 'three'
 import { type Box } from '../game/collide.ts'
-import { EYE, shutterX, sweeperY, pendulumTheta, PEND, dropY, dropWarn, DROP, DROP_UP_Y, hubAngle, HUB, TUNNEL_HALF_W, TUNNEL_H, type PlacedObstacle } from '../core/route.ts'
+import { EYE, shutterX, sweeperY, pendulumTheta, PEND, dropY, dropWarn, DROP, DROP_UP_Y, hubAngle, HUB, TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type PlacedObstacle } from '../core/route.ts'
 import type { ObstacleKind } from '../core/data.ts'
 import type { Materials } from './materials.ts'
 import { attachMarks, edgeVectors, prismGeometry, shapePts, type ShapeKind } from './shapes.ts'
@@ -186,17 +186,19 @@ export class Pane extends Machine {
       this.lights([box(1.8, 0.04, 0.58, 0, 0.3, 0, '#65E8FF'), box(0.025, TUNNEL_H - 0.24 - 3.36, 0.025, 0, (3.36 + TUNNEL_H - 0.24) / 2, 0, '#65E8FF', 0, 0.5)])
       return
     }
-    // a cantilever: its vertical edge in a clamp on the wall, its tip 1.4 m past the lane centre
-    const wall = TUNNEL_HALF_W - 0.1, tip = -1.4, y0 = 0.5, y1 = 4.1
+    // a cantilever: its vertical edge in a clamp on the wall (as tall as the tunnel allows), its tip 1.4 m past the
+    // lane centre at eye height
+    const wall = TUNNEL_HALF_W - 0.1, tip = -1.4, y0 = 0.5, y1 = 4.1 * TUNNEL_K
     const hx = (wall - tip) / 2, hy = (y1 - y0) / 2, cy = (y0 + y1) / 2
     const tv = EYE - cy
     const pts = side < 0 ? [-hx, -hy, hx, tv, -hx, hy] : [hx, -hy, hx, hy, -hx, tv]
     this.unit = this.glass(o.unitIds[0], 'pane', pts, this.group)
     this.place(this.unit, side * (wall - hx), cy, 0, true)
     const cx = side * (TUNNEL_HALF_W - 0.12)
-    this.frame([box(0.3, 4.2, 0.5, cx, 2.3, 0, GR), box(0.5, 0.3, 0.7, cx, 0.15, 0, GR_D), box(0.5, 0.3, 0.7, cx, 4.45, 0, GR_D)])
-    this.solid(cx, 2.3, 0.15, 2.1, 0.25)
-    this.lights([box(0.04, 3.6, 0.52, cx - side * 0.16, 2.3, 0, '#65E8FF')])
+    const ct = y1 + 0.3, ch = ct - 0.2, cm = (ct + 0.2) / 2
+    this.frame([box(0.3, ch, 0.5, cx, cm, 0, GR), box(0.5, 0.3, 0.7, cx, 0.15, 0, GR_D), box(0.5, 0.3, 0.7, cx, ct + 0.05, 0, GR_D)])
+    this.solid(cx, cm, 0.15, ch / 2, 0.25)
+    this.lights([box(0.04, ch - 0.6, 0.52, cx - side * 0.16, cm, 0, '#65E8FF')])
   }
   update(): void { /* fixed */ }
 }
@@ -299,8 +301,10 @@ export class Pendulum extends Machine {
   constructor(o: PlacedObstacle, mats: Materials) {
     super(o.id, 'pendulum', o.code, o.s, o, mats)
     this.o = o
-    // the pivot: a bracket in the roof with its axle
-    this.frame([box(1.2, 0.26, 0.7, 0, TUNNEL_H - 0.13, 0, GR), box(0.36, 0.5, 0.36, 0, PEND.pivotY + 0.05, 0, GR_L)])
+    // the pivot: a bracket in the roof, a hanger down to the axle (the swing keeps its human height in the big tunnel)
+    const hang = TUNNEL_H - 0.26 - PEND.pivotY
+    this.frame([box(1.2, 0.26, 0.7, 0, TUNNEL_H - 0.13, 0, GR), box(0.36, 0.5, 0.36, 0, PEND.pivotY + 0.05, 0, GR_L), box(0.2, hang, 0.2, 0, PEND.pivotY + hang / 2, 0, GR_D)])
+    if (hang > 0.3) this.solid(0, PEND.pivotY + 0.3 + (hang - 0.3) / 2, 0.1, (hang - 0.3) / 2, 0.1)
     this.lights([box(0.9, 0.03, 0.72, 0, TUNNEL_H - 0.27, 0, '#998BFF')])
     this.arm.position.y = PEND.pivotY
     this.group.add(this.arm)

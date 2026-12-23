@@ -263,6 +263,13 @@ export class GateOverlay {
    *  triangle into the wall as a crystal plate under its lines */
   private fitFigures(): void {
     if (!this.figs.length) return
+    // twice: the first fit sets each label's size for its scale; the second crops to those labels and fits again,
+    // so labels made larger on a small screen keep their room
+    this.fitOnce()
+    this.fitOnce()
+    this.painter.invalidate()
+  }
+  private fitOnce(): void {
     const boxes = this.figs.map(f => f.bounds())
     if (boxes.length === 1) this.figs[0].setCrop(boxes[0])
     else if (this.stacked && boxes.length === this.cells.length) {
@@ -278,7 +285,6 @@ export class GateOverlay {
       this.figs.forEach((f, i) => { const b = boxes[i]; f.setCrop({ x: b.x + b.w / 2 - Wd / 2, y: b.y + b.h - Hd, w: Wd, h: Hd }) })
     }
     this.figs.forEach((f, i) => { const c = this.cells[i]; if (c?.clientWidth) f.fit(c.clientWidth, c.clientHeight) })
-    this.painter.invalidate()
   }
   /** once a frame while mounted: the engraving follows the layout (a bake when it changed) and its live state */
   etchFrame(): void {

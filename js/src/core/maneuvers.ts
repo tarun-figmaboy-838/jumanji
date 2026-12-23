@@ -35,15 +35,15 @@ export interface Maneuver {
 const M = (kind: ManeuverKind, at: number, angle: number, tin: number, hold: number, tout: number, gravity: boolean, lift: number, sway = 0): Maneuver =>
   ({ kind, at, angle, tin, hold, tout, pad: 0.7, gravity, lift, sway })
 
-/** one per run, R01..R07 */
+/** one per run, R01..R07: each in an empty gap (no crystals) near the middle of its run, splitting it in two */
 export const MANEUVERS: Maneuver[] = [
-  M('float', 11.1, 0.07, 4.2, 0, 0, false, 0.4),
-  M('sway', 10.75, 0.14, 5.0, 0, 0, false, 0.3, 0.75),
-  M('tilt', 15.2, Math.PI / 4, 1.8, 1.2, 1.8, true, 0.9),
-  M('side', 17.0, Math.PI / 2, 2.6, 1.6, 2.6, true, 0.9),
-  M('invert', 18.4, Math.PI, 3.6, 1.4, 3.6, true, 0.9),
-  M('rings', 20.0, 0.17, 6.0, 0, 0, false, 0.6),
-  M('roll', 22.0, Math.PI * 2, 5.6, 0, 0, false, 0.9),
+  M('float', 21.5, 0.07, 4.2, 0, 0, false, 0.4),
+  M('sway', 20.75, 0.14, 5.0, 0, 0, false, 0.3, 0.75),
+  M('tilt', 20.0, Math.PI / 4, 1.8, 1.2, 1.8, true, 0.9),
+  M('side', 28.45, Math.PI / 2, 2.6, 1.6, 2.6, true, 0.9),
+  M('invert', 30.63, Math.PI, 3.6, 1.4, 3.6, true, 0.9),
+  M('rings', 39.1, 0.17, 6.0, 0, 0, false, 0.6),
+  M('roll', 28.73, Math.PI * 2, 5.6, 0, 0, false, 0.9),
 ]
 
 /** the motion's own length (s) */

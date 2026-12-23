@@ -212,15 +212,35 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .final #btn-again[hidden] { display: inline-flex; visibility: hidden; }
 .final__title { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(32px, 5vw, 56px); letter-spacing: .12em; text-indent: .12em; text-transform: uppercase; color: var(--white); -webkit-text-stroke: .07em #06152E; paint-order: stroke fill; text-shadow: 0 .045em 0 #1C5FAE, 0 .09em 0 #0A2A55, 0 .14em .16em rgba(0, 4, 14, .75); opacity: 0; }
 .final__sub { margin: 0; font-family: var(--ui); font-weight: 600; font-size: clamp(17px, 2vw, 21px); color: var(--white); text-shadow: 0 1px 2px rgba(0, 4, 14, .85); opacity: 0; }
-.final__stars { display: flex; align-items: flex-end; gap: 14px; opacity: 0; }
-.final__stars i { width: 48px; height: 48px; background: rgba(20, 45, 71, .9); clip-path: polygon(50% 0%, 61.8% 35.4%, 100% 35.4%, 69.1% 57.3%, 80.9% 94.4%, 50% 72.4%, 19.1% 94.4%, 30.9% 57.3%, 0% 35.4%, 38.2% 35.4%); }
-.final__stars i:nth-child(2) { width: 60px; height: 60px; margin-bottom: 8px; }
-.final__stars i.is-on { background: var(--mint); }
-.final__row { display: flex; align-items: center; gap: 22px; opacity: 0; }
-.final__score { display: flex; align-items: center; gap: 10px; }
-.final__ball { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FFFFFF, #C9D6E2 45%, #6E8296 100%); }
-.final__score b { font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--white); min-width: 2ch; }
-@media (max-width: 520px) { .final__row { flex-direction: column; gap: 10px; } .final__facets { gap: 7px; } .final__facets i { width: 13px; height: 13px; } .final__stars i { width: 40px; height: 40px; } .final__stars i:nth-child(2) { width: 50px; height: 50px; } }
+.final__stars { display: flex; align-items: flex-end; gap: 16px; opacity: 0; }
+.final__stars i { position: relative; width: 52px; height: 52px; background: linear-gradient(180deg, rgba(178, 206, 240, .42), rgba(120, 152, 204, .28)); clip-path: polygon(50% 0%, 61.8% 35.4%, 100% 35.4%, 69.1% 57.3%, 80.9% 94.4%, 50% 72.4%, 19.1% 94.4%, 30.9% 57.3%, 0% 35.4%, 38.2% 35.4%); }
+.final__stars i:nth-child(2) { width: 68px; height: 68px; margin-bottom: 10px; }
+.final__stars i.is-on { background: linear-gradient(160deg, #D9FFEE 0%, var(--mint) 45%, #2FBF8A 100%); }
+/* sparks thrown by a landing star (transform and opacity only) */
+.star-spark { position: fixed; left: 0; top: 0; z-index: 31; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 2px; background: var(--mint); pointer-events: none; transform: rotate(45deg); }
+/* the readout: a crystal card cut with cyan corner brackets, three tiles that count up, a light sweep across once */
+.report { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(560px, calc(100vw - 32px)); padding: 16px 10px 14px; border-radius: 6px; overflow: hidden; opacity: 0;
+  background:
+    linear-gradient(var(--cyan), var(--cyan)) left top / 22px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left top / 2px 22px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) right top / 22px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right top / 2px 22px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) left bottom / 22px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left bottom / 2px 22px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) right bottom / 22px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right bottom / 2px 22px no-repeat,
+    linear-gradient(160deg, rgba(34, 86, 150, .78) 0%, rgba(10, 32, 66, .9) 55%, rgba(6, 19, 41, .94) 100%);
+  box-shadow: inset 0 1px 0 rgba(160, 225, 255, .35), 0 18px 40px rgba(0, 6, 18, .55); }
+.report__sheen { position: absolute; top: -20%; left: 0; width: 34%; height: 140%; background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(200, 245, 255, .22) 50%, rgba(255, 255, 255, 0) 100%); transform: translateX(-130%) skewX(-18deg); opacity: 0; pointer-events: none; }
+.stat { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 6px; }
+.stat + .stat::before { content: ""; position: absolute; left: 0; top: 8%; bottom: 8%; width: 1px; background: linear-gradient(180deg, rgba(101, 232, 255, 0), rgba(101, 232, 255, .45), rgba(101, 232, 255, 0)); }
+.stat__label { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); white-space: nowrap; }
+.stat__value { display: inline-flex; align-items: center; gap: 8px; font-family: var(--display); font-weight: 700; font-size: 34px; line-height: 1; color: var(--white); text-shadow: 0 2px 0 #0A2A55; }
+.stat__value b { display: inline-block; min-width: 1.2ch; font-variant-numeric: tabular-nums; }
+.stat__value small { font-size: .55em; color: var(--ink-soft); align-self: flex-end; margin: 0 0 .12em -6px; }
+.stat__bar { display: flex; gap: 3px; }
+.stat__bar i { width: 11px; height: 7px; background: rgba(150, 180, 220, .28); transform: skewX(-24deg); }
+.stat__bar i.is-gold { background: var(--mint); }
+.final__ball { display: inline-block; width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FFFFFF, #C9D6E2 45%, #6E8296 100%); }
+/* the white flare of the prism breaking (opacity only) */
+.final-flash { position: fixed; inset: 0; z-index: 29; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .95) 0%, rgba(200, 240, 255, .7) 30%, rgba(120, 190, 255, 0) 75%); }
+@media (max-width: 520px) { .report { padding: 14px 4px 12px; } .stat__label { font-size: 11px; letter-spacing: .1em; } .stat__value { font-size: 28px; gap: 6px; } .final__ball { width: 19px; height: 19px; } .stat__bar i { width: 8px; height: 6px; } .stat__bar { gap: 2px; } .final__stars i { width: 44px; height: 44px; } .final__stars i:nth-child(2) { width: 56px; height: 56px; } }
 @media (max-height: 460px) { .final { padding-top: calc(5vh + var(--safe-t)); padding-bottom: calc(3vh + var(--safe-b)); gap: 6px; } }
 
 /* ---------- loading / boot ---------- */

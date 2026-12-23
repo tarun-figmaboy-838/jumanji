@@ -348,12 +348,12 @@
       "afterGate": 1,
       "untilGate": 2,
       "rangeSec": [
-        20.5,
-        24.5
+        36,
+        40
       ],
-      "durationSec": 22.5,
+      "durationSec": 38,
       "speedMps": 4.8,
-      "cleanHits": 8,
+      "cleanHits": 14,
       "obstacles": [
         {
           "kind": "pane",
@@ -412,6 +412,50 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 20.2,
+          "look": 1,
+          "side": 1
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 22.8,
+          "look": 2,
+          "side": -1
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 25.4,
+          "look": 0,
+          "side": 1
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 28,
+          "look": 1,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 30.6,
+          "look": 2,
+          "side": 0
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 33.2,
+          "look": 0,
+          "side": -1
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 35.8,
           "look": 1,
           "side": 1
         }
@@ -500,9 +544,65 @@
           "crossingSec": 19.14,
           "xM": 2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R01C13",
+          "kind": "kite",
+          "crossingSec": 23.86,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C14",
+          "kind": "kite",
+          "crossingSec": 24.34,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R01C15",
+          "kind": "kite",
+          "crossingSec": 26.46,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C16",
+          "kind": "kite",
+          "crossingSec": 26.94,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R01C17",
+          "kind": "kite",
+          "crossingSec": 29.06,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C18",
+          "kind": "twin",
+          "crossingSec": 29.54,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R01C19",
+          "kind": "kite",
+          "crossingSec": 34.26,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R01C20",
+          "kind": "kite",
+          "crossingSec": 34.74,
+          "xM": 2.7,
+          "yM": 1.8
         }
       ],
-      "order": "CLSRCLSR"
+      "order": "CLSRCLSRLRSCLR"
     },
     {
       "id": "R02",
@@ -511,12 +611,12 @@
       "afterGate": 2,
       "untilGate": 3,
       "rangeSec": [
-        24.5,
-        28.5
+        39.5,
+        43.5
       ],
-      "durationSec": 26.5,
+      "durationSec": 41.5,
       "speedMps": 5,
-      "cleanHits": 10,
+      "cleanHits": 16,
       "obstacles": [
         {
           "kind": "pane",
@@ -589,6 +689,52 @@
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 24.5,
+          "look": 0,
+          "startDirection": 1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 27,
+          "look": 1,
+          "startDirection": -1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 29.5,
+          "look": 2,
+          "side": 0
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 32,
+          "look": 0,
+          "startDirection": -1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 34.5,
+          "look": 1,
+          "side": -1
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 37,
+          "look": 2,
+          "side": 1
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 39.5,
           "look": 0,
           "startDirection": 1,
           "periodSec": 3.4
@@ -692,9 +838,79 @@
           "crossingSec": 23.49,
           "xM": -2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R02C15",
+          "kind": "kite",
+          "crossingSec": 25.51,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C16",
+          "kind": "kite",
+          "crossingSec": 25.99,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R02C17",
+          "kind": "kite",
+          "crossingSec": 28.01,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C18",
+          "kind": "twin",
+          "crossingSec": 28.49,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R02C19",
+          "kind": "kite",
+          "crossingSec": 33.01,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C20",
+          "kind": "kite",
+          "crossingSec": 33.49,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R02C21",
+          "kind": "kite",
+          "crossingSec": 35.51,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C22",
+          "kind": "kite",
+          "crossingSec": 35.99,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R02C23",
+          "kind": "kite",
+          "crossingSec": 38.01,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R02C24",
+          "kind": "twin",
+          "crossingSec": 38.49,
+          "xM": 2.7,
+          "yM": 1.8
         }
       ],
-      "order": "LRVLRSVLRV"
+      "order": "LRVLRSVLRVSCVLRV"
     },
     {
       "id": "R03",
@@ -703,12 +919,12 @@
       "afterGate": 3,
       "untilGate": 4,
       "rangeSec": [
-        26,
-        30
+        43,
+        47
       ],
-      "durationSec": 28,
+      "durationSec": 45,
       "speedMps": 5.1,
-      "cleanHits": 11,
+      "cleanHits": 18,
       "obstacles": [
         {
           "kind": "shutter",
@@ -794,6 +1010,58 @@
           "look": 1,
           "startDirection": -1,
           "periodSec": 3.4
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 28.4,
+          "look": 2,
+          "startDirection": 1
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 30.8,
+          "look": 0,
+          "side": -1
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 33.2,
+          "look": 1,
+          "startDirection": 1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 35.6,
+          "look": 2,
+          "startDirection": -1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 38,
+          "look": 0,
+          "startDirection": -1
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 40.4,
+          "look": 1,
+          "side": 0
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 42.8,
+          "look": 2,
+          "side": 1
         }
       ],
       "crystals": [
@@ -856,29 +1124,29 @@
         {
           "id": "R03C9",
           "kind": "kite",
-          "crossingSec": 17.36,
-          "xM": 2.3,
+          "crossingSec": 14.96,
+          "xM": -2.3,
           "yM": 1.35
         },
         {
           "id": "R03C10",
           "kind": "kite",
-          "crossingSec": 17.84,
-          "xM": 2.7,
+          "crossingSec": 15.44,
+          "xM": -2.7,
           "yM": 1.8
         },
         {
           "id": "R03C11",
           "kind": "kite",
-          "crossingSec": 22.16,
-          "xM": -2.3,
+          "crossingSec": 17.36,
+          "xM": 2.3,
           "yM": 1.35
         },
         {
           "id": "R03C12",
           "kind": "twin",
-          "crossingSec": 22.64,
-          "xM": -2.7,
+          "crossingSec": 17.84,
+          "xM": 2.7,
           "yM": 1.8
         },
         {
@@ -894,12 +1162,82 @@
           "crossingSec": 25.04,
           "xM": 2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R03C15",
+          "kind": "kite",
+          "crossingSec": 26.96,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C16",
+          "kind": "kite",
+          "crossingSec": 27.44,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R03C17",
+          "kind": "kite",
+          "crossingSec": 31.76,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C18",
+          "kind": "twin",
+          "crossingSec": 32.24,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R03C19",
+          "kind": "kite",
+          "crossingSec": 34.16,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C20",
+          "kind": "kite",
+          "crossingSec": 34.64,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R03C21",
+          "kind": "kite",
+          "crossingSec": 36.56,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C22",
+          "kind": "kite",
+          "crossingSec": 37.04,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R03C23",
+          "kind": "kite",
+          "crossingSec": 41.36,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R03C24",
+          "kind": "twin",
+          "crossingSec": 41.84,
+          "xM": -2.7,
+          "yM": 1.8
         }
       ],
-      "order": "SVPCSRPLSRV",
+      "order": "SVPCSRPLSRVPLVSPCR",
       "boost": {
         "kind": "focus",
-        "crossingSec": 15.2,
+        "crossingSec": 22.4,
         "xM": -1.05,
         "yM": 2.4
       }
@@ -911,12 +1249,12 @@
       "afterGate": 4,
       "untilGate": 5,
       "rangeSec": [
-        30,
-        34
+        46,
+        50
       ],
-      "durationSec": 32,
+      "durationSec": 48,
       "speedMps": 5.2,
-      "cleanHits": 13,
+      "cleanHits": 20,
       "obstacles": [
         {
           "kind": "shutter",
@@ -1017,6 +1355,56 @@
           "crossingSec": 29.6,
           "look": 0,
           "startDirection": 1
+        },
+        {
+          "kind": "drop",
+          "code": "D",
+          "crossingSec": 31.9,
+          "look": 1
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 34.2,
+          "look": 2,
+          "side": -1
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 36.5,
+          "look": 0,
+          "startDirection": 1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 38.8,
+          "look": 1,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 41.1,
+          "look": 2,
+          "startDirection": -1
+        },
+        {
+          "kind": "drop",
+          "code": "D",
+          "crossingSec": 43.4,
+          "look": 0
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 45.7,
+          "look": 1,
+          "side": 1
         }
       ],
       "crystals": [
@@ -1145,9 +1533,93 @@
           "crossingSec": 26.39,
           "xM": -2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R04C19",
+          "kind": "kite",
+          "crossingSec": 30.51,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C20",
+          "kind": "kite",
+          "crossingSec": 30.99,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R04C21",
+          "kind": "kite",
+          "crossingSec": 32.81,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C22",
+          "kind": "kite",
+          "crossingSec": 33.29,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R04C23",
+          "kind": "kite",
+          "crossingSec": 35.11,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C24",
+          "kind": "twin",
+          "crossingSec": 35.59,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R04C25",
+          "kind": "kite",
+          "crossingSec": 39.71,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C26",
+          "kind": "kite",
+          "crossingSec": 40.19,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R04C27",
+          "kind": "kite",
+          "crossingSec": 42.01,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C28",
+          "kind": "kite",
+          "crossingSec": 42.49,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R04C29",
+          "kind": "kite",
+          "crossingSec": 44.31,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R04C30",
+          "kind": "twin",
+          "crossingSec": 44.79,
+          "xM": -2.7,
+          "yM": 1.8
         }
       ],
-      "order": "SSDCPVSLPVSRP"
+      "order": "SSDCPVSLPVSRPDLVSPDR"
     },
     {
       "id": "R05",
@@ -1156,12 +1628,12 @@
       "afterGate": 5,
       "untilGate": 6,
       "rangeSec": [
-        34.5,
-        38.5
+        53.5,
+        57.5
       ],
-      "durationSec": 36.5,
+      "durationSec": 55.5,
       "speedMps": 5.2,
-      "cleanHits": 17,
+      "cleanHits": 26,
       "obstacles": [
         {
           "kind": "pendulum",
@@ -1269,6 +1741,66 @@
           "crossingSec": 34.25,
           "look": 1,
           "side": 1
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 36.5,
+          "look": 2,
+          "startDirection": -1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "drop",
+          "code": "D",
+          "crossingSec": 38.75,
+          "look": 0
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 41,
+          "look": 1,
+          "startDirection": -1
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 43.25,
+          "look": 2,
+          "startDirection": 1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "hub",
+          "code": "H",
+          "crossingSec": 46,
+          "look": 0,
+          "side": 1,
+          "periodSec": 4.4,
+          "arms": 2
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 48.75,
+          "look": 1,
+          "side": -1
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 51,
+          "look": 2,
+          "side": 0
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 53.25,
+          "look": 0,
+          "startDirection": 1
         }
       ],
       "crystals": [
@@ -1397,9 +1929,93 @@
           "crossingSec": 33.37,
           "xM": 2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R05C19",
+          "kind": "kite",
+          "crossingSec": 35.14,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C20",
+          "kind": "kite",
+          "crossingSec": 35.62,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R05C21",
+          "kind": "kite",
+          "crossingSec": 37.39,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C22",
+          "kind": "kite",
+          "crossingSec": 37.87,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R05C23",
+          "kind": "kite",
+          "crossingSec": 41.89,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C24",
+          "kind": "twin",
+          "crossingSec": 42.37,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R05C25",
+          "kind": "kite",
+          "crossingSec": 44.39,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C26",
+          "kind": "kite",
+          "crossingSec": 44.87,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R05C27",
+          "kind": "kite",
+          "crossingSec": 47.14,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C28",
+          "kind": "star",
+          "crossingSec": 47.62,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R05C29",
+          "kind": "kite",
+          "crossingSec": 51.89,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R05C30",
+          "kind": "twin",
+          "crossingSec": 52.37,
+          "xM": 2.7,
+          "yM": 1.8
         }
       ],
-      "order": "PHVCPSHRDLVHPR",
+      "order": "PHVCPSHRDLVHPRSDPVHLCP",
       "boost": {
         "kind": "burst",
         "crossingSec": 6.13,
@@ -1414,12 +2030,12 @@
       "afterGate": 6,
       "untilGate": 7,
       "rangeSec": [
-        38,
-        42
+        57,
+        61
       ],
-      "durationSec": 40,
+      "durationSec": 59,
       "speedMps": 5.4,
-      "cleanHits": 19,
+      "cleanHits": 28,
       "obstacles": [
         {
           "kind": "pane",
@@ -1545,6 +2161,67 @@
           "crossingSec": 38,
           "look": 0,
           "startDirection": 1
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 40.2,
+          "look": 1,
+          "startDirection": 1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "drop",
+          "code": "D",
+          "crossingSec": 42.4,
+          "look": 2
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 44.6,
+          "look": 0,
+          "side": -1
+        },
+        {
+          "kind": "hub",
+          "code": "H",
+          "crossingSec": 47.3,
+          "look": 1,
+          "side": 1,
+          "periodSec": 4.4,
+          "arms": 2
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 50,
+          "look": 2,
+          "startDirection": -1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 52.2,
+          "look": 0,
+          "side": 1
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 54.4,
+          "look": 1,
+          "startDirection": -1
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 56.6,
+          "look": 2,
+          "side": 0,
+          "full": true
         }
       ],
       "crystals": [
@@ -1636,42 +2313,42 @@
           "id": "R06C13",
           "kind": "kite",
           "crossingSec": 22.21,
-          "xM": 2.3,
+          "xM": -2.3,
           "yM": 1.35
         },
         {
           "id": "R06C14",
           "kind": "star",
           "crossingSec": 22.69,
-          "xM": 2.7,
+          "xM": -2.7,
           "yM": 1.8
         },
         {
           "id": "R06C15",
           "kind": "kite",
           "crossingSec": 24.66,
-          "xM": -2.3,
+          "xM": 2.3,
           "yM": 1.35
         },
         {
           "id": "R06C16",
           "kind": "kite",
           "crossingSec": 25.14,
-          "xM": -2.7,
+          "xM": 2.7,
           "yM": 1.8
         },
         {
           "id": "R06C17",
           "kind": "kite",
           "crossingSec": 26.86,
-          "xM": 2.3,
+          "xM": -2.3,
           "yM": 1.35
         },
         {
           "id": "R06C18",
           "kind": "twin",
           "crossingSec": 27.34,
-          "xM": 2.7,
+          "xM": -2.7,
           "yM": 1.8
         },
         {
@@ -1715,13 +2392,97 @@
           "crossingSec": 36.89,
           "xM": -2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R06C25",
+          "kind": "kite",
+          "crossingSec": 41.06,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C26",
+          "kind": "kite",
+          "crossingSec": 41.54,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R06C27",
+          "kind": "kite",
+          "crossingSec": 43.26,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C28",
+          "kind": "star",
+          "crossingSec": 43.74,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R06C29",
+          "kind": "kite",
+          "crossingSec": 45.71,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C30",
+          "kind": "twin",
+          "crossingSec": 46.19,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R06C31",
+          "kind": "kite",
+          "crossingSec": 50.86,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C32",
+          "kind": "kite",
+          "crossingSec": 51.34,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R06C33",
+          "kind": "kite",
+          "crossingSec": 53.06,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C34",
+          "kind": "kite",
+          "crossingSec": 53.54,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R06C35",
+          "kind": "kite",
+          "crossingSec": 55.26,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R06C36",
+          "kind": "twin",
+          "crossingSec": 55.74,
+          "xM": -2.7,
+          "yM": 1.8
         }
       ],
-      "order": "CSHVPRDSHLVPRVHP",
+      "order": "CSHVPRDSHLVPRVHPSDLHVRPC",
       "boost": {
         "kind": "flow",
-        "crossingSec": 19.75,
-        "xM": -1.05,
+        "crossingSec": 29.3,
+        "xM": 1.05,
         "yM": 2.4
       }
     },
@@ -1732,12 +2493,12 @@
       "afterGate": 7,
       "untilGate": 8,
       "rangeSec": [
-        39.5,
-        43.5
+        60,
+        64
       ],
-      "durationSec": 41.5,
+      "durationSec": 62,
       "speedMps": 5.9,
-      "cleanHits": 20,
+      "cleanHits": 30,
       "obstacles": [
         {
           "kind": "sweeper",
@@ -1870,6 +2631,74 @@
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
+        },
+        {
+          "kind": "drop",
+          "code": "D",
+          "crossingSec": 41.55,
+          "look": 2
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 43.7,
+          "look": 0,
+          "startDirection": 1,
+          "periodSec": 3.4
+        },
+        {
+          "kind": "hub",
+          "code": "H",
+          "crossingSec": 46.35,
+          "look": 1,
+          "side": 1,
+          "periodSec": 4.4,
+          "arms": 2
+        },
+        {
+          "kind": "pane",
+          "code": "L",
+          "crossingSec": 49,
+          "look": 2,
+          "side": -1
+        },
+        {
+          "kind": "pendulum",
+          "code": "P",
+          "crossingSec": 51.15,
+          "look": 0,
+          "startDirection": 1
+        },
+        {
+          "kind": "pane",
+          "code": "C",
+          "crossingSec": 53.3,
+          "look": 1,
+          "side": 0
+        },
+        {
+          "kind": "shutter",
+          "code": "S",
+          "crossingSec": 55.45,
+          "look": 2,
+          "startDirection": -1,
+          "amplitudeM": 1.12,
+          "periodSec": 3.8
+        },
+        {
+          "kind": "pane",
+          "code": "R",
+          "crossingSec": 57.6,
+          "look": 0,
+          "side": 1
+        },
+        {
+          "kind": "sweeper",
+          "code": "V",
+          "crossingSec": 59.75,
+          "look": 1,
+          "startDirection": -1,
+          "periodSec": 3.4
         }
       ],
       "crystals": [
@@ -2040,9 +2869,107 @@
           "crossingSec": 36.16,
           "xM": 2.7,
           "yM": 1.8
+        },
+        {
+          "id": "R07C25",
+          "kind": "kite",
+          "crossingSec": 40.23,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C26",
+          "kind": "kite",
+          "crossingSec": 40.71,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C27",
+          "kind": "kite",
+          "crossingSec": 42.39,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C28",
+          "kind": "star",
+          "crossingSec": 42.87,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C29",
+          "kind": "kite",
+          "crossingSec": 44.79,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C30",
+          "kind": "twin",
+          "crossingSec": 45.27,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C31",
+          "kind": "kite",
+          "crossingSec": 49.84,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C32",
+          "kind": "kite",
+          "crossingSec": 50.32,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C33",
+          "kind": "kite",
+          "crossingSec": 51.98,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C34",
+          "kind": "kite",
+          "crossingSec": 52.46,
+          "xM": -2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C35",
+          "kind": "kite",
+          "crossingSec": 54.14,
+          "xM": 2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C36",
+          "kind": "twin",
+          "crossingSec": 54.62,
+          "xM": 2.7,
+          "yM": 1.8
+        },
+        {
+          "id": "R07C37",
+          "kind": "kite",
+          "crossingSec": 58.44,
+          "xM": -2.3,
+          "yM": 1.35
+        },
+        {
+          "id": "R07C38",
+          "kind": "kite",
+          "crossingSec": 58.92,
+          "xM": -2.7,
+          "yM": 1.8
         }
       ],
-      "order": "VPCSHRPSHDPLVPHRS"
+      "order": "VPCSHRPSHDPLVPHRSDVHLPCSRV"
     }
   ],
   "completion": {
@@ -2068,7 +2995,7 @@
     "practiceCost": 0,
     "gateCost": 0,
     "checkpointRetryFloor": 12,
-    "runStartFloor": 20,
+    "runStartFloor": 30,
     "boostDurationSec": 5,
     "shotCooldownSec": 0.16
   }

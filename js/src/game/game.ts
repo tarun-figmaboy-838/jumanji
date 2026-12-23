@@ -175,6 +175,11 @@ export class Game implements InputTarget {
   wrongCount = 0
   /** gates answered right first time (bit k), and how many in a row */
   private firstTry = 0
+  /** crystals taken this game (the finale's report) */
+  private crystalsGot = 0
+  /** the finale's climax: hits on the prize so far (-1: not armed), and when the last one landed (finale time) */
+  private finaleHits = -1
+  private finaleLastHit = 0
   private rightRun = 0
   /** the wall being read: its cells light toward `light`, its lines glow toward `done` */
   private lit: { wall: GateWall; light: number; done: number } | null = null
@@ -402,7 +407,7 @@ export class Game implements InputTarget {
     this.entry = fresh(ECON)
     this.solved = 0
     this.praiseN = 0
-    this.firstTry = 0; this.rightRun = 0
+    this.firstTry = 0; this.rightRun = 0; this.crystalsGot = 0; this.finaleHits = -1
     this.runIdx = -1
     this.curGate = -1
     this.farthest = 0
@@ -608,6 +613,7 @@ export class Game implements InputTarget {
     this.entry = { ...this.reserve }
     this.solved = to.kind === 'gate' ? (1 << k) - 1 : to.kind === 'finale' ? 255 : (1 << (k + 1)) - 1
     this.firstTry = this.solved & 0b01011011 // a mix of first-time and helped facets for the finale preview
+    this.crystalsGot = to.kind === 'finale' ? 138 : 0
     this.practice.unit.intact = false
     this.practice.unit.visual.visible = false
     this.clearWarm()
@@ -1179,27 +1185,69 @@ export class Game implements InputTarget {
     this.audio.synth('badge')
     await this.until(() => this.finaleT >= 3.4); if (g !== this.gen) return
     this.hud.visible(false)
-    this.screens.finalText()
     this.store.reach(this.farthest)
+    // the climax is the player's: three hits break the prism (the hint hand shows where; left alone, it breaks itself)
+    this.finaleHits = 0
+    this.finaleLastHit = this.finaleT
+    this.reward.arm()
+    const idleLimit = Motion.reduced ? 2.5 : 6.5
+    let hinted = -10
+    while (this.finaleHits < 3) {
+      if (this.finaleT - this.finaleLastHit > idleLimit) { this.breakPrize(); break }
+      if (this.finaleT - this.finaleLastHit > 1.2 && this.finaleT - hinted > 3.2 && !this.hand.busy) {
+        hinted = this.finaleT
+        const p = this.view.project(this.reward.centre(_v))
+        if (p.front) void this.hand.tap(p.x, p.y, 3)
+      }
+      await this.wait(0.1); if (g !== this.gen) return
+    }
+    this.hand.stop()
+    await this.wait(0.9); if (g !== this.gen) return
+    this.screens.finalText()
     void this.voice.say('s20Voice', 0, false)
     // stars: 1 for completing, 2 for five to seven right first time, 3 for all eight
     let first = 0
     for (let i = 0; i < 8; i++) if (this.firstTry & (1 << i)) first++
     const stars = first === 8 ? 3 : first >= 5 ? 2 : 1
-    await this.wait(0.9); if (g !== this.gen) return
-    await this.screens.finalResult(this.reserve.balls, this.firstTry, stars, {
+    await this.wait(0.7); if (g !== this.gen) return
+    await this.screens.finalResult({ balls: this.reserve.balls, gold: this.firstTry, crystals: this.crystalsGot, stars }, {
       onTick: () => this.audio.synth('tick', { gain: 0.5 }),
       onTotal: () => this.audio.synth('right'),
       onStar: (i, on) => { if (on) this.audio.synth('star', { k: i }) },
+      onSegment: k => this.audio.synth('gem', { k, gain: 0.55 }),
     })
     if (g !== this.gen) return
-    await this.wait(0.4); if (g !== this.gen) return
+    await this.wait(0.3); if (g !== this.gen) return
     this.screens.finalButton()
     this.music.setMode('title', 3)
   }
+  /** a hit on the finale's prize (any tap, or Space): the first two charge it, the third breaks it */
+  private finaleHit(): void {
+    if (this.finaleHits < 0 || this.finaleHits >= 3) return
+    this.finaleHits++
+    this.finaleLastHit = this.finaleT
+    this.hand.stop()
+    if (this.finaleHits >= 3) { this.breakPrize(); return }
+    this.reward.charge(this.finaleHits)
+    this.shatter.sparkle(this.reward.centre(_v), _fwd, 12 + this.finaleHits * 8)
+    this.audio.synth('star', { k: this.finaleHits - 1 })
+    this.audio.play('prism', { bus: 'ui', gain: 0.45, rate: 1 + this.finaleHits * 0.12 })
+  }
+  /** PRISM BREAK: the prize bursts in a white flare, its facets flying out */
+  private breakPrize(): void {
+    this.finaleHits = 3
+    this.hand.stop()
+    this.reward.burst()
+    const c = this.reward.centre(_v)
+    this.shatter.burst(c, 140, _burstTint)
+    this.audio.glass(0, 1)
+    this.audio.synth('badge')
+    this.music.finaleChord()
+    this.screens.flash()
+  }
 
   // ======================================================================== shooting
-  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' }
+  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' || (this.phase === 'finale' && this.finaleHits >= 0 && this.finaleHits < 3) }
 
   /** a warm-up throw: free (the ball count carries into Gate 1 untouched), at most one every 0.2 s */
   private warmTap(x: number, y: number): void {
@@ -1217,6 +1265,7 @@ export class Game implements InputTarget {
     if (this.phase === 'practice') { this.practiceIdle = 0; this.practiceTap(x, y); return }
     if (this.phase === 'warmup') { this.warmTap(x, y); return }
     if (this.phase === 'run') this.fireAt(x, y)
+    else if (this.phase === 'finale') this.finaleHit()
   }
   release(): void { this.flowFresh = false }
 
@@ -1335,6 +1384,7 @@ export class Game implements InputTarget {
     if (!c.alive || !this.rules) return
     c.collect()
     c.settled = true
+    this.crystalsGot++
     this.shatter.sparkle(c.group.position, _fwd, 20, (c.glow.material as THREE.SpriteMaterial).color)
     const before = this.rules.volleySize()
     const n = this.rules.crystal({ id: c.id, kind: c.kind }, true)
@@ -1815,25 +1865,23 @@ export class Game implements InputTarget {
   }
 
   relayout(): void {
-    // the title frame: on a wide screen the whole facility stands in the left two thirds under the wordmark and the
-    // prism in the right third; on a tall one the facility is centred between the wordmark and Play, the prism under
-    // the wordmark. The flight eases from this fitted frame into its own path by 4.5 s
+    // the title frame: the whole facility is centred between the wordmark and Play, and the prism hangs in the
+    // middle of the screen in front of it. The flight eases from this fitted frame into its own path by 4.5 s
     const asp = this.view.width / Math.max(1, this.view.height), wide = asp >= 1.25
     const fov = this.view.flightLens(FLIGHT[0].fov)
     const p0 = new THREE.Vector3(...FLIGHT[0].p), l0 = new THREE.Vector3(...FLIGHT[0].l)
-    const fit = fitShot(this.aerialPts, p0, l0, asp, fov, wide ? [0.07, 0.25, 0.63, 0.9] : [0.06, 0.34, 0.94, 0.76])
+    const fit = fitShot(this.aerialPts, p0, l0, asp, fov, wide ? [0.06, 0.24, 0.94, 0.9] : [0.05, 0.3, 0.95, 0.78])
     this.aerialShift.p.copy(fit.p).sub(p0); this.aerialShift.l.copy(fit.l).sub(l0)
-    // the prism hangs 44 m down the fitted frame's line of sight, sized so it never covers the facility, the wordmark
-    // or Play
+    // the prism hangs 44 m down the fitted frame's line of sight, at the centre of the screen, sized to stay clear of
+    // the wordmark and Play
     const basis = new THREE.Matrix4().lookAt(fit.p, fit.l, new THREE.Vector3(0, 1, 0))
     const dir = fit.l.clone().sub(fit.p).normalize()
-    const right = new THREE.Vector3().setFromMatrixColumn(basis, 0), up = new THREE.Vector3().setFromMatrixColumn(basis, 1)
+    const up = new THREE.Vector3().setFromMatrixColumn(basis, 1)
     const hh = 44 * Math.tan((fov * Math.PI) / 360), hw = hh * asp
-    const size = wide ? Math.min(0.3 * hh, 0.24 * hw) : Math.min(0.14 * hh, 0.4 * hw)
+    const size = wide ? Math.min(0.34 * hh, 0.22 * hw) : Math.min(0.22 * hh, 0.5 * hw)
     const prism = this.facility.prism
     if (!gsap.isTweening(prism.scale)) prism.scale.setScalar(this.phase === 'title' ? size / 7.5 : 0)
-    prism.position.copy(fit.p).addScaledVector(dir, 44)
-      .addScaledVector(right, wide ? 0.64 * hw : 0).addScaledVector(up, wide ? 0 : 0.53 * hh)
+    prism.position.copy(fit.p).addScaledVector(dir, 44).addScaledVector(up, 0.02 * hh)
     prism.up.copy(up)
     prism.lookAt(fit.p)
     this.prismSize = size / 7.5
@@ -1886,4 +1934,5 @@ const popcount = (m: number): number => { let n = 0; while (m) { n += m & 1; m >
 const enterEl = (el: HTMLElement): void => { if (!Motion.reduced) gsap.fromTo(el, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.22, ease: EASE.OUT, clearProps: 'transform' }) }
 /** a chamber that never starts (the pose outside every chamber) */
 const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, pad: 0, gravity: false, lift: 0, sway: 0 } as const
+const _burstTint = new THREE.Color('#9FE8FF')
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

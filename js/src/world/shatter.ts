@@ -13,6 +13,7 @@ import * as THREE from 'three'
 import { fracture, mulberry32 } from '../game/fracture.ts'
 import type { Materials } from './materials.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
+import { TUNNEL_H } from '../core/route.ts'
 
 const MAX_CELLS = 18
 const MAX_POLY = 12
@@ -29,7 +30,7 @@ const SHARD_ALPHA = 0.5
 const SHARD_HALF = 0.018
 const GRAV = 9.8
 /** the tunnel's roof (m): a floor when gravity is inverted */
-const ROOF = 5.2
+const ROOF = TUNNEL_H
 
 const enum St { Wait, Fly, Skid, Rest, Gone }
 
@@ -135,6 +136,12 @@ export class Shatter {
   sparkle(at: THREE.Vector3, push: THREE.Vector3, count: number, color?: THREE.Color): void {
     this.sparks.emit(at, push, Math.min(10, this.reduced ? Math.ceil(count * 0.15) : Math.ceil(count * 0.3)), this.rnd, color)
     this.flash(at, 0.8)
+  }
+
+  /** a big burst of motes and one large flash (the finale's prism breaking) */
+  burst(at: THREE.Vector3, count: number, color?: THREE.Color): void {
+    this.sparks.emit(at, _zero, this.reduced ? Math.ceil(count * 0.2) : count, this.rnd, color)
+    this.flash(at, 2.6)
   }
 
   private flash(at: THREE.Vector3, size: number): void {
@@ -558,3 +565,4 @@ function shards(cells: CellLike[], hx: number, hy: number, sheetArea: number, r:
   }
   return out
 }
+const _zero = new THREE.Vector3()

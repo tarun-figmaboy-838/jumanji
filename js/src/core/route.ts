@@ -13,10 +13,15 @@ export const GATE_STOP = 4.85
 export const BRAKE_SEC = 0.8
 export const ACCEL_SEC = 0.5
 export const PLAYER_R = 0.24
-/** the tunnel's inside: 7.6 m wide (x +-3.8), 5.2 m to the roof */
-export const TUNNEL_HALF_W = 3.8
-export const TUNNEL_H = 5.2
-/** the gate wall: a crystal wall 6.6 m wide and 5.0 m tall between two jambs */
+/** how much bigger the tunnel stands than its first design (7.6 m by 5.2 m): every wall-to-wall and floor-to-roof
+ *  part grows by it, while what the player meets keeps its human size (eye height, the gate wall, the glass and the
+ *  lanes the hazards cross), so the tunnel towers round the player */
+export const TUNNEL_K = 1.5
+/** the tunnel's inside: 11.4 m wide (x +-5.7), 7.8 m to the roof */
+export const TUNNEL_HALF_W = 3.8 * TUNNEL_K
+export const TUNNEL_H = 5.2 * TUNNEL_K
+/** the gate wall: a crystal wall 6.6 m wide and 5.0 m tall in a bulkhead (jambs and a header fill the rest of the
+ *  tunnel's section round it) */
 export const WALL_HALF_W = 3.3
 export const WALL_H = 5.0
 export const G = 9.8

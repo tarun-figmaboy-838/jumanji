@@ -1,7 +1,9 @@
 // S20's prize from reward.glb: a parent Reward (the faceted prism) with Orbit and Shard01..Shard08. Each shard's local
 // rest transform is cached on load; facets fly home relative to that parent along curved paths, one every 115 ms.
 // Then the eight facets fold into the centre (no ring is ever shown), the centre turns 45 degrees with one highlight
-// sweep, and the whole prize hovers.
+// sweep, and the whole prize hovers. Then the climax is the player's: armed, the prize turns and breathes; each hit
+// (charge) punches it, flashes it and turns it faster; the last one (burst) breaks it, the eight facets flying out
+// from the centre as the centre flares and is gone.
 // Small light patches on the deck follow the facets (the "moving reflections").
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -29,6 +31,13 @@ export class Reward {
   private glow: THREE.Sprite
   private deckGlow: THREE.Sprite[] = []
   private y: number
+  /** the climax: armed (waiting for hits), the last hit's age and level, the burst's age */
+  private armed = false
+  private chargeT = -1
+  private level = 0
+  private turn = 0
+  private burstT = -1
+  private burstDir: THREE.Vector3[] = []
 
   constructor(gltf: GLTF, mats: Materials, s: number, y: number, glowTex: THREE.Texture) {
     this.y = y
@@ -81,7 +90,25 @@ export class Reward {
     for (const s of this.shards) { s.t = -1; s.node.visible = false; s.node.position.copy(s.restP); s.node.quaternion.copy(s.restQ); s.node.scale.setScalar(1); (s.glow.material as THREE.SpriteMaterial).opacity = 0 }
     for (const d of this.deckGlow) (d.material as THREE.SpriteMaterial).opacity = 0
     for (const m of this.centreMats) m.color.setScalar(1)
+    this.armed = false; this.chargeT = -1; this.level = 0; this.turn = 0; this.burstT = -1
+    this.root.visible = true; this.root.scale.setScalar(1)
   }
+  /** the centre turns and breathes, waiting to be hit */
+  arm(): void { this.armed = true; this.level = 0 }
+  /** a hit (level 1, 2 ...): a punch, a flash, a faster turn */
+  charge(level: number): void { this.level = level; this.chargeT = 0 }
+  /** the last hit: the centre flares and is gone, the eight facets fly out from it, turning */
+  burst(): void {
+    this.armed = false
+    this.burstT = 0
+    this.burstDir = this.shards.map((_s, i) => {
+      const a = (i / 8) * Math.PI * 2 + 0.3
+      return new THREE.Vector3(Math.cos(a) * 3.2, Math.sin(a) * 2.4 + 0.6, 1.2 + (i % 3) * 0.5)
+    })
+    for (const s of this.shards) { s.node.visible = true; s.node.position.set(0, 0, 0); s.node.scale.setScalar(1); (s.glow.material as THREE.SpriteMaterial).opacity = 0.9 }
+  }
+  /** the prize's centre in world space (the hint hand points at it) */
+  centre(out: THREE.Vector3): THREE.Vector3 { return this.group.getWorldPosition(out) }
   /** 0-1.6 s: the glint grows into the prize */
   grow(): void { this.group.visible = true; this.appear = 0 }
   /** send facet i home from a world point (the HUD facet, unprojected in front of the camera) */
@@ -158,6 +185,41 @@ export class Reward {
       const sweep = Math.exp(-Math.pow((k - 0.5) * 5, 2))
       for (const m of this.centreMats) m.color.setScalar(1 + 0.9 * sweep)
       if (k >= 1) this.lockT = -1
+    }
+    // armed: the centre turns (faster with every hit) and breathes; a hit punches it out and flashes it
+    if (this.armed) {
+      this.turn += dt * (0.8 + this.level * 1.6)
+      this.root.rotation.y = Math.PI / 4 + this.turn
+      let punch = 0, flash = 0
+      if (this.chargeT >= 0) {
+        this.chargeT += dt
+        punch = Math.exp(-this.chargeT * 7) * (reduced ? 0.05 : 0.22)
+        flash = Math.exp(-this.chargeT * 5)
+      }
+      const breathe = reduced ? 0 : Math.sin(this.time * 5) * 0.025 * (1 + this.level)
+      this.root.scale.setScalar(1 + breathe + punch)
+      for (const m of this.centreMats) m.color.setScalar(1 + 0.25 * (0.5 + 0.5 * Math.sin(this.time * 5)) + 1.2 * flash + 0.15 * this.level)
+      ;(this.glow.material as THREE.SpriteMaterial).opacity = 0.25 + 0.12 * this.level + 0.5 * flash
+    }
+    // the burst: a white flare as the centre goes, the facets flying out and shrinking away
+    if (this.burstT >= 0) {
+      this.burstT += dt
+      const t = this.burstT
+      const c = Math.min(1, t / 0.22)
+      this.root.scale.setScalar(Math.max(0.001, (1 + 0.6 * c) * (1 - c)))
+      if (c >= 1) this.root.visible = false
+      ;(this.glow.material as THREE.SpriteMaterial).opacity = Math.max(0, 1.6 * Math.exp(-t * 2.2))
+      this.glow.scale.setScalar(4.5 + 6 * (1 - Math.exp(-t * 4)))
+      const D = reduced ? 0.4 : 1.8
+      const k = Math.min(1, t / D), e = 1 - Math.pow(1 - k, 3)
+      this.shards.forEach((s, i) => {
+        s.node.position.copy(this.burstDir[i]).multiplyScalar(e)
+        s.node.rotation.set(e * 4 * (i % 2 ? 1 : -1), e * 6, e * 3)
+        s.node.scale.setScalar(Math.max(0.001, (1 + 0.9 * e) * (1 - k * k)))
+        ;(s.glow.material as THREE.SpriteMaterial).opacity = 0.9 * (1 - k)
+        if (k >= 1) s.node.visible = false
+      })
+      if (k >= 1 && t > 2.5) { this.burstT = -1; this.glow.scale.setScalar(4.5); (this.glow.material as THREE.SpriteMaterial).opacity = 0 }
     }
   }
 }

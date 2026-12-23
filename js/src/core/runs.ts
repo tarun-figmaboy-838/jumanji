@@ -1,4 +1,6 @@
-// The seven runs between the question gates, authored in the brief's fixed teaching order. What each run holds, the
+// The seven runs between the question gates. Each opens with the brief's fixed teaching order (its first letters,
+// unchanged) and then runs on for a second stretch built only from machines already met, so the journey between two
+// gates is long enough to enjoy (about 1.6 times the brief's counts). What each run holds, the
 // order it comes in, its speed and its spacing never change between plays, so the difficulty climbs exactly as
 // planned and every retry is the same run. The seed only varies cosmetic things (which side the first crystal pair
 // takes, which build each machine wears). tools/build_runs.mjs writes the composition into levels.json.
@@ -8,14 +10,14 @@ import { mulberry32 } from '../game/fracture.ts'
 /** C L R panes, S shutter, V sweeper, P pendulum, D drop, H hub */
 interface RunPlan { count: number; speed: number; gap: number; order: string; boost?: BoostKind; boostAfter?: number }
 export const PLAN: RunPlan[] = [
-  { count: 8, speed: 4.8, gap: 2.6, order: 'CLSRCLSR' },
-  { count: 10, speed: 5.0, gap: 2.5, order: 'LRVLRSVLRV' },
-  { count: 11, speed: 5.1, gap: 2.4, order: 'SVPCSRPLSRV', boost: 'focus' },
-  { count: 13, speed: 5.2, gap: 2.3, order: 'SSDCPVSLPVSRP' },
+  { count: 14, speed: 4.8, gap: 2.6, order: 'CLSRCLSR' + 'LRSCLR' },
+  { count: 16, speed: 5.0, gap: 2.5, order: 'LRVLRSVLRV' + 'SCVLRV' },
+  { count: 18, speed: 5.1, gap: 2.4, order: 'SVPCSRPLSRV' + 'PLVSPCR', boost: 'focus' },
+  { count: 20, speed: 5.2, gap: 2.3, order: 'SSDCPVSLPVSRP' + 'DLVSPDR' },
   // Burst arrives after the first hub has been seen (it is the tool for hubs)
-  { count: 14, speed: 5.2, gap: 2.25, order: 'PHVCPSHRDLVHPR', boost: 'burst', boostAfter: 1 },
-  { count: 16, speed: 5.4, gap: 2.2, order: 'CSHVPRDSHLVPRVHP', boost: 'flow' },
-  { count: 17, speed: 5.9, gap: 2.15, order: 'VPCSHRPSHDPLVPHRS' },
+  { count: 22, speed: 5.2, gap: 2.25, order: 'PHVCPSHRDLVHPR' + 'SDPVHLCP', boost: 'burst', boostAfter: 1 },
+  { count: 24, speed: 5.4, gap: 2.2, order: 'CSHVPRDSHLVPRVHP' + 'SDLHVRPC', boost: 'flow' },
+  { count: 26, speed: 5.9, gap: 2.15, order: 'VPCSHRPSHDPLVPHRS' + 'DVHLPCSRV' },
 ]
 /** the first obstacle stands this long after the gate plane (s) */
 export const FIRST = 2.0

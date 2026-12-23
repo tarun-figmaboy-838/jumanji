@@ -119,14 +119,28 @@
     </div>
   </div>
 
-  <!-- S20: the prism of eight facets behind; the result over it -->
+  <!-- S20: the prism the player breaks; then the title, the stars and a crystal readout of the run over the exit -->
+  <div class="final-flash" id="final-flash" aria-hidden="true"></div>
   <section class="final" id="final" hidden>
     <h2 class="final__title" id="final-title" data-i18n="tunnelCleared"></h2>
     <p class="final__sub" id="final-sub" data-i18n="allGatesUnlocked"></p>
     <div class="final__stars" id="final-stars" role="img"><i></i><i></i><i></i></div>
-    <div class="final__row" id="final-row">
-      <span class="final__facets sr-only" id="final-facets" role="img"></span>
-      <span class="final__score"><span class="final__ball" aria-hidden="true"></span><b id="final-balls" aria-hidden="true">0</b><span class="sr-only" id="final-balls-sr"></span></span>
+    <div class="report" id="final-row">
+      <span class="report__sheen" id="report-sheen" aria-hidden="true"></span>
+      <div class="stat">
+        <span class="stat__label" data-i18n="statFirstTry"></span>
+        <span class="stat__value" aria-hidden="true"><b id="final-first">0</b><small>/8</small></span>
+        <span class="stat__bar" id="final-facets" role="img"></span>
+      </div>
+      <div class="stat">
+        <span class="stat__label" data-i18n="statCrystals"></span>
+        <span class="stat__value"><b id="final-crystals">0</b></span>
+      </div>
+      <div class="stat">
+        <span class="stat__label" data-i18n="statBalls"></span>
+        <span class="stat__value" aria-hidden="true"><i class="final__ball"></i><b id="final-balls">0</b></span>
+        <span class="sr-only" id="final-balls-sr"></span>
+      </div>
     </div>
     <button class="btn btn--play btn--play-icon" id="btn-again" type="button" hidden data-i18n-aria-label="btnPlayAgain"></button>
   </section>

@@ -5,7 +5,7 @@
 // weightless as gravity starts to turn, drift to the new floor and fall back when it returns. In comfort mode the
 // camera stays level and the rings turn instead. Visual only: none of it collides.
 import * as THREE from 'three'
-import { EYE, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout, type Chamber } from '../core/route.ts'
+import { EYE, TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type RouteLayout, type Chamber } from '../core/route.ts'
 import { poseAt, smoother, motionSec, type FlightPose } from '../core/maneuvers.ts'
 import { ring, merge, box } from './tunnel.ts'
 import type { Materials } from './materials.ts'
@@ -13,7 +13,8 @@ import { ZONES } from './palette.ts'
 
 /** the axis the drone turns about: the tunnel's centre line (where the chambers lift it) */
 export const AXIS_Y = TUNNEL_H / 2
-const RING_R = 2.38
+/** the chamber's rings stand round the whole section (they grow with the tunnel) */
+const RING_R = 2.38 * TUNNEL_K
 const SEGS = 12
 const FLAKES = 22
 
@@ -65,7 +66,7 @@ export class Chambers {
         const s = c.s0 + (len * i) / n
         const big = k === 'roll' && i === Math.floor(n / 2)
         const rg = new THREE.Group()
-        rg.add(new THREE.Mesh(ringSegments(big ? RING_R : RING_R - 0.12, big ? 0.17 : 0.12), seg))
+        rg.add(new THREE.Mesh(ringSegments(big ? RING_R : RING_R - 0.15, big ? 0.2 : 0.15), seg))
         rg.position.set(0, AXIS_Y, -s)
         g.add(rg)
         rings.push(rg)
@@ -76,10 +77,10 @@ export class Chambers {
         railMat = new THREE.MeshBasicMaterial({ color: '#9FF0FF', transparent: true, opacity: 0.25, depthWrite: false })
         const L = len + 4, zc = -(c.s0 + len / 2)
         const parts = k === 'side'
-          ? [box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, 1.3, zc, '#FFFFFF'), box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, 3.9, zc, '#FFFFFF')]
+          ? [box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, AXIS_Y - 1.3 * TUNNEL_K, zc, '#FFFFFF'), box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, AXIS_Y + 1.3 * TUNNEL_K, zc, '#FFFFFF')]
           : k === 'invert'
-            ? [box(0.08, 0.05, L, -1.4, TUNNEL_H - 0.04, zc, '#FFFFFF'), box(0.08, 0.05, L, 1.4, TUNNEL_H - 0.04, zc, '#FFFFFF')]
-            : [box(0.08, 0.05, L, TUNNEL_HALF_W - 0.9, 0.04, zc, '#FFFFFF'), box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, 0.9, zc, '#FFFFFF')]
+            ? [box(0.08, 0.05, L, -1.4 * TUNNEL_K, TUNNEL_H - 0.04, zc, '#FFFFFF'), box(0.08, 0.05, L, 1.4 * TUNNEL_K, TUNNEL_H - 0.04, zc, '#FFFFFF')]
+            : [box(0.08, 0.05, L, TUNNEL_HALF_W - 0.9 * TUNNEL_K, 0.04, zc, '#FFFFFF'), box(0.05, 0.08, L, TUNNEL_HALF_W - 0.04, 0.9 * TUNNEL_K, zc, '#FFFFFF')]
         rails = new THREE.Mesh(merge(parts), railMat)
         g.add(rails)
       }
@@ -157,7 +158,7 @@ function ringSegments(r: number, t: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
   for (let i = 0; i < SEGS; i++) {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / SEGS
-    const arc = ((2 * Math.PI) / SEGS) * r * 0.84
+    const arc = ((2 * Math.PI) / SEGS) * r * 1.02
     const marker = i === 0
     // a long crystal with a diamond section (its facets catch the tunnel's light as the ring turns), pointed ends
     const g = new THREE.CylinderGeometry(t * (marker ? 1.5 : 1), t * (marker ? 1.5 : 1), arc, 4, 1).toNonIndexed()

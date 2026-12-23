@@ -7,6 +7,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { BoostKind, CrystalKind } from '../core/data.ts'
 import type { PlacedBoost, PlacedCrystal } from '../core/route.ts'
 import { dress, type Materials } from './materials.ts'
+import { solidCrystal } from './crystal.ts'
 
 const HIT_R: Record<CrystalKind, number> = { kite: 0.56, twin: 0.58, star: 0.68 }
 const SCALE: Record<CrystalKind, number> = { kite: 1.12, twin: 1.1, star: 1.0 }
@@ -26,6 +27,13 @@ function halo(): THREE.Texture {
   haloTex = new THREE.CanvasTexture(c)
   haloTex.colorSpace = THREE.SRGBColorSpace
   return haloTex
+}
+
+const crystalMats = new Map<string, THREE.Material>()
+function crystalMat(kind: string): THREE.Material {
+  let m = crystalMats.get(kind)
+  if (!m) { m = solidCrystal(kind === 'star' ? '#9A84FF' : kind === 'twin' ? '#5FB4FF' : '#2FCFE6', 0.6); crystalMats.set(kind, m) }
+  return m
 }
 
 export class Crystal {
@@ -48,6 +56,9 @@ export class Crystal {
     this.radius = HIT_R[data.kind]
     const model = gltf.scene.clone(true)
     dress(model, mats)
+    // solid crystal, like every crystal in the game (one shared material per kind)
+    const gm = crystalMat(data.kind)
+    model.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = gm })
     this.spinner.add(model)
     this.spinner.scale.setScalar(SCALE[data.kind])
     this.group.add(this.spinner)

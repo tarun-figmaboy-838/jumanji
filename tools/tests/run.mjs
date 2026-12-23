@@ -75,18 +75,25 @@ test('every crystal and boost sits inside the tunnel section, clear of the walls
 })
 
 // ---------------------------------------------------------------- the fixed teaching order
+// the brief's run table: each run opens with exactly these letters at these speeds and gaps, then runs on (longer
+// journeys) with machines it has already met
 const BRIEF = [
-  [8, 4.8, 2.6, 'CLSRCLSR', null], [10, 5.0, 2.5, 'LRVLRSVLRV', null], [11, 5.1, 2.4, 'SVPCSRPLSRV', 'focus'],
-  [13, 5.2, 2.3, 'SSDCPVSLPVSRP', null], [14, 5.2, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [16, 5.4, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
-  [17, 5.9, 2.15, 'VPCSHRPSHDPLVPHRS', null],
+  [4.8, 2.6, 'CLSRCLSR', null], [5.0, 2.5, 'LRVLRSVLRV', null], [5.1, 2.4, 'SVPCSRPLSRV', 'focus'],
+  [5.2, 2.3, 'SSDCPVSLPVSRP', null], [5.2, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [5.4, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
+  [5.9, 2.15, 'VPCSHRPSHDPLVPHRS', null],
 ]
-test("the brief's run table: counts, speeds, gaps, letter order and boosts", () => {
+const COUNTS = [14, 16, 18, 20, 22, 24, 26]
+test("the brief's run table opens every run (speeds, gaps, letter order, boosts); the runs then go on, longer each time", () => {
+  const met = new Set()
   levels.runs.forEach((r, k) => {
-    const [count, v, gap, order, boost] = BRIEF[k]
-    assert.equal(r.obstacles.length, count, r.id + ' count')
+    const [v, gap, order, boost] = BRIEF[k]
+    const code = r.obstacles.map(o => o.code).join('')
+    assert.equal(r.obstacles.length, COUNTS[k], r.id + ' count')
     assert.equal(r.speedMps, v, r.id + ' speed')
     assert.equal(PLAN[k].gap, gap, r.id + ' gap')
-    assert.equal(r.obstacles.map(o => o.code).join(''), order, r.id + ' order')
+    assert(code.startsWith(order), r.id + ' opens with the brief order')
+    for (const c of order) met.add(c)
+    for (const c of code.slice(order.length)) assert(met.has(c), r.id + ' extension uses ' + c + ' before it is taught')
     assert.equal(r.boost?.kind ?? null, boost, r.id + ' boost')
   })
 })

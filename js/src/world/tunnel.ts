@@ -7,13 +7,15 @@
 import * as THREE from 'three'
 import { crystal } from './crystal.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
+import { TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type RouteLayout } from '../core/route.ts'
 import { ZONES, zoneAt } from './palette.ts'
 import type { Materials } from './materials.ts'
 
 export const MODULE = 7
 /** the roof's chamfered corners (m) */
-export const CHAMFER = 0.7
+export const CHAMFER = 0.7 * TUNNEL_K
+/** the bays' heights grow with the tunnel (K): their centre, their height, their sills */
+const K = TUNNEL_K
 const RIB_D = 0.55
 
 /** the tunnel's cross-section grown by e (counter-clockwise, x/y); the floor edge sits a little lower */
@@ -150,12 +152,12 @@ function graphiteModule(d: number): THREE.BufferGeometry {
   const W = TUNNEL_HALF_W, H = TUNNEL_H, c = CHAMFER, L = MODULE - RIB_D - 0.05, zc = -MODULE / 2
   const deep = d > 0.3
   for (const sd of [-1, 1]) {
-    parts.push(box(0.12, 4.0, L, sd * (W + d + 0.06), 2.4, zc, deep ? '#1C3B60' : '#17324F'))
-    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 0.34, zc, '#0F243F'))
-    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 4.46, zc, '#0F243F'))
-    for (const ez of [-RIB_D / 2 - 0.06, -MODULE + RIB_D / 2 + 0.06]) parts.push(box(d + 0.12, 4.0, 0.12, sd * (W + d / 2 + 0.06), 2.4, ez, '#10263F'))
-    parts.push(box(0.1, 0.4, L, sd * (W + 0.05), 0.2, zc, '#0C1E36'))
-    parts.push(box(0.1, 0.12, L, sd * (W + 0.05), 4.46, zc, '#0C1E36'))
+    parts.push(box(0.12, 4.0 * K, L, sd * (W + d + 0.06), 2.4 * K, zc, deep ? '#1C3B60' : '#17324F'))
+    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 0.34 * K, zc, '#0F243F'))
+    parts.push(box(d + 0.02, 0.12, L, sd * (W + d / 2), 4.46 * K, zc, '#0F243F'))
+    for (const ez of [-RIB_D / 2 - 0.06, -MODULE + RIB_D / 2 + 0.06]) parts.push(box(d + 0.12, 4.0 * K, 0.12, sd * (W + d / 2 + 0.06), 2.4 * K, ez, '#10263F'))
+    parts.push(box(0.1, 0.4 * K, L, sd * (W + 0.05), 0.2 * K, zc, '#0C1E36'))
+    parts.push(box(0.1, 0.12, L, sd * (W + 0.05), 4.46 * K, zc, '#0C1E36'))
     // the chamfer panel (its light bar is in the fixtures)
     const mx = sd * (W - c / 2) + sd * 0.05 * Math.SQRT1_2, my = H - c / 2 + 0.05 * Math.SQRT1_2
     parts.push(box(0.1, c * Math.SQRT2 + 0.04, L, mx, my, zc, '#142D47', sd > 0 ? Math.PI / 4 : -Math.PI / 4))
@@ -170,8 +172,8 @@ function graphiteModule(d: number): THREE.BufferGeometry {
 function glazingModule(d: number): THREE.BufferGeometry {
   const L = MODULE - RIB_D - 0.05
   return merge([-1, 1].map(sd => {
-    const p = new THREE.PlaneGeometry(L, 4.0)
-    p.rotateY(-sd * Math.PI / 2).translate(sd * (TUNNEL_HALF_W + d - 0.008), 2.4, -MODULE / 2)
+    const p = new THREE.PlaneGeometry(L, 4.0 * K)
+    p.rotateY(-sd * Math.PI / 2).translate(sd * (TUNNEL_HALF_W + d - 0.008), 2.4 * K, -MODULE / 2)
     return p
   }))
 }
@@ -206,8 +208,8 @@ function bayLightModule(d: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
   const W = TUNNEL_HALF_W
   for (const sd of [-1, 1]) {
-    if (d > 0.3) { parts.push(box(0.04, 3.2, 0.08, sd * (W + d - 0.005), 2.4, -MODULE / 2 - 1.2, '#FFFFFF')); parts.push(box(0.04, 3.2, 0.08, sd * (W + d - 0.005), 2.4, -MODULE / 2 + 1.2, '#FFFFFF')) }
-    else parts.push(box(0.04, 0.05, MODULE - 2.2, sd * (W + d - 0.005), 2.95, -MODULE / 2, '#FFFFFF', 0, 0.8))
+    if (d > 0.3) { parts.push(box(0.04, 3.2 * K, 0.08, sd * (W + d - 0.005), 2.4 * K, -MODULE / 2 - 1.2, '#FFFFFF')); parts.push(box(0.04, 3.2 * K, 0.08, sd * (W + d - 0.005), 2.4 * K, -MODULE / 2 + 1.2, '#FFFFFF')) }
+    else parts.push(box(0.04, 0.05, MODULE - 2.2, sd * (W + d - 0.005), 2.95 * K, -MODULE / 2, '#FFFFFF', 0, 0.8))
   }
   return merge(parts)
 }
@@ -292,8 +294,23 @@ export class Tunnel {
     inst(edge, fixture, this.ribS, (s, o) => colorAt(s, 'light', o), 3)
     const sh = merge([-1, 1].map(sd => paint(new THREE.PlaneGeometry(1.4, 1.6).rotateX(-Math.PI / 2).translate(sd * (TUNNEL_HALF_W - 0.4), 0.01, 0), '#FFFFFF')))
     inst(sh, shadow, this.ribS, null, 1)
-    // the bright exit: the profile filled with light at the far end, and a soft halo round it
-    const exit = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(profile(0.2))), new THREE.MeshBasicMaterial({ color: '#F1FAFF', fog: false }))
+    // the bright exit: the profile filled with light at the far end, white-hot at its heart and deepening to
+    // sapphire at the frame, so it reads as light beyond the tunnel (never a flat white wall)
+    const exitMat = new THREE.ShaderMaterial({
+      fog: false,
+      uniforms: { c: { value: new THREE.Vector2(0, TUNNEL_H * 0.46) }, r: { value: new THREE.Vector2(TUNNEL_HALF_W, TUNNEL_H * 0.62) },
+        hot: { value: new THREE.Color('#F4FBFF') }, mid: { value: new THREE.Color('#8CCBFF') }, rim: { value: new THREE.Color('#2C62C8') } },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec2 c; uniform vec2 r; uniform vec3 hot; uniform vec3 mid; uniform vec3 rim; varying vec2 vP;
+        void main() {
+          float d = length((vP - c) / r);
+          vec3 col = mix(hot, mid, smoothstep(0.08, 0.6, d));
+          col = mix(col, rim, smoothstep(0.55, 1.25, d));
+          gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+    const exit = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(profile(0.2))), exitMat)
     exit.position.z = -s1
     this.group.add(exit)
     this.exit = exit

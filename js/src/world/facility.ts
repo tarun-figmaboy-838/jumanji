@@ -15,7 +15,7 @@ import type { Materials } from './materials.ts'
 import { COL, ZONES } from './palette.ts'
 import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
 import { prismGeometry } from './shapes.ts'
-import { studio, solidCrystal } from './crystal.ts'
+import { studio, solidCrystal, prismCrystal } from './crystal.ts'
 
 const FLOOR_Y = -0.4
 /** the corridor's outer size (it wraps the real tunnel with 0.8 m to spare) */
@@ -311,8 +311,10 @@ export class Facility {
     const colM: THREE.Matrix4[] = [], headM: THREE.Matrix4[] = []
     const addPylon = (q: RouteSample) => {
       const top = q.p.y - 1.1
-      const bottom = onSlab(q.p.x, q.p.z) ? FLOOR_Y : Math.max(DEEP, top - 26 - (q.s % 9))
-      if (top - bottom < 1.5) return
+      let bottom = onSlab(q.p.x, q.p.z) ? FLOOR_Y : Math.max(DEEP, top - 26 - (q.s % 9))
+      // a point never reaches a corridor that passes below it (the spiral's lower levels)
+      for (const o of S) if (o.p.y < q.p.y - 2 && Math.hypot(o.p.x - q.p.x, o.p.z - q.p.z) < W + PT + 2.5) bottom = Math.max(bottom, o.p.y + PH + 1)
+      if (top - bottom < 3) return
       colM.push(new THREE.Matrix4().compose(new THREE.Vector3(q.p.x, top, q.p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(q.t.x, q.t.z)), new THREE.Vector3(1, top - bottom, 1)))
       headM.push(frameAt({ ...q, p: q.p.clone().addScaledVector(q.n, -1.1) }))
     }
@@ -481,9 +483,10 @@ export class Facility {
     plaza.push(facade.translate(0, 0, -3.45))
     plazaLight.push(...ringLines(0.35, -3.42), box(22, 0.25, 0.25, 0, 15.6, -3.4, COL.cyan, 0, 0.8))
     // the facade's light: vertical strips either side of the mouth, and a prism outline (the game's emblem) over it
-    for (const sd of [-1, 1]) for (const [x, h] of [[6.2, 12], [9.2, 12], [12.2, 11.4], [14.6, 11.8]]) plazaLight.push(box(0.14, h - 0.6, 0.14, sd * x, FLOOR_Y + h / 2, -3.38, sd * x > 13 ? COL.violet : COL.cyan, 0, 0.75))
+    for (const sd of [-1, 1]) for (const [x, h] of [[7.2, 12], [9.6, 12], [12.0, 11.4], [14.4, 11.8]]) plazaLight.push(box(0.14, h - 0.6, 0.14, sd * x, FLOOR_Y + h / 2, -3.38, sd * x > 13 ? COL.violet : COL.cyan, 0, 0.75))
     const tri = (ax: number, ay: number, bx: number, by: number, cc: string) => box(Math.hypot(bx - ax, by - ay), 0.26, 0.26, (ax + bx) / 2, (ay + by) / 2, -3.36, cc, Math.atan2(by - ay, bx - ax))
-    plazaLight.push(tri(-4.6, 6.6, 0, 14.4, COL.cyan), tri(0, 14.4, 4.6, 6.6, COL.cyan), tri(-4.6, 6.6, 4.6, 6.6, COL.violet))
+    const ty0 = TUNNEL_H + 1.4, ty1 = 15.2
+    plazaLight.push(tri(-3.4, ty0, 0, ty1, COL.cyan), tri(0, ty1, 3.4, ty0, COL.cyan), tri(-3.4, ty0, 3.4, ty0, COL.violet))
     // the drone's cradle beside the plaza axis (it waits here before the flight)
     plaza.push(box(3, 0.6, 3, 0, FLOOR_Y + 0.3, 24, '#18365A'))
     plazaLight.push(box(2.4, 0.08, 2.4, 0, FLOOR_Y + 0.64, 24, COL.cyan, 0, 0.7))
@@ -496,15 +499,15 @@ export class Facility {
     this.near.add(monoMesh)
 
     // ---- the title prism: a large solid crystal suspended beside the facility, cut in bevelled facets. Each facet
-    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts), so as it turns the faces pass
-    // from deep sapphire to bright cyan and white; its near edges are cut in light
+    // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): deep sapphire to ice-white, with a
+    // light sweep across each facet (prismCrystal); its edges are cut in light
     const outline: number[] = []
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
     const pg = prismGeometry(outline, 9, 1.15)
-    const prismMat = solidCrystal('#FFFFFF', 0)
+    const prismMat = prismCrystal()
     const body = new THREE.Mesh(pg, prismMat)
     const edgeGeo = new THREE.EdgesGeometry(pg, 12)
-    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#E6FCFF', transparent: true, opacity: 0.75, fog: true }))
+    const edges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.9, fog: true }))
     this.prismSpin.add(body, edges)
     this.disposables.push(pg, prismMat, edgeGeo, edges.material as THREE.Material)
     this.prism.add(this.prismSpin)

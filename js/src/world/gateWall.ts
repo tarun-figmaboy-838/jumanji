@@ -328,15 +328,22 @@ export class GateWall {
     const [baseHex, lineHex] = HUES[kind] ?? HUES[0]
     const base = new THREE.Color(baseHex), light = new THREE.Color(lineHex)
     this.group.position.z = -s
-    // ---- the jambs (fixed returns to the shell) and the header, each with a lit edge in the wall's own light
-    const jw = TUNNEL_HALF_W - WALL_HALF_W, jx = WALL_HALF_W + jw / 2
+    // ---- the bulkhead round the wall: the jambs (returns to the shell) and the header over it, the opening's edge
+    // lit in the wall's own light, and lines of that light across the bulkhead's face (it fills the big tunnel)
+    const jw = TUNNEL_HALF_W - WALL_HALF_W, jx = WALL_HALF_W + jw / 2, hb = WALL_H - 0.12
     const parts: THREE.BufferGeometry[] = []
     for (const sd of [-1, 1]) parts.push(box(jw, TUNNEL_H, 0.84, sd * jx, TUNNEL_H / 2, JAMB_Z - 0.42, '#142D47'))
-    parts.push(box(WALL_HALF_W * 2 + 0.1, 0.34, 0.84, 0, TUNNEL_H - 0.17, JAMB_Z - 0.42, '#142D47'))
+    parts.push(box(WALL_HALF_W * 2 + 0.1, TUNNEL_H - hb, 0.84, 0, (TUNNEL_H + hb) / 2, JAMB_Z - 0.42, '#142D47'))
     this.group.add(new THREE.Mesh(merge(parts), kit.frame))
     const edgeLight = new THREE.MeshBasicMaterial({ color: light.clone().lerp(new THREE.Color('#FFFFFF'), 0.25) })
-    const edges = [box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, TUNNEL_H - 0.4, JAMB_Z + 0.01, '#FFFFFF')]
-    for (const sd of [-1, 1]) edges.push(box(0.035, TUNNEL_H - 0.6, 0.02, sd * (WALL_HALF_W + 0.07), TUNNEL_H / 2 - 0.1, JAMB_Z + 0.01, '#FFFFFF'))
+    const edges = [box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, hb - 0.04, JAMB_Z + 0.01, '#FFFFFF')]
+    for (const sd of [-1, 1]) edges.push(box(0.035, hb - 0.3, 0.02, sd * (WALL_HALF_W + 0.07), (hb - 0.3) / 2 + 0.2, JAMB_Z + 0.01, '#FFFFFF'))
+    if (jw > 1) {
+      // the bulkhead's face: a frame of light a step outside the opening, and a band across the header
+      const fx = WALL_HALF_W + 0.55, fy = hb + 0.5
+      for (const sd of [-1, 1]) edges.push(box(0.03, fy - 0.2, 0.02, sd * fx, (fy + 0.2) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+      edges.push(box(fx * 2, 0.03, 0.02, 0, fy, JAMB_Z + 0.01, '#FFFFFF'), box(TUNNEL_HALF_W * 2 - 1.6, 0.03, 0.02, 0, (fy + TUNNEL_H) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+    }
     this.group.add(new THREE.Mesh(merge(edges), edgeLight))
     for (const sd of [-1, 1]) {
       // the latch: a bolt from the jamb into the wall's edge, its tip lit
@@ -403,7 +410,7 @@ export class GateWall {
       this.leaves[0]?.mesh.add(lugMesh)
       const glowLugs = new THREE.Mesh(merge([-2.3, 0, 2.3].map(x => box(0.26, 0.04, 0.02, x, Y - 0.2, SLAB_D / 2 + 0.105, '#FFFFFF'))), glow)
       this.leaves[0]?.mesh.add(glowLugs)
-      const rails = new THREE.Mesh(merge([-1, 1].map(sd => box(0.07, TUNNEL_H - 0.5, 0.06, sd * (WALL_HALF_W + 0.03), TUNNEL_H / 2 - 0.15, JAMB_Z + 0.03, '#FFFFFF'))), kit.frame)
+      const rails = new THREE.Mesh(merge([-1, 1].map(sd => box(0.07, WALL_H - 0.4, 0.06, sd * (WALL_HALF_W + 0.03), (WALL_H - 0.4) / 2 + 0.1, JAMB_Z + 0.03, '#FFFFFF'))), kit.frame)
       this.group.add(rails)
       for (const sd of [-1, 1]) {
         const cw = new THREE.Mesh(merge([box(0.28, 0.72, 0.12, 0, 0, 0, '#2A4E78'), box(0.2, 0.04, 0.02, 0, 0.2, 0.07, '#FFFFFF')]), steel)

@@ -46,7 +46,7 @@ for (const r of runs) {
   // added hazards keep a full second clear of the kit's obstacles
   for (const x of r.extras || []) for (const o of r.obstacles) assert(Math.abs(x.crossingSec - o.crossingSec) >= 1, r.id + ' ' + x.kind)
 }
-// long journeys: every run holds more obstacles than the one before, and more glass to break (kit hits + one per
+// long journeys: every run holds more obstacles than the one before (14 up to 26), and more glass to break (kit hits + one per
 // sweeper/pendulum); obstacles never closer than 1.4 s
 const count = r => r.obstacles.length + (r.extras || []).length
 const glass = r => r.cleanHits + (r.extras || []).length
@@ -62,7 +62,7 @@ assert.equal(stock.balls, 25)
 let r = startRun(e, stock)
 assert.equal(r.fire(0).count, 1)
 assert.equal(r.fire(.05), null)
-assert.equal(r.snapshot().balls, 24)
+assert.equal(r.snapshot().balls, Math.max(25, e.runStartFloor) - 1) // a run starts with at least the floor
 gems.forEach((c, i) => {
   assert.equal(r.crystal(c), e.crystalRewards[c.kind])
   assert.equal(r.crystal(c), 0)

@@ -225,7 +225,7 @@ export class Diagram {
     this.world.style.left = px(-this.crop.x); this.world.style.top = px(-this.crop.y)
   }
 
-  /** scale the stage into a cell, centred; labels stay 16 CSS px or larger (at most 1.5x their drawn size). Returns
+  /** scale the stage into a cell, centred; labels stay 22 CSS px or larger (at most 2.2x their drawn size). Returns
    *  the drawing's size on screen, for the recessed screen behind it. */
   fit(cellW: number, cellH: number): { w: number; h: number } {
     // a clear band above and below, so the drawing never touches the question box or the switches
@@ -235,7 +235,7 @@ export class Diagram {
     this.el.style.left = px((cellW - w) / 2); this.el.style.top = px((cellH - h) / 2)
     this.el.style.transform = `scale(${k.toFixed(4)})`
     this.k = k
-    for (const t of this.texts) t.size = Math.min(t.prim.size * 1.5, Math.max(t.prim.size, 16 / k))
+    for (const t of this.texts) t.size = Math.min(t.prim.size * 2.2, Math.max(t.prim.size, 22 / k))
     this.placeTexts()
     return { w, h }
   }
