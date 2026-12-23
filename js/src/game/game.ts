@@ -1745,7 +1745,9 @@ export class Game implements InputTarget {
       // the pace follows the player's form, gently (about 2 s to settle), and only once the run has begun
       const want = this.runT < 0 ? 1 : 1 + 0.18 * Math.max(0, this.form) - 0.08 * Math.max(0, -this.form)
       this.pace += (want - this.pace) * Math.min(1, h * 0.5)
-      const nextT = Math.min(run.T, this.runT + h * focus * this.halt * this.pace)
+      // through the breached wall the drone glides (threadRate): the course's clock slows with it, like Focus
+      const thr = this.gates[k]?.hole ? threadRate(this.camS - run.gateS, run.v) : 1
+      const nextT = Math.min(run.T, this.runT + h * focus * this.halt * this.pace * thr)
       // easing to rest after a fail: never into intact glass (the course's clock stops, so moving glass stops too)
       if (this.halting && nextT > this.runT && this.glassAt(k, at(nextT))) this.halt = 0
       else this.runT = nextT
@@ -1757,7 +1759,8 @@ export class Game implements InputTarget {
     } else if (m.kind === 'finale') {
       // through the threshold (the route's own pass), then the way out of the tunnel to rest over the city; a tap on
       // the way hurries it (the same path, faster)
-      this.finaleT += h * (this.finaleRush && this.finaleT < this.ending.tRest ? FINALE_RUSH : 1)
+      const thr = this.gates[7]?.hole ? threadRate(this.camS - R.gateS[7], R.finalV) : 1
+      this.finaleT += h * thr * (this.finaleRush && this.finaleT < this.ending.tRest ? FINALE_RUSH : 1)
       const t = this.finaleT
       if (t < 0) { this.camS = R.gateS[7] - GATE_STOP + launchDistance(t + this.passDur, R.finalV); this.exitPose.lift = this.exitPose.pitch = this.exitPose.roll = 0 }
       else this.camS = this.ending.pose(t, this.exitPose).s
@@ -2247,6 +2250,16 @@ const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, 
  *  short of it, held to `hold` past it, eased back to the middle over `back`; the nose turns `look` of the way along
  *  its path; a bank of at most `bank` rad; the roll runs from rollIn to rollOut */
 const THREAD = { aligned: 1.0, hold: 0.9, back: 6.2, look: 0.75, bank: 0.4, rollIn: -2.4, rollOut: 1.6 }
+/** through a breached wall the drone glides at THREAD_V (m/s) so the opening's hologram, and the roll through it, are
+ *  seen: the course's whole clock slows with it (as with Focus), so moving glass keeps its timing. Fully slow from
+ *  in1 to out0 (m from the wall, the roll inside it), eased in and out over the metres either side */
+const THREAD_V = 2.6, THREAD_SLOW = { in0: -3.8, in1: -2.6, out0: 2.2, out1: 4.8 }
+function threadRate(dd: number, v: number): number {
+  const S = THREAD_SLOW
+  if (dd <= S.in0 || dd >= S.out1) return 1
+  const k = dd < S.in1 ? smooth((dd - S.in0) / (S.in1 - S.in0)) : dd <= S.out0 ? 1 : 1 - smooth((dd - S.out0) / (S.out1 - S.out0))
+  return 1 - (1 - Math.min(1, THREAD_V / v)) * k
+}
 interface ThreadPose { x: number; y: number; pitch: number; yaw: number; roll: number; turn: boolean }
 const _thread: ThreadPose = { x: 0, y: 0, pitch: 0, yaw: 0, roll: 0, turn: false }
 /** C2-smooth 0..1 (zero speed and acceleration at both ends), and its slope */

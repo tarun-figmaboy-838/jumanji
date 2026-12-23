@@ -1,6 +1,6 @@
 // The six obstacle families of the brief, built in code (no imported models), each one an assembly a player can read:
 // dark unbreakable mounts, lit guides, and one breakable glass part (two on a hub) that crosses the lane. Every family
-// is big (its glass 1.4 times its first design, OBST_K, colliders with it) and has its own silhouette, its own glass
+// is big (its glass 2.1 times its first design, OBST_K, colliders with it) and has its own silhouette, its own glass
 // (plain slabs or a gem cut) and, each play, its own jewel from the palette, lit through its guides, so the families
 // read apart at a glance. Each machine's outline, cut and mount details come from its seeded look (core/runs.ts), so
 // every load of the game looks different while the runs play the same.
@@ -30,7 +30,7 @@ import { edgeSpan, edgeVectors, prismGeometry, shapePts, type ShapeKind } from '
 import { box, merge, paint, ring } from './tunnel.ts'
 
 /** every machine's glass, and the mounts that carry it, at 1.4 times its first design */
-export const OBST_K = 1.4
+export const OBST_K = 2.1
 const K = OBST_K
 /** the shell's mid height: full-height posts and guides stand about it */
 const MID_Y = (FLOOR_Y + ROOF_Y) / 2
