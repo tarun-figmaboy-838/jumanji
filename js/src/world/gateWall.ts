@@ -5,12 +5,12 @@
 // centre-out scatter, a chevron split, a diagonal cascade, a split into the jambs, an iris, a spiral, falling
 // dominoes, a collapse into the prism, columns rising) and its tiles dissolve into light.
 // The face is one continuous crystal across the tiles (one wall-local coordinate system, metres from the wall's
-// bottom centre, drives the gate's etched pattern, the reading window, the sockets and the inlays): facets with
-// their own shade and glint, bright cut edges, the same etch seen deeper inside the crystal (it shifts with the
-// view, like refraction), a soft light held in its core, a slow sheen and the odd twinkle, and each tile's chamfer
-// lit from above. Behind the question and the drawing it opens a clean, deep reading window: no pattern, no seams,
-// no glints, so the words and the shapes never merge with the wall (it dissolves as the words leave). The round answer
-// keys are drawn on the wall in HTML; the drawing's triangles are crystal plates inlaid in the wall under the drawn lines.
+// bottom centre, drives the reading window, the sockets and the inlays). It is kept simple: only the tiles show, each
+// with its own slight shade and glint, its chamfer lit from above and a dark seam round it, a soft light held in the
+// core and a slow sheen. Behind the question and the drawing it opens a clean, deep reading window: no seams, no
+// glints, so the words and the shapes never merge with the wall (it dissolves as the words leave). The round answer
+// keys are drawn on the wall in HTML; the drawing's triangles are frosted crystal panes set flush into the wall, the
+// drawn lines cut into it.
 // Release runs as separate, cancellable phases on the game clock:
 //   withdraw (the sockets clear, 160 ms) -> trace (the light runs into both latches, 200 ms) -> unlatch (140 ms)
 //   -> move (the tiles leave in the gate's choreography, staggered, in the brief's time; each eases in and out,
@@ -73,6 +73,7 @@ varying vec2 vLoc;
 varying vec3 vWorld;
 varying vec3 vN;
 varying float vGlow;
+varying float vTile;
 #include <fog_pars_vertex>
 ${BEND_GLSL}
 void main() {
@@ -84,12 +85,12 @@ void main() {
   vWorld = w.xyz;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
   vGlow = aGlow;
+  vTile = fract(sin(dot(aHome.xy, vec2(12.9898, 78.233))) * 43758.5453);
   vec4 mvPosition = viewMatrix * w;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`
 const FRAG = /* glsl */ `
-uniform float uKind;
 uniform float uShape;
 uniform vec2 uTs;
 uniform vec3 uBase;
@@ -109,10 +110,8 @@ varying vec2 vLoc;
 varying vec3 vWorld;
 varying vec3 vN;
 varying float vGlow;
+varying float vTile;
 #include <fog_pars_fragment>
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-// distance to the nearest line of a family with unit normal n, spacing h, offset o
-float fam(vec2 p, vec2 n, float h, float o) { float f = dot(p, n) / h + o; return (0.5 - abs(fract(f) - 0.5)) * h; }
 float line(float d, float w) { float aa = fwidth(d) * 0.9 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
 // signed distance to an equilateral triangle of circumradius r (point up), negative inside
 float sdTri(vec2 p, float r) {
@@ -123,69 +122,6 @@ float sdTri(vec2 p, float r) {
   p.x -= clamp(p.x, -r * 1.7320508, 0.0);
   return -length(p) * sign(p.y);
 }
-// the gate's own etched pattern: the lines, and a value per cell (for its facets)
-float pat(vec2 p, out float cell) {
-  vec2 c = vec2(0.0, 2.3);
-  float L = 0.0;
-  cell = 0.0;
-  float k = uKind;
-  if (k < 0.5) {
-    // demo: a quiet diamond lattice
-    L = max(line(fam(p, vec2(0.7071, 0.7071), 0.62, 0.0), 0.012), line(fam(p, vec2(-0.7071, 0.7071), 0.62, 0.0), 0.012));
-    cell = h21(floor(vec2(dot(p, vec2(0.7071, 0.7071)), dot(p, vec2(-0.7071, 0.7071))) / 0.62));
-  } else if (k < 1.5) {
-    // G01: equilateral triangular cells
-    float hh = 0.52;
-    L = max(line(fam(p, vec2(0.0, 1.0), hh, 0.0), 0.012), max(line(fam(p, vec2(0.8660254, 0.5), hh, 0.0), 0.012), line(fam(p, vec2(-0.8660254, 0.5), hh, 0.0), 0.012)));
-    cell = h21(floor(vec2(dot(p, vec2(0.8660254, 0.5)), dot(p, vec2(-0.8660254, 0.5))) / hh) + floor(p.y / hh) * 0.37);
-  } else if (k < 2.5) {
-    // G02: chevrons mirrored about the centre line
-    vec2 q = vec2(abs(p.x), p.y);
-    L = max(line(fam(q, normalize(vec2(-0.58, 1.0)), 0.44, 0.0), 0.012), line(abs(p.x) * 1.0, 0.01) * 0.6);
-    cell = h21(vec2(floor(dot(q, normalize(vec2(-0.58, 1.0))) / 0.44), 0.0));
-  } else if (k < 3.5) {
-    // G03: diagonal traces toward the upper latch
-    L = max(line(fam(p, vec2(0.7071, -0.7071), 0.36, 0.0), 0.01), line(fam(p, vec2(0.7071, 0.7071), 1.44, 0.0), 0.014) * 0.7);
-    cell = h21(vec2(floor(dot(p, vec2(0.7071, -0.7071)) / 0.36), 1.0));
-  } else if (k < 4.5) {
-    // G04: equal slopes falling from an apex above the wall, with level ticks
-    vec2 a = p - vec2(0.0, uSize.y + 0.8);
-    float th = atan(a.x, -a.y);
-    float r = length(a);
-    L = max(line((0.5 - abs(fract(th / 0.11) - 0.5)) * 0.11 * r, 0.012), line(fam(p, vec2(0.0, 1.0), 0.9, 0.0), 0.01) * 0.5);
-    cell = h21(vec2(floor(th / 0.11), floor(p.y / 0.9)));
-  } else if (k < 5.5) {
-    // G05: nested triangle outlines
-    float d = sdTri(p - c, 2.9);
-    L = line((0.5 - abs(fract(d / 0.34) - 0.5)) * 0.34, 0.012);
-    cell = h21(vec2(floor(d / 0.34), 3.0));
-  } else if (k < 6.5) {
-    // G06: a triangular lattice with its medians (smaller equilateral triangles inside larger ones)
-    float hh = 0.9;
-    L = max(line(fam(p, vec2(0.0, 1.0), hh, 0.0), 0.013), max(line(fam(p, vec2(0.8660254, 0.5), hh, 0.0), 0.013), line(fam(p, vec2(-0.8660254, 0.5), hh, 0.0), 0.013)));
-    L = max(L, 0.55 * max(line(fam(p, vec2(1.0, 0.0), hh * 1.1547, 0.0), 0.008), max(line(fam(p, vec2(0.5, 0.8660254), hh * 1.1547, 0.0), 0.008), line(fam(p, vec2(-0.5, 0.8660254), hh * 1.1547, 0.0), 0.008))));
-    cell = h21(floor(vec2(dot(p, vec2(0.8660254, 0.5)), dot(p, vec2(-0.8660254, 0.5))) / hh));
-  } else if (k < 7.5) {
-    // G07: squares on a grid, each with its diagonal
-    float s = 0.6;
-    L = max(max(line(fam(p, vec2(1.0, 0.0), s, 0.0), 0.012), line(fam(p, vec2(0.0, 1.0), s, 0.0), 0.012)), line(fam(p, vec2(0.7071, -0.7071), s * 0.7071, 0.0), 0.008) * 0.7);
-    cell = h21(floor(p / s));
-  } else if (k < 8.5) {
-    // G08: eight edge inlays converging on a prism at the centre
-    vec2 a = p - c;
-    float th = atan(a.y, a.x);
-    float r = length(a);
-    float ray = (0.5 - abs(fract(th / 0.7853982 + 0.5) - 0.5)) * 0.7853982 * r;
-    L = max(line(ray, 0.016) * smoothstep(0.9, 1.4, r), line((0.5 - abs(fract(sdTri(a, 1.1) / 0.3) - 0.5)) * 0.3, 0.011) * (1.0 - smoothstep(0.4, 1.3, sdTri(a, 1.1))));
-    cell = h21(vec2(floor(th / 0.7853982 + 0.5), 8.0));
-  } else {
-    // the entrance (a travel shutter): passive wide chevrons, no sockets, nothing to read
-    vec2 q = vec2(abs(p.x), p.y);
-    L = line(fam(q, normalize(vec2(0.45, 1.0)), 0.9, 0.0), 0.03) * 0.8;
-    cell = 0.5;
-  }
-  return L;
-}
 // distance from a point on a tile (its own coordinates) in to the tile's edge
 float tileEdge(vec2 q) {
   if (uShape < 0.5) return min(uTs.x * 0.5 - abs(q.x), uTs.y * 0.5 - abs(q.y));
@@ -195,8 +131,7 @@ float tileEdge(vec2 q) {
 }
 void main() {
   vec2 p = vP;
-  float cell;
-  float L = pat(p, cell);
+  float cell = vTile;
   float inside = step(abs(p.x), uSize.x - 0.2) * step(0.18, p.y) * step(p.y, uSize.y - 0.18);
   float bx = abs(abs(p.x) - (uSize.x - 0.2));
   float by = min(abs(p.y - 0.18), abs(p.y - (uSize.y - 0.18)));
@@ -204,21 +139,16 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 N = normalize(vN);
   float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  // the same etch seen deeper inside the crystal: it shifts with the view, like refraction
-  float c2;
-  float Ld = pat(p - V.xy / max(V.z, 0.35) * 0.1, c2);
-  // facets: each cell tilts a little its own way, with its own shade and glint
+  // facets: each tile tilts a little its own way, with its own slight shade and glint
   float h2 = fract(cell * 7.13 + 0.31), h3 = fract(cell * 3.71 + 0.57);
   vec3 fn = normalize(N + vec3(cell - 0.5, h2 - 0.5, 0.0) * 0.6);
   float spec = pow(max(dot(reflect(-V, fn), normalize(vec3(0.25, 0.75, 0.6))), 0.0), 24.0);
-  float facet = 0.68 + 0.64 * h3;
+  float facet = 0.88 + 0.24 * h3;
   float up = smoothstep(0.0, uSize.y, p.y);
   // the body, deeper at the foot, with light held in its core
   vec2 cq = (p - vec2(0.0, 2.7)) / vec2(3.4, 2.6);
   float core = exp(-dot(cq, cq));
   vec3 col = uBase * facet * (0.72 + 0.5 * up) + uLine * (0.045 + 0.04 * h2) + mix(uBase, uLine, 0.5) * core * 0.22;
-  col += uLine * Ld * 0.06 * inside;
-  col += mix(uLine, vec3(1.0), 0.45) * L * 0.2 * inside;
   // each tile's chamfer: a dark seam and an edge lit from above
   float e = tileEdge(vLoc);
   float seam = 1.0 - smoothstep(0.0, 0.01, e);
@@ -227,17 +157,16 @@ void main() {
   float lg = dot(-g / (length(g) + 1e-6), vec2(-0.5, 0.866));
   col += mix(uLine, vec3(1.0), 0.5) * bev * max(0.0, 0.1 + 0.22 * lg);
   col *= 1.0 - 0.55 * seam;
-  // glints, the odd twinkle and a slow sheen across the wall
-  float tw = pow(max(0.0, sin(uTime * 0.8 + cell * 61.0)), 40.0) * step(0.55, h2);
-  col += vec3(0.78, 0.93, 1.0) * (spec * 0.3 + tw * 0.4) * inside;
+  // a glint per tile and a slow sheen across the wall
+  col += vec3(0.78, 0.93, 1.0) * spec * 0.22 * inside;
   float sw = exp(-pow((p.x * 0.55 + p.y - mod(uTime * 1.2, 18.0) + 5.0) / 0.5, 2.0));
   col += mix(uLine, vec3(1.0), 0.3) * sw * 0.1 * inside;
   col += uRefl * (0.03 + 0.2 * fres);
-  // the reveal: cells light from the centre out to both jambs; solved, the cut edges glow
+  // the reveal: tiles light from the centre out to both jambs; solved, the wall brightens
   float front = uLight * (uSize.x + 0.6) - abs(p.x) - cell * 0.5;
   float lit = smoothstep(0.0, 0.25, front) * step(0.001, uLight);
-  col += uGlow * (lit * (0.025 + L * 0.14) + uDone * (L * 0.16 + 0.05));
-  // the reading window behind the question and the drawing: clean and deep, nothing of the pattern
+  col += uGlow * (lit * 0.06 + uDone * 0.1) + uGlow * bev * (lit * 0.12 + uDone * 0.2);
+  // the reading window behind the question and the drawing: clean and deep, no seams or glints
   vec2 tc = clamp(p, uText.xy, uText.zw);
   float tz = (1.0 - smoothstep(0.05, 0.55, length(p - tc))) * inside * uWin;
   vec3 win = uBase * (0.46 + 0.14 * up) + uLine * 0.012 + uRefl * 0.03;
@@ -248,7 +177,7 @@ void main() {
   float trace = step(0.001, uTrace) * exp(-pow((p.y - uLatchY) / 0.035, 2.0)) * step(abs(p.x), tr) * (0.6 + 0.4 * exp(-pow((abs(p.x) - tr) / 0.12, 2.0)));
   col += vec3(0.95, 1.0, 1.0) * trace;
   // a tile on its way out turns to light
-  col = mix(col, mix(uLine, vec3(1.0), 0.35) * (0.5 + 0.5 * L), vGlow * 0.6);
+  col = mix(col, mix(uLine, vec3(1.0), 0.35) * 0.75, vGlow * 0.6);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -405,7 +334,7 @@ export class GateWall {
       vertexShader: VERT, fragmentShader: FRAG, fog: true,
       uniforms: {
         ...THREE.UniformsLib.fog, ...bendUniforms(),
-        uKind: { value: kind }, uShape: { value: built.shape }, uTs: { value: new THREE.Vector2(...built.ts) },
+        uShape: { value: built.shape }, uTs: { value: new THREE.Vector2(...built.ts) },
         uBase: { value: base }, uLine: { value: light }, uGlow: { value: light.clone() }, uRefl: { value: mats.shared.uSkyTop.value },
         uLight: { value: 0 }, uTrace: { value: 0 }, uDone: { value: 0 }, uTime: { value: (kind * 3.7) % 18 }, uWin: { value: 1 },
         uText: { value: new THREE.Vector4(9, 9, 9, 9) }, uSize: { value: new THREE.Vector2(WALL_HALF_W, WALL_H) }, uLatchY: { value: LATCH_Y },
@@ -427,7 +356,7 @@ export class GateWall {
     this.centres = new Float32Array(n * 3)
     this.scales = new Float32Array(n)
     this.slab.add(this.face)
-    this.inlayMat = mats.std({ color: base.clone().lerp(light, 0.12).multiplyScalar(1.25), metalness: 0.35, roughness: 0.16, emissive: base.clone().multiplyScalar(0.55), emissiveIntensity: 1, flatShading: true })
+    this.inlayMat = mats.std({ color: base.clone().lerp(light, 0.3), metalness: 0.1, roughness: 0.38, emissive: base.clone().lerp(light, 0.16).multiplyScalar(0.75), emissiveIntensity: 1, flatShading: true })
     // ---- the three key places (laid out later from the screen layout); the keys are drawn there in HTML
     // (js/src/ui/gateOverlay.ts): bright, exact and readable, with no 3D rim round them
     if (sockets3) for (let i = 0; i < 3; i++) {
@@ -465,9 +394,10 @@ export class GateWall {
     for (const m of this.inlays) { m.geometry.dispose(); m.removeFromParent() }
     this.inlays = polys.filter(p => p.length >= 3).map(p => {
       const sh = new THREE.Shape(p.map(q => new THREE.Vector2(q.x, q.y)))
-      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.03, bevelSegments: 1, curveSegments: 1 })
+      // a frosted pane set flush into the wall: 3 mm proud, a fine bevel round it
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.018, bevelSegments: 1, curveSegments: 1 })
       const m = new THREE.Mesh(g, this.inlayMat)
-      m.position.z = FACE_Z + 0.012 - 0.032
+      m.position.z = FACE_Z + 0.003 - 0.016
       m.visible = this.socketsOn
       this.slab.add(m)
       return m

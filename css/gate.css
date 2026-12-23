@@ -62,20 +62,24 @@ html.reduce-motion .switch { transition: none; }
 /* ---------- the drawings (js/src/ui/diagram.ts): a stage in design units scaled into its cell ---------- */
 .dgm { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .dgm__world, .dgm__marks { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* cut into the crystal: lit from above, so each cut shows a dark edge on top and a lit lip below (static: never animated) */
+.dgm__world, .dgm__marks { filter: drop-shadow(0 -1.5px 0 rgba(2, 10, 28, .8)) drop-shadow(0 2px 0 rgba(200, 244, 255, .4)); }
 .dgm__world > *, .dgm__marks > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 .dg-line { border-radius: 999px; background: currentColor; }
 .dg-wedge { border-radius: 50%; background: currentColor; }
 .dg-fill { background: currentColor; }
 .dg-region { background: rgba(21, 79, 145, .6); }
-/* white lines on the wall; angles in violet; a right-angle square in white (never the same as an angle) */
-.dg-part { color: var(--white); }
+/* pale crystal lines cut into the wall; angles in violet; a right-angle square in the line colour (never the same as an angle) */
+.dg-part { color: #E2F9FF; }
 .dg-part.dg-wedge { color: #A99DFF; }
-.dg-part.dg-fill { color: var(--white); }
+.dg-part.dg-fill { color: #E2F9FF; }
 .dg-part[data-part="leader"] { color: #9FE4FF; }
-/* the triangle's face is the crystal plate set into the wall (js/src/world/gateWall.ts): nothing drawn over it */
-.dg-face { background: transparent; }
-.dg-text { --stroke: #061329; font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--white);
-  text-shadow: .06em 0 0 var(--stroke), -.06em 0 0 var(--stroke), 0 .06em 0 var(--stroke), 0 -.06em 0 var(--stroke), .043em .043em 0 var(--stroke), -.043em .043em 0 var(--stroke), .043em -.043em 0 var(--stroke), -.043em -.043em 0 var(--stroke); }
+/* the triangle's face is the crystal pane set into the wall (js/src/world/gateWall.ts): over it only the light of a
+   recess, the wall's edge shading its top and light gathering at its foot */
+.dg-face { background: linear-gradient(180deg, rgba(2, 12, 30, .34) 0%, rgba(2, 12, 30, 0) 38%, rgba(190, 240, 255, .1) 100%); }
+/* labels etched in the same crystal: a soft dark ground behind each for reading over a line, no hard outline */
+.dg-text { font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: #EFFBFF;
+  text-shadow: 0 0 .18em rgba(3, 14, 34, .9), 0 0 .4em rgba(3, 14, 34, .55); }
 .dg-mark.is-hint { color: var(--amber); }
 .dg-mark.is-ok { color: var(--mint); }
 .dg-mark.dg-text.is-ok { color: var(--mint); }
