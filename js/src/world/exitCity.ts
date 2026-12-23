@@ -123,7 +123,7 @@ export class ExitCity {
         if (isles.some(o => Math.hypot(o.x - x, o.z - z) < o.R + R + 26)) continue
         const top = t0 + rnd() * (t1 - t0), spin = rnd() * Math.PI, H0 = h0 + rnd() * (h1 - h0)
         isles.push({ x, z, R, top, H0 })
-        city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length)
+        city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length, d > 300)
         placed++
       }
     }
