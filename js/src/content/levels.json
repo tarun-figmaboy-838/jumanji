@@ -352,7 +352,7 @@
         40
       ],
       "durationSec": 38,
-      "speedMps": 5.2,
+      "speedMps": 6.2,
       "cleanHits": 14,
       "obstacles": [
         {
@@ -360,6 +360,7 @@
           "code": "C",
           "crossingSec": 2,
           "look": 0,
+          "hue": 0,
           "side": 0
         },
         {
@@ -367,6 +368,7 @@
           "code": "L",
           "crossingSec": 4.6,
           "look": 1,
+          "hue": 0,
           "side": -1
         },
         {
@@ -374,6 +376,7 @@
           "code": "S",
           "crossingSec": 7.2,
           "look": 2,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -382,28 +385,32 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 9.8,
-          "look": 0,
+          "look": 3,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 12.4,
-          "look": 1,
+          "look": 4,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 15,
-          "look": 2,
+          "look": 5,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 17.6,
-          "look": 0,
+          "look": 6,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -412,28 +419,32 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 20.2,
-          "look": 1,
+          "look": 7,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 22.8,
-          "look": 2,
+          "look": 8,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 25.4,
-          "look": 0,
+          "look": 9,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 28,
-          "look": 1,
+          "look": 10,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -442,21 +453,24 @@
           "kind": "pane",
           "code": "C",
           "crossingSec": 30.6,
-          "look": 2,
+          "look": 11,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 33.2,
-          "look": 0,
+          "look": 12,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 35.8,
-          "look": 1,
+          "look": 13,
+          "hue": 0,
           "side": 1
         }
       ],
@@ -615,7 +629,7 @@
         43.5
       ],
       "durationSec": 41.5,
-      "speedMps": 5.5,
+      "speedMps": 6.7,
       "cleanHits": 16,
       "obstacles": [
         {
@@ -623,6 +637,7 @@
           "code": "L",
           "crossingSec": 2,
           "look": 0,
+          "hue": 0,
           "side": -1
         },
         {
@@ -630,6 +645,7 @@
           "code": "R",
           "crossingSec": 4.5,
           "look": 1,
+          "hue": 0,
           "side": 1
         },
         {
@@ -637,6 +653,7 @@
           "code": "V",
           "crossingSec": 7,
           "look": 2,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -644,21 +661,24 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 9.5,
-          "look": 0,
+          "look": 3,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 12,
-          "look": 1,
+          "look": 4,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 14.5,
-          "look": 2,
+          "look": 5,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -667,7 +687,8 @@
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 17,
-          "look": 0,
+          "look": 6,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -675,21 +696,24 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 19.5,
-          "look": 1,
+          "look": 7,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 22,
-          "look": 2,
+          "look": 8,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 24.5,
-          "look": 0,
+          "look": 9,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -697,7 +721,8 @@
           "kind": "shutter",
           "code": "S",
           "crossingSec": 27,
-          "look": 1,
+          "look": 10,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -706,14 +731,16 @@
           "kind": "pane",
           "code": "C",
           "crossingSec": 29.5,
-          "look": 2,
+          "look": 11,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 32,
-          "look": 0,
+          "look": 12,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -721,21 +748,24 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 34.5,
-          "look": 1,
+          "look": 13,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 37,
-          "look": 2,
+          "look": 14,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 39.5,
-          "look": 0,
+          "look": 15,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         }
@@ -923,7 +953,7 @@
         47
       ],
       "durationSec": 45,
-      "speedMps": 5.8,
+      "speedMps": 7.2,
       "cleanHits": 18,
       "obstacles": [
         {
@@ -931,6 +961,7 @@
           "code": "S",
           "crossingSec": 2,
           "look": 0,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -940,6 +971,7 @@
           "code": "V",
           "crossingSec": 4.4,
           "look": 1,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -948,20 +980,23 @@
           "code": "P",
           "crossingSec": 6.8,
           "look": 2,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 9.2,
-          "look": 0,
+          "look": 3,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 11.6,
-          "look": 1,
+          "look": 4,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -970,28 +1005,32 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 14,
-          "look": 2,
+          "look": 5,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 16.4,
-          "look": 0,
+          "look": 6,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 18.8,
-          "look": 1,
+          "look": 7,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 21.2,
-          "look": 2,
+          "look": 8,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1000,14 +1039,16 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 23.6,
-          "look": 0,
+          "look": 9,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 26,
-          "look": 1,
+          "look": 10,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -1015,21 +1056,24 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 28.4,
-          "look": 2,
+          "look": 11,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 30.8,
-          "look": 0,
+          "look": 12,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 33.2,
-          "look": 1,
+          "look": 13,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -1037,7 +1081,8 @@
           "kind": "shutter",
           "code": "S",
           "crossingSec": 35.6,
-          "look": 2,
+          "look": 14,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1046,21 +1091,24 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 38,
-          "look": 0,
+          "look": 15,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 40.4,
-          "look": 1,
+          "look": 16,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 42.8,
-          "look": 2,
+          "look": 17,
+          "hue": 0,
           "side": 1
         }
       ],
@@ -1253,7 +1301,7 @@
         50
       ],
       "durationSec": 48,
-      "speedMps": 6.1,
+      "speedMps": 7.7,
       "cleanHits": 20,
       "obstacles": [
         {
@@ -1261,6 +1309,7 @@
           "code": "S",
           "crossingSec": 2,
           "look": 0,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1270,6 +1319,7 @@
           "code": "S",
           "crossingSec": 4.3,
           "look": 1,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1278,27 +1328,31 @@
           "kind": "drop",
           "code": "D",
           "crossingSec": 6.6,
-          "look": 2
+          "look": 2,
+          "hue": 8
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 8.9,
-          "look": 0,
+          "look": 3,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 11.2,
-          "look": 1,
+          "look": 4,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 13.5,
-          "look": 2,
+          "look": 5,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -1306,7 +1360,8 @@
           "kind": "shutter",
           "code": "S",
           "crossingSec": 15.8,
-          "look": 0,
+          "look": 6,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1315,21 +1370,24 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 18.1,
-          "look": 1,
+          "look": 7,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 20.4,
-          "look": 2,
+          "look": 8,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 22.7,
-          "look": 0,
+          "look": 9,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -1337,7 +1395,8 @@
           "kind": "shutter",
           "code": "S",
           "crossingSec": 25,
-          "look": 1,
+          "look": 10,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1346,34 +1405,39 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 27.3,
-          "look": 2,
+          "look": 11,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 29.6,
-          "look": 0,
+          "look": 12,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "drop",
           "code": "D",
           "crossingSec": 31.9,
-          "look": 1
+          "look": 13,
+          "hue": 8
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 34.2,
-          "look": 2,
+          "look": 14,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 36.5,
-          "look": 0,
+          "look": 15,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -1381,7 +1445,8 @@
           "kind": "shutter",
           "code": "S",
           "crossingSec": 38.8,
-          "look": 1,
+          "look": 16,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1390,20 +1455,23 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 41.1,
-          "look": 2,
+          "look": 17,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "drop",
           "code": "D",
           "crossingSec": 43.4,
-          "look": 0
+          "look": 18,
+          "hue": 8
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 45.7,
-          "look": 1,
+          "look": 19,
+          "hue": 0,
           "side": 1
         }
       ],
@@ -1632,7 +1700,7 @@
         57.5
       ],
       "durationSec": 55.5,
-      "speedMps": 6.4,
+      "speedMps": 8.2,
       "cleanHits": 26,
       "obstacles": [
         {
@@ -1640,6 +1708,7 @@
           "code": "P",
           "crossingSec": 2,
           "look": 0,
+          "hue": 6,
           "startDirection": 1
         },
         {
@@ -1647,6 +1716,7 @@
           "code": "H",
           "crossingSec": 4.75,
           "look": 1,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -1656,6 +1726,7 @@
           "code": "V",
           "crossingSec": 7.5,
           "look": 2,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -1663,21 +1734,24 @@
           "kind": "pane",
           "code": "C",
           "crossingSec": 9.75,
-          "look": 0,
+          "look": 3,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 12,
-          "look": 1,
+          "look": 4,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 14.25,
-          "look": 2,
+          "look": 5,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1686,7 +1760,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 17,
-          "look": 0,
+          "look": 6,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -1695,27 +1770,31 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 19.75,
-          "look": 1,
+          "look": 7,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "drop",
           "code": "D",
           "crossingSec": 22,
-          "look": 2
+          "look": 8,
+          "hue": 8
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 24.25,
-          "look": 0,
+          "look": 9,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 26.5,
-          "look": 1,
+          "look": 10,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -1723,7 +1802,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 29.25,
-          "look": 2,
+          "look": 11,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -1732,21 +1812,24 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 32,
-          "look": 0,
+          "look": 12,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 34.25,
-          "look": 1,
+          "look": 13,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 36.5,
-          "look": 2,
+          "look": 14,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -1755,20 +1838,23 @@
           "kind": "drop",
           "code": "D",
           "crossingSec": 38.75,
-          "look": 0
+          "look": 15,
+          "hue": 8
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 41,
-          "look": 1,
+          "look": 16,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 43.25,
-          "look": 2,
+          "look": 17,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -1776,7 +1862,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 46,
-          "look": 0,
+          "look": 18,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -1785,21 +1872,24 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 48.75,
-          "look": 1,
+          "look": 19,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 51,
-          "look": 2,
+          "look": 20,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 53.25,
-          "look": 0,
+          "look": 21,
+          "hue": 6,
           "startDirection": 1
         }
       ],
@@ -2034,7 +2124,7 @@
         61
       ],
       "durationSec": 59,
-      "speedMps": 6.7,
+      "speedMps": 8.7,
       "cleanHits": 28,
       "obstacles": [
         {
@@ -2042,6 +2132,7 @@
           "code": "C",
           "crossingSec": 2,
           "look": 0,
+          "hue": 0,
           "side": 0,
           "full": true
         },
@@ -2050,6 +2141,7 @@
           "code": "S",
           "crossingSec": 4.2,
           "look": 1,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2059,6 +2151,7 @@
           "code": "H",
           "crossingSec": 6.9,
           "look": 2,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -2067,7 +2160,8 @@
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 9.6,
-          "look": 0,
+          "look": 3,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -2075,27 +2169,31 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 11.8,
-          "look": 1,
+          "look": 4,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 14,
-          "look": 2,
+          "look": 5,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "drop",
           "code": "D",
           "crossingSec": 16.2,
-          "look": 0
+          "look": 6,
+          "hue": 8
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 18.4,
-          "look": 1,
+          "look": 7,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2104,7 +2202,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 21.1,
-          "look": 2,
+          "look": 8,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -2113,14 +2212,16 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 23.8,
-          "look": 0,
+          "look": 9,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 26,
-          "look": 1,
+          "look": 10,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -2128,21 +2229,24 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 28.2,
-          "look": 2,
+          "look": 11,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "pane",
           "code": "R",
           "crossingSec": 30.4,
-          "look": 0,
+          "look": 12,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 32.6,
-          "look": 1,
+          "look": 13,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -2150,7 +2254,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 35.3,
-          "look": 2,
+          "look": 14,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -2159,14 +2264,16 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 38,
-          "look": 0,
+          "look": 15,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 40.2,
-          "look": 1,
+          "look": 16,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2175,20 +2282,23 @@
           "kind": "drop",
           "code": "D",
           "crossingSec": 42.4,
-          "look": 2
+          "look": 17,
+          "hue": 8
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 44.6,
-          "look": 0,
+          "look": 18,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "hub",
           "code": "H",
           "crossingSec": 47.3,
-          "look": 1,
+          "look": 19,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -2197,7 +2307,8 @@
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 50,
-          "look": 2,
+          "look": 20,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -2205,21 +2316,24 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 52.2,
-          "look": 0,
+          "look": 21,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 54.4,
-          "look": 1,
+          "look": 22,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 56.6,
-          "look": 2,
+          "look": 23,
+          "hue": 0,
           "side": 0,
           "full": true
         }
@@ -2497,7 +2611,7 @@
         64
       ],
       "durationSec": 62,
-      "speedMps": 7.1,
+      "speedMps": 9.2,
       "cleanHits": 30,
       "obstacles": [
         {
@@ -2505,6 +2619,7 @@
           "code": "V",
           "crossingSec": 2,
           "look": 0,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -2513,6 +2628,7 @@
           "code": "P",
           "crossingSec": 4.15,
           "look": 1,
+          "hue": 6,
           "startDirection": 1
         },
         {
@@ -2520,13 +2636,15 @@
           "code": "C",
           "crossingSec": 6.3,
           "look": 2,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 8.45,
-          "look": 0,
+          "look": 3,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2535,7 +2653,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 11.1,
-          "look": 1,
+          "look": 4,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -2544,21 +2663,24 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 13.75,
-          "look": 2,
+          "look": 5,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 15.9,
-          "look": 0,
+          "look": 6,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 18.05,
-          "look": 1,
+          "look": 7,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2567,7 +2689,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 20.7,
-          "look": 2,
+          "look": 8,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -2576,27 +2699,31 @@
           "kind": "drop",
           "code": "D",
           "crossingSec": 23.35,
-          "look": 0
+          "look": 9,
+          "hue": 8
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 25.5,
-          "look": 1,
+          "look": 10,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "L",
           "crossingSec": 27.65,
-          "look": 2,
+          "look": 11,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 29.8,
-          "look": 0,
+          "look": 12,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         },
@@ -2604,14 +2731,16 @@
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 31.95,
-          "look": 1,
+          "look": 13,
+          "hue": 6,
           "startDirection": -1
         },
         {
           "kind": "hub",
           "code": "H",
           "crossingSec": 34.6,
-          "look": 2,
+          "look": 14,
+          "hue": 10,
           "side": -1,
           "periodSec": 4.4,
           "arms": 2
@@ -2620,14 +2749,16 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 37.25,
-          "look": 0,
+          "look": 15,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 39.4,
-          "look": 1,
+          "look": 16,
+          "hue": 2,
           "startDirection": 1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2636,13 +2767,15 @@
           "kind": "drop",
           "code": "D",
           "crossingSec": 41.55,
-          "look": 2
+          "look": 17,
+          "hue": 8
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 43.7,
-          "look": 0,
+          "look": 18,
+          "hue": 4,
           "startDirection": 1,
           "periodSec": 3.4
         },
@@ -2650,7 +2783,8 @@
           "kind": "hub",
           "code": "H",
           "crossingSec": 46.35,
-          "look": 1,
+          "look": 19,
+          "hue": 10,
           "side": 1,
           "periodSec": 4.4,
           "arms": 2
@@ -2659,28 +2793,32 @@
           "kind": "pane",
           "code": "L",
           "crossingSec": 49,
-          "look": 2,
+          "look": 20,
+          "hue": 0,
           "side": -1
         },
         {
           "kind": "pendulum",
           "code": "P",
           "crossingSec": 51.15,
-          "look": 0,
+          "look": 21,
+          "hue": 6,
           "startDirection": 1
         },
         {
           "kind": "pane",
           "code": "C",
           "crossingSec": 53.3,
-          "look": 1,
+          "look": 22,
+          "hue": 0,
           "side": 0
         },
         {
           "kind": "shutter",
           "code": "S",
           "crossingSec": 55.45,
-          "look": 2,
+          "look": 23,
+          "hue": 2,
           "startDirection": -1,
           "amplitudeM": 1.12,
           "periodSec": 3.8
@@ -2689,14 +2827,16 @@
           "kind": "pane",
           "code": "R",
           "crossingSec": 57.6,
-          "look": 0,
+          "look": 24,
+          "hue": 0,
           "side": 1
         },
         {
           "kind": "sweeper",
           "code": "V",
           "crossingSec": 59.75,
-          "look": 1,
+          "look": 25,
+          "hue": 4,
           "startDirection": -1,
           "periodSec": 3.4
         }

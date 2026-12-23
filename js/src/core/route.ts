@@ -1,5 +1,8 @@
 // The course along one straight line: distance s (metres) runs along -Z (world z = -s), the eye at 1.70 m. One
-// enclosed tunnel from the entrance in the facility hall to the bright exit after Gate 8: no open sky, no gaps.
+// enclosed tunnel from the entrance in the facility hall to the bright exit after Gate 8: no open sky, no gaps. The
+// drone floats on the tunnel's centre line: the shell's floor lies TUNNEL_H / 2 under the eye and its roof as far
+// over it, while everything the player meets (the glass, the gate walls, crystals, the aim) keeps its height about the
+// eye.
 // Pure maths with no engine imports, so the Node tests use the same numbers as the game.
 //
 // Run timing: t = 0 as the camera crosses the gate plane at cruising speed v. An obstacle or crystal listed at
@@ -20,8 +23,25 @@ export const TUNNEL_K = 1.5
 /** the tunnel's inside: 11.4 m wide (x +-5.7), 7.8 m to the roof */
 export const TUNNEL_HALF_W = 3.8 * TUNNEL_K
 export const TUNNEL_H = 5.2 * TUNNEL_K
-/** the gate wall: a crystal wall 6.6 m wide and 5.0 m tall in a bulkhead (jambs and a header fill the rest of the
- *  tunnel's section round it) */
+/** the shell's floor and roof (y): the eye rides at the section's centre, floating (3.9 m clear above and below) */
+export const FLOOR_Y = EYE - TUNNEL_H / 2
+export const ROOF_Y = EYE + TUNNEL_H / 2
+/** where the walls meet the roof the shell is chamfered at 45 degrees (world/tunnel.ts CHAMFER): every point inside
+ *  keeps |x| + y <= SHELL_DIAG. The bays between the ribs are recessed, so a mount on a wall meets the wall's frame:
+ *  its skirt over the floor and its top band, which ends where the chamfer starts (WALL_TOP_Y) */
+export const SHELL_CHAMFER = 0.7 * TUNNEL_K
+export const SHELL_DIAG = TUNNEL_HALF_W + ROOF_Y - SHELL_CHAMFER
+export const WALL_TOP_Y = ROOF_Y - SHELL_CHAMFER
+/** the shell's ribs stand every RIB_EVERY m from the entrance (world/tunnel.ts MODULE). A rib within RIB_CLEAR of a
+ *  machine is left out and the machine closes the shell's seam there itself, so no rib ever cuts through a machine */
+export const ENTRANCE_S = 4, RIB_EVERY = 7, RIB_CLEAR = 1.1
+/** the rib a machine standing at s replaces, if one stands within RIB_CLEAR of it */
+export function ribNear(s: number): number | undefined {
+  const r = ENTRANCE_S + Math.max(1, Math.round((s - ENTRANCE_S) / RIB_EVERY)) * RIB_EVERY
+  return Math.abs(r - s) < RIB_CLEAR ? r : undefined
+}
+/** the gate wall: a crystal wall 6.6 m wide and 5.0 m tall (y 0 to 5) in a bulkhead (jambs, a header and a sill
+ *  fill the rest of the tunnel's section round it) */
 export const WALL_HALF_W = 3.3
 export const WALL_H = 5.0
 export const G = 9.8
@@ -77,7 +97,11 @@ export function launchDistance(t: number, v: number, accel = ACCEL_SEC): number 
 /** seconds from rest at the gate stop to the gate plane: 4.85 / v + 0.25 */
 export const passSeconds = (v: number, accel = ACCEL_SEC): number => accel + (GATE_STOP - 0.5 * v * accel) / v
 
-export interface PlacedObstacle extends ObstacleData { id: string; s: number; run: number; unitIds: string[] }
+export interface PlacedObstacle extends ObstacleData {
+  id: string; s: number; run: number; unitIds: string[]
+  /** the rib this machine replaces (ribNear): the tunnel leaves it out and the machine closes the seam */
+  ribS?: number
+}
 export interface PlacedCrystal extends CrystalData { s: number; run: number }
 export interface PlacedBoost extends BoostData { id: string; s: number; run: number }
 /** a run's hazard-free chamber (see maneuvers.ts): run seconds t0..t1, course metres s0..s1 */
@@ -181,8 +205,9 @@ export function dropWarn(o: ObstacleData, t: number): number {
   return Math.floor(u / (DROP.warnSec / 8)) % 2 ? 0.25 : 1
 }
 /** hub: two opposed vanes on a fixed side hub, one turn every 4.4 s; vane 0 sweeps the lane centre at the crossing.
- *  Each vane runs from r0 to r0 + len from the hub's centre: it clears the floor and the roof as it turns */
-export const HUB = { x: 2.0, y: 2.6, r0: 0.3, len: 2.25 }
+ *  Each vane runs from r0 to r0 + len (3.57 m) from the hub's centre, which stands at eye height on the tunnel's centre
+ *  line: the vanes clear the floor, the roof and the wall's ribs as they turn */
+export const HUB = { x: 1.85, y: EYE, r0: 0.42, len: 3.15 }
 export function hubAngle(o: ObstacleData, t: number, k: number): number {
   const side = o.side ?? -1, hx = side * HUB.x
   const a0 = Math.atan2(EYE - HUB.y, -hx)
@@ -205,8 +230,8 @@ export function buildRoute(levels: Levels): RouteLayout {
       count[o.code] = (count[o.code] ?? 0) + 1
       const id = data.id + o.code + count[o.code]
       const unitIds = o.kind === 'hub' ? [id + 'a', id + 'b'] : [id]
-      const sec = shift(o.crossingSec)
-      return { ...o, crossingSec: sec, id, s: at(sec), run: i, unitIds }
+      const sec = shift(o.crossingSec), s = at(sec), ribS = ribNear(s)
+      return { ...o, crossingSec: sec, id, s, run: i, unitIds, ...(ribS === undefined ? {} : { ribS }) }
     })
     const crystals = data.crystals.map((c): PlacedCrystal => { const sec = shift(c.crossingSec); return { ...c, crossingSec: sec, s: at(sec), run: i } })
     const boost = data.boost ? { ...data.boost, crossingSec: shift(data.boost.crossingSec), id: data.id + 'B', s: at(shift(data.boost.crossingSec)), run: i } : null
@@ -219,13 +244,21 @@ export function buildRoute(levels: Levels): RouteLayout {
   const finalV = GATE_STOP / (1.2 - ACCEL_SEC * 0.5) // cross the threshold about 1.2 s after the wall clears
   const finalRestS = g8 + finalV * 1.6 + 0.5 * finalV * 1.0
   const prismS = finalRestS + 8.8
-  const entranceS = 4
+  const entranceS = ENTRANCE_S
   return {
     entranceS, practicePaneS: 15, practiceStopS: 8, demoGateS: 28, warmS: [40, 50, 60, 70],
     gateS: gateS.slice(0, 8), runs, finalRestS, prismS, prismY: 2.6,
     tunnelStartS: entranceS, tunnelEndS: prismS + 16, exitS: g8 + 2,
     segments: [[-400, prismS + 16]], finalV,
   }
+}
+
+/** every rib a machine replaces (the run machines, the practice pane and the warm-up targets): the tunnel leaves
+ *  these out */
+export function machineRibs(R: RouteLayout): number[] {
+  const out = R.runs.flatMap(r => r.obstacles.flatMap(o => (o.ribS === undefined ? [] : [o.ribS])))
+  for (const s of [R.practicePaneS, ...R.warmS]) { const r = ribNear(s); if (r !== undefined) out.push(r) }
+  return out
 }
 
 /** distance covered while braking from v to 0 with a smoothstep over `dur` s, tau seconds in */

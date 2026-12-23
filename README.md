@@ -42,15 +42,15 @@ Controls:
 - **Runs.** A fixed teaching order (`js/src/core/runs.ts`, the same every play; the seed only changes cosmetics):
   | Run | Obstacles | Speed | Gap | Order | Boost |
   |---|---|---|---|---|---|
-  | 01 | 8 | 4.8 m/s | 2.60 s | CLSRCLSR | |
-  | 02 | 10 | 5.0 | 2.50 | LRVLRSVLRV | |
-  | 03 | 11 | 5.1 | 2.40 | SVPCSRPLSRV | Focus |
-  | 04 | 13 | 5.2 | 2.30 | SSDCPVSLPVSRP | |
-  | 05 | 14 | 5.2 | 2.25 | PHVCPSHRDLVHPR | Burst |
-  | 06 | 16 | 5.4 | 2.20 | CSHVPRDSHLVPRVHP | Flow |
-  | 07 | 17 | 5.9 | 2.15 | VPCSHRPSHDPLVPHRS | |
+  | 01 | 8 | 6.2 m/s | 2.60 s | CLSRCLSR | |
+  | 02 | 10 | 6.7 | 2.50 | LRVLRSVLRV | |
+  | 03 | 11 | 7.2 | 2.40 | SVPCSRPLSRV | Focus |
+  | 04 | 13 | 7.7 | 2.30 | SSDCPVSLPVSRP | |
+  | 05 | 14 | 8.2 | 2.25 | PHVCPSHRDLVHPR | Burst |
+  | 06 | 16 | 8.7 | 2.20 | CSHVPRDSHLVPRVHP | Flow |
+  | 07 | 17 | 9.2 | 2.15 | VPCSHRPSHDPLVPHRS | |
 
-  C/L/R panes on cradles or wall clamps, S shutters on an overhead rail, V sweepers riding the walls, P real pendulums (period with the large-swing correction), D drops (warn, free fall under g, a bright catch 1.2 s before you, a recovery motor lifts a missed weight), H hubs with two vanes. Every moving part is revealed before its lane, and is swept in its own frame, so a ball meets it where it really is.
+  Each run opens with the brief's order and then goes on with machines it has already taught (14, 16 ... 26 in all), faster run by run; the drone floats on the tunnel's centre line. C/L/R panes on cradles or wall clamps, S shutters on a rail hung under the roof, V sweepers riding posts on the walls, P real pendulums (period with the large-swing correction), D drops (warn, free fall under g, a bright catch 1.2 s before you, a recovery motor lifts a missed weight), H hubs with two vanes. The glass is 1.4 times its first size; each play deals every family its own jewel (blues, cyans, teals, violets, ice) and varies outlines and mounts, while the order and timing stay the same. Every machine stays inside the shell through its whole motion, every joint is closed (glass set into what holds it, rods and strands running surface to surface), no two machines ever share space, and a machine that stands where a rib would cut through it closes the seam with its own flush band (`npm test` checks all of it). Every moving part is revealed before its lane, and is swept in its own frame, so a ball meets it where it really is.
 - **Physics.** Fixed 1/120 s steps with a bounded accumulator and interpolated rendering; balls of 0.075 m at 34 m/s under 9.8 m/s². The tap's ray picks the target; a moving part is led, so the ball goes to the tapped point of that part where it will be when the ball arrives, and the swept contact then meets the real moving shape. Glass only breaks inside its outline; a hit is consumed once and its collider detaches. Pause and hidden tabs freeze everything; resuming clears the clock.
 - **Glass.** Cracks in 0-45 ms, the nearest pieces separate by 120 ms, a few large shards tumble with the impact and gravity, the centre is clear by 350 ms, floor pieces bounce once and fade over 1.6-2.5 s (a bounded pool; the frames stay intact).
 - **Balls.** Start with 25, one per volley, 160 ms cooldown; crystals +3 / +5 / +10; multiball 2-5 at streaks of 10 / 20 / 30 / 40; a crash costs up to 5, then 1 s of immunity; every run starts with at least 20, and each retry of a lost run adds 15 (up to 80). Progress is not saved; settings and the best distance are.

@@ -39,8 +39,11 @@ export interface ObstacleData {
   startDirection?: number; amplitudeM?: number; periodSec?: number
   /** breakable parts (two vanes on a hub, else one) */
   arms?: number
-  /** which cosmetic build it wears (seeded) */
+  /** which cosmetic build it wears (seeded: its glass's cut and outline, its mount's details) */
   look?: number
+  /** which jewel of the obstacle palette its family wears this play (seeded: one per family, so the families read
+   *  apart at a glance and every load looks different) */
+  hue?: number
 }
 export type CrystalKind = 'kite' | 'twin' | 'star'
 export interface CrystalData { id: string; kind: CrystalKind; crossingSec: number; xM: number; yM: number }

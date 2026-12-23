@@ -10,7 +10,7 @@
 // js/src/world/crystal.ts).
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
-import { TUNNEL_HALF_W, TUNNEL_H } from '../core/route.ts'
+import { TUNNEL_HALF_W, TUNNEL_H, FLOOR_Y as SHELL_Y } from '../core/route.ts'
 import type { Materials } from './materials.ts'
 import { COL, ZONES } from './palette.ts'
 import { box, merge, paint, profile, ring, CHAMFER } from './tunnel.ts'
@@ -23,7 +23,8 @@ const FLOOR_Y = -0.4
 const W = TUNNEL_HALF_W + 0.8, H = TUNNEL_H + 0.8
 /** the depth the pylons and formations reach down to (lost in the chamber's glow) */
 const DEEP = -120
-/** the first straight wraps the real tunnel: x = 0, y = 0, from the mouth to here */
+/** the first straight wraps the real tunnel: x = 0, y = 0 (the shell's floor: the whole site stands at SHELL_Y), from
+ *  the mouth to here */
 const STRAIGHT_END = -56
 
 /** the route's floor centre line after the first straight (x, y, z): out of the plaza with a gentle climb to the left,
@@ -47,6 +48,7 @@ export function aerialPoints(): THREE.Vector3[] {
   const pts = S.filter((q, i) => i % 3 === 0 && q.s > 30).map(q => q.p.clone())
   pts.push(new THREE.Vector3(SPIRAL.x, 42, SPIRAL.z), ex.clone().setY(ex.y + 17))
   for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; pts.push(new THREE.Vector3(ex.x + Math.cos(a) * 24, ex.y, ex.z + Math.sin(a) * 24)) }
+  for (const q of pts) q.y += SHELL_Y
   return pts
 }
 
@@ -364,7 +366,7 @@ export class Facility {
     const portalGlass: THREE.Material[] = []
     for (let k = 0; k < 8; k++) {
       const q = at(70 + ((total - 120) * (k + 0.4)) / 8)
-      this.gatesAt.push(q.p.clone())
+      this.gatesAt.push(q.p.clone().setY(q.p.y + SHELL_Y))
       const z = ZONES[Math.min(ZONES.length - 1, k + 1)]
       const outline = portalOutline(k)
       const sh = new THREE.Shape(outline.map(v => new THREE.Vector2(v.x, v.y + H / 2)))
@@ -622,6 +624,13 @@ export class Facility {
     this.disposables.push(monoMat)
     const monoMesh = new THREE.Mesh(merge(mono), monoMat)
     this.near.add(monoMesh)
+    // ---- the whole site stands with the real tunnel's floor (route.ts: the drone floats on the section's centre
+    // line), so the first straight still wraps the shell and the mouth frames it; the crystal world round it and the
+    // title prism (placed by the game) stay where they are
+    const site = new THREE.Group()
+    site.position.y = SHELL_Y
+    for (const o of [...g.children]) if (o !== this.world.group) site.add(o)
+    g.add(site)
 
     // ---- the title prism: a large solid crystal suspended beside the facility, cut in bevelled facets. Each facet
     // reads its own part of the Figma AI crystal sphere (js/src/world/crystal.ts): neon pink, deep magenta to pink-white,

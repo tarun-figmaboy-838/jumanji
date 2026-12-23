@@ -13,14 +13,14 @@ import * as THREE from 'three'
 import { fracture, mulberry32 } from '../game/fracture.ts'
 import type { Materials } from './materials.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
-import { TUNNEL_H } from '../core/route.ts'
+import { FLOOR_Y, ROOF_Y, TUNNEL_HALF_W } from '../core/route.ts'
 
 const MAX_CELLS = 18
 const MAX_POLY = 12
 const CELL_VERTS = (MAX_POLY - 2) * 3 * 2 + MAX_POLY * 6
 const SLOT_VERTS = MAX_CELLS * CELL_VERTS
 /** half the floor's width between the tunnel walls */
-const DECK_HALF = 3.75
+const DECK_HALF = TUNNEL_HALF_W - 0.05
 /** debris starts to fade this long after contact (s), and is gone FADE later */
 const LINGER = 1.6
 const FADE = 0.8
@@ -30,7 +30,7 @@ const SHARD_ALPHA = 0.5
 const SHARD_HALF = 0.018
 const GRAV = 9.8
 /** the tunnel's roof (m): a floor when gravity is inverted */
-const ROOF = TUNNEL_H
+const ROOF = ROOF_Y
 
 const enum St { Wait, Fly, Skid, Rest, Gone }
 
@@ -251,7 +251,7 @@ export class Shatter {
     }
     const r = this.rnd
     return {
-      off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.82 + r() * 0.34, scale: 1, rest: th + 0.004,
+      off, n: verts.length / 3, local: new Float32Array(verts), nrm: new Float32Array(nrms), shade: 0.82 + r() * 0.34, scale: 1, rest: FLOOR_Y + th + 0.004,
       pos: new THREE.Vector3(cx, cy, 0).applyMatrix4(M), q: sheetQ.clone(), flat: new THREE.Quaternion(), vel: new THREE.Vector3(), spin: new THREE.Vector3(),
       release: this.reduced ? release * 0.6 : release, st: St.Wait, bounced: false,
     }
@@ -306,7 +306,7 @@ export class Shatter {
         const down = this.gravity.y < -GRAV * 0.7
         for (const f of s.frags) {
           if (f.st === St.Rest || f.st === St.Skid) {
-            const onDeck = f.pos.y < 0.5
+            const onDeck = f.pos.y < FLOOR_Y + 0.5
             if ((onDeck && !down) || (!onDeck && down)) f.st = St.Fly
           }
           if (f.st === St.Gone || f.st === St.Rest) continue
@@ -351,7 +351,7 @@ export class Shatter {
     }
     if (g.y > GRAV * 0.5 && f.pos.y > ROOF - 0.05) { f.pos.y = ROOF - 0.05; f.vel.set(0, 0, 0); f.st = St.Rest; return }
     if (f.pos.y >= f.rest) return
-    if (f.pos.y > -0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
+    if (f.pos.y > FLOOR_Y - 0.3 && Math.abs(f.pos.x) <= DECK_HALF && this.deck(f.pos.x, f.pos.z)) {
       f.pos.y = f.rest
       if (f.vel.y < -1.4 && !f.bounced) {
         // one bounce, losing most of its energy and spin
@@ -366,7 +366,7 @@ export class Shatter {
         _q.setFromUnitVectors(_n, _a.set(0, _n.y >= 0 ? 1 : -1, 0))
         f.flat.copy(_q).multiply(f.q)
       }
-    } else if (f.pos.y < -8) f.st = St.Gone
+    } else if (f.pos.y < FLOOR_Y - 8) f.st = St.Gone
   }
 
   private skid(f: Frag, dt: number): void {

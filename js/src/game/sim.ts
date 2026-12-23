@@ -6,6 +6,7 @@
 // fixed curve and report their arrival.
 import * as THREE from 'three'
 import { sweepBox, sweepMoving, sweepSphere, type Box } from './collide.ts'
+import { FLOOR_Y } from '../core/route.ts'
 
 export const BALL_R = 0.075
 export const LAUNCH_SPEED = 34
@@ -96,7 +97,7 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
       b.trail[0] = b.p.x; b.trail[1] = b.p.y; b.trail[2] = b.p.z
       b.nTrail = Math.min(TRAIL_N, b.nTrail + 1)
       if (b.guide) { this.stepGuide(b, h); continue }
-      if (b.age > MAX_FLIGHT || b.p.y < -8) { if (b.p.y > -8) this.onExpire?.(b.p, b.v); b.dead = true; continue }
+      if (b.age > MAX_FLIGHT || b.p.y < FLOOR_Y - 8) { if (b.p.y > FLOOR_Y - 8) this.onExpire?.(b.p, b.v); b.dead = true; continue }
       this.stepFree(b, h)
     }
     // compact
@@ -135,8 +136,9 @@ export class Sim<U extends SimUnit, C extends SimPickup, R extends SimRing> {
       const hit = sweepBox(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, BALL_R, s)
       if (hit && hit.t < tBest) { tBest = hit.t; kind = 2; unit = null; nx = hit.nx; ny = hit.ny; nz = hit.nz }
     }
-    if (p1.y < BALL_R && v.y < 0 && p0.y >= BALL_R - 1e-6) {
-      const t = (p0.y - BALL_R) / (p0.y - p1.y)
+    const fl = FLOOR_Y + BALL_R // the tunnel's floor (the drone floats on the section's centre line, well above it)
+    if (p1.y < fl && v.y < 0 && p0.y >= fl - 1e-6) {
+      const t = (p0.y - fl) / (p0.y - p1.y)
       const x = p0.x + (p1.x - p0.x) * t, z = p0.z + (p1.z - p0.z) * t
       if (t < tBest && this.deck(x, z)) { tBest = t; kind = 3; unit = null; nx = 0; ny = 1; nz = 0 }
     }

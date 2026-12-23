@@ -1,6 +1,6 @@
 // The drone's authored flight in each run: one hazard-free chamber per run, inserted between two obstacle groups (the
-// course is extended by its length, so no crossing time shifts relative to its neighbours). Inside it the drone
-// climbs to the tunnel's centre line and turns about its own axis:
+// course is extended by its length, so no crossing time shifts relative to its neighbours). Inside it the drone, which
+// already floats on the tunnel's centre line (the chamber tube's axis), turns about its own axis:
 //   R01 float   a long, gentle climb and descent with a 4 degree bank each way
 //   R02 sway    an S through the chamber, banking 8 degrees into each half
 //   R03 tilt    a 45 degree turn into an angled corridor (gravity turns with it), held, recovered
@@ -26,7 +26,7 @@ export interface Maneuver {
   pad: number
   /** does gravity turn with the drone (a gravity chamber) or only the camera? */
   gravity: boolean
-  /** the climb toward the tunnel's centre line (m) */
+  /** a gentle rise and fall over the chamber (m): the open-tunnel floats only; in a tube the drone stays on its axis */
   lift: number
   /** an S across the tunnel (m either side) */
   sway: number
@@ -39,11 +39,11 @@ const M = (kind: ManeuverKind, at: number, angle: number, tin: number, hold: num
 export const MANEUVERS: Maneuver[] = [
   M('float', 21.5, 0.07, 4.2, 0, 0, false, 0.4),
   M('sway', 20.75, 0.14, 5.0, 0, 0, false, 0.3, 0.75),
-  M('tilt', 20.0, Math.PI / 4, 1.8, 1.2, 1.8, true, 0.9),
-  M('side', 28.45, Math.PI / 2, 2.6, 1.6, 2.6, true, 0.9),
-  M('invert', 30.63, Math.PI, 3.6, 1.4, 3.6, true, 0.9),
-  M('rings', 39.1, 0.17, 6.0, 0, 0, false, 0.6),
-  M('roll', 28.73, Math.PI * 2, 5.6, 0, 0, false, 0.9),
+  M('tilt', 20.0, Math.PI / 4, 1.8, 1.2, 1.8, true, 0),
+  M('side', 28.45, Math.PI / 2, 2.6, 1.6, 2.6, true, 0),
+  M('invert', 30.63, Math.PI, 3.6, 1.4, 3.6, true, 0),
+  M('rings', 39.1, 0.17, 6.0, 0, 0, false, 0),
+  M('roll', 28.73, Math.PI * 2, 5.6, 0, 0, false, 0),
 ]
 
 /** the motion's own length (s) */
@@ -60,7 +60,7 @@ export interface FlightPose {
   roll: number
   /** the angle gravity has turned through (rad; 0 = down) */
   grav: number
-  /** height above the eye line (m) and sideways offset (m) */
+  /** height above the centre line (m) and sideways offset (m) */
   lift: number
   x: number
   /** 0..1: how far into a major rotation (aim and hazards wait for it) */
@@ -74,7 +74,7 @@ export function poseAt(m: Maneuver, u: number): FlightPose {
   p.roll = 0; p.grav = 0; p.lift = 0; p.x = 0; p.turning = 0
   const C = chamberSec(m)
   if (u <= 0 || u >= C) return p
-  // the climb to the centre line over the first pad and the opening of the motion, down again at the end
+  // the rise over the first pad and the opening of the motion, down again at the end
   const up = Math.min(m.pad + m.tin * 0.5, C / 2)
   p.lift = m.lift * (smoother(u / up) - smoother((u - (C - up)) / up))
   const w = u - m.pad
