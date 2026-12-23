@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
-import { PLAIN_CENTRE, SUN_ENDING, type CrystalWorld } from './crystalWorld.ts'
+import { PLAIN_CENTRE, SUN_ENDING, endingSun, type CrystalWorld } from './crystalWorld.ts'
 import { solidCrystal, prismCrystal } from './crystal.ts'
 import { prismGeometry } from './shapes.ts'
 import { EYE } from '../core/route.ts'
@@ -51,6 +51,11 @@ export class ExitCity {
   private prism = new THREE.Group()
   private prismSpin = new THREE.Group()
   private prismHalo: THREE.Sprite
+  /** the drone's rest out over the city (the prism hangs PRISM_D from it toward the ending's light), and the screen
+   *  shape the prism was last placed for */
+  private rest = new THREE.Vector3()
+  private aimedFor = 0
+  private sun = new THREE.Vector3()
   private tumble = { phase: [Math.random() * 100, Math.random() * 100, Math.random() * 100], axis: new THREE.Vector3(), step: new THREE.Quaternion() }
 
   constructor(mouthS: number) {
@@ -90,7 +95,7 @@ export class ExitCity {
     this.prismHalo.renderOrder = -1
     this.prism.add(this.prismHalo, this.prismSpin)
     this.prism.scale.setScalar(PRISM_SCALE)
-    const rest = new THREE.Vector3(0, EYE + RISE_M, -(mouthS + OUT_M))
+    const rest = this.rest.set(0, EYE + RISE_M, -(mouthS + OUT_M))
     this.prism.position.copy(rest).addScaledVector(SUN_ENDING, PRISM_D)
     this.prism.lookAt(rest) // the halo stays behind it, seen from the drone
     g.add(this.prism)
@@ -177,6 +182,7 @@ export class ExitCity {
     this.worldHome = world.group.parent
     this.group.add(world.group)
     world.setEnding(true)
+    this.aimedFor = 0
     world.group.position.set(-PLAIN_CENTRE.x, -PLAIN_DROP, -this.mouthS - PLAIN_AHEAD - PLAIN_CENTRE.z)
   }
   /** the city is off: the crystal world goes back where it came from, as it was */
@@ -191,6 +197,15 @@ export class ExitCity {
   }
   get isOpen(): boolean { return this.group.visible }
 
+  /** the prism and the sky's light for this screen shape (a tall phone keeps them nearer the middle) */
+  aim(aspect: number): void {
+    if (!this.world || Math.abs(aspect - this.aimedFor) < 1e-3) return
+    this.aimedFor = aspect
+    endingSun(aspect, this.sun)
+    this.prism.position.copy(this.rest).addScaledVector(this.sun, PRISM_D)
+    this.prism.lookAt(this.rest)
+    this.world.aimSun(this.sun)
+  }
   /** `camS`: the drone's distance along the course; `air`: 0..1, how far the mouth has opened (the light comes on) */
   update(dt: number, reduced: boolean, camS: number, air: number): void {
     if (!this.group.visible) return

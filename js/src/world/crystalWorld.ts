@@ -26,6 +26,12 @@ const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0, disc: 1 }, ENDIN
  *  shafts fan out from the prism) */
 const SUN_TITLE = new THREE.Vector3(-0.47, 0.09, -0.88).normalize()
 export const SUN_ENDING = new THREE.Vector3(-0.27, 0.12, -0.955).normalize()
+/** the ending's light (and the prism with it) for a screen shape: low on the left on a wide screen, nearer the middle
+ *  on a tall one so it stays inside a phone's narrow view */
+export function endingSun(aspect: number, out = new THREE.Vector3()): THREE.Vector3 {
+  const k = Math.min(1, Math.max(0, (aspect - 0.6) / 0.6))
+  return out.set(-0.1 - 0.17 * k, 0.13 - 0.01 * k, -0.97).normalize()
+}
 /** the sky's colour toward a direction, shared by the dome and the plain's haze (so the plain melts into it) */
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uZen, uMid, uHor, uBand, uHaze, uSunCol, uAurA, uAurB;
@@ -233,6 +239,8 @@ export class CrystalWorld {
     this.uniforms.uSunDisc.value = v.disc
     this.uniforms.uSun.value.copy(on ? SUN_ENDING : SUN_TITLE)
   }
+  /** the ending's light moves with the screen's shape (endingSun) */
+  aimSun(dir: THREE.Vector3): void { this.uniforms.uSun.value.copy(dir) }
   /** the aurora's slow drift (held still with reduced motion) */
   update(dt: number, reduced = false): void {
     if (!reduced) this.uniforms.uTime.value += dt

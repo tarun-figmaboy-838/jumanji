@@ -2086,6 +2086,7 @@ export class Game implements InputTarget {
     if (mouth) {
       this.airT += dt
       const air = smooth(this.airT / 1.2)
+      this.exitCity.aim(this.view.camera.aspect)
       this.exitCity.update(dt, Motion.reduced, this.camS, air)
       this.env.setOpen(air, this.ending.open(this.camS))
       const fl = this.phase === 'finale' && this.finaleT > 0 ? this.ending.flood(this.finaleT) : 0
