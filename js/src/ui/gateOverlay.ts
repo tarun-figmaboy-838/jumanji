@@ -516,14 +516,13 @@ export class GateOverlay {
     else this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 1.06, duration: d(0.22), ease: EASE.POP }))
   }
 
-  /** a shot drawing has broken open: the drawings leave the engraving (the right one at once, the others as their
-   *  glass comes in); the top line stays for the praise and the working */
-  dropDrawings(right: number): void {
-    this.cells.forEach((c, j) => {
-      gsap.killTweensOf(c)
-      if (j === right) gsap.set(c, { opacity: 0 })
-      else this.timelines.push(gsap.to(c, { opacity: 0, duration: d(0.25), ease: EASE.IN }))
-    })
+  /** a shot drawing has broken open: it leaves the engraving at once; the other drawings stay as they are (stepped
+   *  back), and so does the top line for the praise and the working */
+  dropDrawing(i: number): void {
+    const c = this.cells[i]
+    if (!c) return
+    gsap.killTweensOf(c)
+    gsap.set(c, { opacity: 0 })
   }
 
   // ---------- marks on the drawings ----------

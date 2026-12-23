@@ -1191,9 +1191,9 @@ export class Game implements InputTarget {
 
   /** the breach (G01-G08): the drawing turns to glass, an electric blast runs round the right triangle, it bursts
    *  and leaves an opening lined in hologram light that the drone flies through; the wall stays. With three drawings
-   *  (shot at G01-G02) the right one breaks at once where the ball hit (`instant`: no blast), the wrong two turn to
-   *  dimmed glass where they stand, and it opens in its own place at its own size: nothing moves or grows, and the
-   *  drone swoops over to it */
+   *  (shot at G01-G02) the right one breaks at once where the ball hit (`instant`: no blast) while the other two stay
+   *  engraved as they were, and it opens in its own place at its own size: nothing moves or grows, and the drone
+   *  swoops over to it */
   private async breakThrough(wall: GateWall, k: number, raw: [number, number][][], right: number, instant = false): Promise<void> {
     const g = this.gen, live = () => g === this.gen
     const tris = raw.map(t => ccw(t as Tri))
@@ -1202,9 +1202,10 @@ export class Game implements InputTarget {
     const tint = wall.lightColor.clone()
     wall.group.add(this.breach.group)
     this.breach.crystallize(tris, tint)
-    tris.forEach((_, j) => { if (j !== right) this.breach.dimPane(j) })
-    // instant: only the drawings leave the engraving; the top line stays lit for the praise and the working
-    if (instant) this.overlay.dropDrawings(right)
+    // instant: only the right drawing leaves the engraving (it is glass and breaks); the others stay engraved as
+    // they are, labels and all, and the top line stays lit for the praise and the working
+    tris.forEach((_, j) => { if (j !== right) { if (instant) this.breach.hidePane(j); else this.breach.dimPane(j) } })
+    if (instant) this.overlay.dropDrawing(right)
     else wall.drainEtch()
     // a shot drawing breaks the instant the ball lands (no charge); a key's answer charges the wall first
     if (!instant) {
