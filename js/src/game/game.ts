@@ -1142,9 +1142,10 @@ export class Game implements InputTarget {
     this.overlay.enable(true)
   }
 
-  /** ---- 5 correct: the key turns mint and stands forward in 160 ms (a shot drawing: the others step back), the
-   *  relationship animates, then the compact working; one facet; the praise in turn. No reward: a right answer opens
-   *  the wall. No modal: it all happens on the wall */
+  /** ---- 5 correct: the key turns mint and stands forward in 160 ms, the relationship animates, then the compact
+   *  working; one facet; the praise in turn (a shot drawing breaks open at once instead, the others step back, and
+   *  the praise and working are read with the opening standing there). No reward: a right answer opens the wall. No
+   *  modal: it all happens on the wall */
   private async rightAnswer(k: number, i: number, g: number, attempt: number): Promise<void> {
     const gate: GateData = LEVELS.gates[k]
     const wall = this.gates[k]
@@ -1155,13 +1156,16 @@ export class Game implements InputTarget {
       for (let j = 0; j < 3; j++) if (j !== i && !this.overlay.ruledOut.has(j)) wall.setKey(j, 'out')
     }
     this.overlay.right(i)
+    // a shot drawing breaks the instant the ball lands, and the opening stands there while the praise is read
+    const shotTris = shoot ? this.overlay.wallTriangles() : []
+    const broke = shotTris.length ? this.breakThrough(wall, k, shotTris, i, true) : null
     if (this.wrongCount === 0) { this.firstTry |= 1 << k; this.rightRun++ }
     this.audio.synth('right', { k: Math.max(0, this.rightRun - 1) })
     this.music.success(k)
     this.lit = { wall, light: 1, done: 1 }
     const praise = PRAISE[this.praiseN++ % PRAISE.length]
     await this.wait(0.16); if (!live()) return
-    this.overlay.successMarks()
+    if (!broke) this.overlay.successMarks()
     const lightOk = this.overlay.message(T(praise), 'ok', 0)
     this.solved |= 1 << k
     this.hud.lightFacet(k)
@@ -1174,10 +1178,11 @@ export class Game implements InputTarget {
     await this.wait(0.5); if (!live()) return
     this.hud.voiceBtn.hidden = true
     // ---- 6 release: the words leave, the switches withdraw, the light runs into the latches, the mass moves
-    const tris = this.overlay.wallTriangles()
+    const tris = broke ? [] : this.overlay.wallTriangles()
+    if (broke) wall.drainEtch() // the top line fades as the drone sets off
     void this.overlay.retract()
     if (k === 7) this.music.setMode('hush', 0.5)
-    await (tris.length ? this.breakThrough(wall, k, tris, i) : this.openGate(wall)); if (!live()) return
+    await (broke ?? (tris.length ? this.breakThrough(wall, k, tris, i) : this.openGate(wall))); if (!live()) return
     this.overlay.unmount()
     // ---- 7 pass: only once every moving part is clear of the drone's corridor
     if (k < 7) void this.passInto(k, g, false)
@@ -1186,9 +1191,10 @@ export class Game implements InputTarget {
 
   /** the breach (G01-G08): the drawing turns to glass, an electric blast runs round the right triangle, it bursts
    *  and leaves an opening lined in hologram light that the drone flies through; the wall stays. With three drawings
-   *  (shot at G01-G02) all three turn to glass where they stand, the wrong two dimmed, and the right one opens in its
-   *  own place at its own size: nothing moves or grows, and the drone swoops over to it */
-  private async breakThrough(wall: GateWall, k: number, raw: [number, number][][], right: number): Promise<void> {
+   *  (shot at G01-G02) the right one breaks at once where the ball hit (`instant`: no blast), the wrong two turn to
+   *  dimmed glass where they stand, and it opens in its own place at its own size: nothing moves or grows, and the
+   *  drone swoops over to it */
+  private async breakThrough(wall: GateWall, k: number, raw: [number, number][][], right: number, instant = false): Promise<void> {
     const g = this.gen, live = () => g === this.gen
     const tris = raw.map(t => ccw(t as Tri))
     right = Math.min(tris.length - 1, right)
@@ -1197,24 +1203,29 @@ export class Game implements InputTarget {
     wall.group.add(this.breach.group)
     this.breach.crystallize(tris, tint)
     tris.forEach((_, j) => { if (j !== right) this.breach.dimPane(j) })
-    wall.drainEtch()
-    this.music.mech('trace', 0, true, 1)
-    await this.wait(0.4); if (!live()) return
-    const face = { halfW: WALL_HALF_W, h: WALL_H }
-    // the charge: arcs crawl in from the jambs and the header over the whole wall, then gather into the drawing
-    const sparks = (n: number, gap: number) => { for (let i = 0; i < n; i++) void this.wait(i * gap).then(() => { if (live()) this.audio.synth('zap') }) }
-    wall.light = 1
-    this.breach.charge(T, right, face, 0.9, 0.6, k * 977 + 13)
-    sparks(3, 0.55)
-    await this.wait(1.5); if (!live()) return
-    wall.light = 0
-    this.breach.burst()
+    // instant: only the drawings leave the engraving; the top line stays lit for the praise and the working
+    if (instant) this.overlay.dropDrawings(right)
+    else wall.drainEtch()
+    // a shot drawing breaks the instant the ball lands (no charge); a key's answer charges the wall first
+    if (!instant) {
+      this.music.mech('trace', 0, true, 1)
+      await this.wait(0.4); if (!live()) return
+      const face = { halfW: WALL_HALF_W, h: WALL_H }
+      // the charge: arcs crawl in from the jambs and the header over the whole wall, then gather into the drawing
+      const sparks = (n: number, gap: number) => { for (let i = 0; i < n; i++) void this.wait(i * gap).then(() => { if (live()) this.audio.synth('zap') }) }
+      wall.light = 1
+      this.breach.charge(T, right, face, 0.9, 0.6, k * 977 + 13)
+      sparks(3, 0.55)
+      await this.wait(1.5); if (!live()) return
+      wall.light = 0
+      this.breach.burst()
+    }
     const ic = incircle(T)
     this.burstPane(right, true)
     // one of three drawings: the drone swoops over to it and rolls right round as it threads it (reduced motion: a
     // plain glide); a single drawing in the middle: the plain glide
     const side = tris.length > 1
-    wall.cutHole(T, ic.x, ic.y, side, side && !Motion.reduced ? (ic.x > 0.05 ? -1 : 1) : 0)
+    wall.cutHole(T, ic.x, ic.y, side, side && !Motion.reduced ? (ic.x > 0.05 ? -1 : 1) : 0, instant)
     this.breach.open(T, 0.3)
     this.audio.synth('boom')
     if (!Motion.reduced) this.kick = KICK * 0.6

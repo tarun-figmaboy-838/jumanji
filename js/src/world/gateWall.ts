@@ -650,11 +650,11 @@ export class GateWall {
   /** the breach: cut the triangle out of the slab (corners counter-clockwise, wall metres) and stand open. The slab
    *  stays where it is; the drone flies through the opening at (x, y) (swoop: it turns toward an opening off to one
    *  side as it lines up; spin: and rolls right round as it threads it) */
-  cutHole(tri: [number, number][], x: number, y: number, swoop = false, spin = 0): void {
+  cutHole(tri: [number, number][], x: number, y: number, swoop = false, spin = 0, keepEtch = false): void {
     const u = this.faceMat.uniforms
     ;(u.uHole.value as THREE.Vector2[]).forEach((v, i) => v.set(tri[i][0], tri[i][1]))
     u.uHoleOn.value = 1
-    u.uEtchOn.value = 0
+    if (!keepEtch) u.uEtchOn.value = 0 // keepEtch: the top line stays engraved (it drains when the drone leaves)
     this.hole = { tri, x, y, spin, swoop }
     this.phase = 'open'; this.phaseT = 0; this.progress = 1; this.latchTarget = 0
     this.resolve?.(); this.resolve = null
