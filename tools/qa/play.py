@@ -6,7 +6,8 @@ from playwright.sync_api import sync_playwright
 W, H = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (1280, 720)
 WRONGS = min(2, int(sys.argv[3]) if len(sys.argv) > 3 else 2)  # a wrong answer is ruled out: at most 2
 OUT = os.path.join(os.path.dirname(__file__), 'shots'); os.makedirs(OUT, exist_ok=True)
-CORRECT = [0, 0, 1, 1, 1, 0, 0, 2]
+# the right answers, from the levels themselves (a hard-coded list went stale when the gates were reordered)
+CORRECT = [g['correctIndex'] for g in json.load(open(os.path.join(os.path.dirname(__file__), '..', '..', 'js', 'src', 'content', 'levels.json')))['gates']]
 AUTO = """
 window.__auto && clearInterval(window.__auto);
 window.__auto = setInterval(() => {
@@ -52,7 +53,7 @@ with sync_playwright() as p:
             n = gate_seen.get(k, 0)
             if n == 0: pg.screenshot(path=f'{OUT}/g{k+1}-question-{W}x{H}.png')
             pick = CORRECT[k] if n >= WRONGS else (CORRECT[k] + 1 + n) % 3
-            pg.locator('.gate-switches .switch').nth(pick).click()
+            pg.locator('.gate-switches .switch').nth(pick).click(force=True)  # G01-G02: a tap through to the drawing
             gate_seen[k] = n + 1
             events.append(f'gate {k+1}: clicked {pick} ({"right" if pick == CORRECT[k] else "wrong"}) balls={s["balls"]}')
             time.sleep(0.7)

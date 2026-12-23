@@ -132,8 +132,9 @@ export class EtchPainter {
       // angle arcs first, so the sides are cut over their ends and an arc never crosses a side
       const arcsFirst = [...fig.els].sort((u, v) => Number(v.prim.t === 'arc') - Number(u.prim.t === 'arc'))
       for (const { prim, els } of arcsFirst) this.paintPrim(c1, c2, prim, els, S, m.k, false, next)
-      // a mark copied from a part: where it is hidden or not drawn in yet, that part shows
-      for (const { prim, els } of fig.markParts) this.paintPrim(c1, c2, prim, els, S, m.k, true, next, fig.els.find(e => samePrim(e.prim, prim))?.els)
+      // a mark copied from a part: where it is hidden or not drawn in yet, that part shows. A mark that has faded out
+      // and been removed is not cut again (cut over its part with nothing to show, it would hide the part's line)
+      for (const { prim, els } of fig.markParts) if (els.some(e => e.isConnected)) this.paintPrim(c1, c2, prim, els, S, m.k, true, next, fig.els.find(e => samePrim(e.prim, prim))?.els)
       fig.el.querySelectorAll<HTMLElement>('.dg-text').forEach(el => {
         const tn = this.textNodes(el)[0]
         if (!tn) return
@@ -225,7 +226,8 @@ export class EtchPainter {
   /** every frame: each element's colour, opacity (its own and its containers', up to the panel) and drawn-in part */
   private sync(etch: Etch, src: EtchSource): void {
     for (const e of this.entries) {
-      if (!e.el.isConnected) { etch.set(e.ns, e.id, 0, 0, 0, 0, 0); continue }
+      // gone (until the next bake): hidden, and a mark's part shows through where it was cut
+      if (!e.el.isConnected) { etch.set(e.ns, e.id, 0, 0, 0, 0, 0, e.under); continue }
       let a = 1
       for (let n: Element | null = e.el; n && n !== src.panel.parentElement; n = n.parentElement) {
         const s = (n as HTMLElement).style

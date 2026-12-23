@@ -30,7 +30,8 @@ import { Bend, BENDS, installBend, MAX_PITCH } from '../world/bend.ts'
 import { Crystal, BoostRing } from '../world/pickups.ts'
 import { GateWall, type GatePhase } from '../world/gateWall.ts'
 import { Shatter } from '../world/shatter.ts'
-import { Breach, ccw, incircle, fitTri, type Tri } from '../world/breach.ts'
+import { Breach, ccw, incircle, type Tri } from '../world/breach.ts'
+import { BallZap } from '../world/zap.ts'
 import { BallView } from '../world/balls.ts'
 import { Reward } from '../world/reward.ts'
 import { Hud } from '../ui/hud.ts'
@@ -122,6 +123,12 @@ export class Game implements InputTarget {
   private shatter: Shatter
   /** the gates' breach: glass, the electric blast, the burst and the opening's lining */
   private breach: Breach
+  /** G01-G02: a ball that hit a wrong drawing, shocked and evaporating at the wall */
+  private zap: BallZap
+  /** G01-G02: the one ball flying at the drawings (judged where it lands), its gate and when it left */
+  private gateBall: { ball: Ball; k: number; t: number } | null = null
+  /** the hint hand has shown, once, that Gate 1's drawings are shot */
+  private shotHand = false
   private ballView: BallView
   readonly sim: Sim<GlassUnit, Crystal, BoostRing>
   readonly hud = new Hud()
@@ -195,8 +202,6 @@ export class Game implements InputTarget {
   wrongCount = 0
   /** gates answered right first time (bit k), and how many in a row */
   private firstTry = 0
-  /** the demo gate's +3 has been paid (Skip intro pays it too, so both routes start Gate 1 with the same count) */
-  private demoPaid = false
   /** the player's form (-1..1): clean smashes raise it, crashes drop it. It sets the run's pace: up to 18 % faster for
    *  a player in flow, up to 8 % slower for one who keeps crashing (the whole course clock, so moving glass too) */
   private form = 0
@@ -328,12 +333,17 @@ export class Game implements InputTarget {
     this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
     this.breach = new Breach(this.mats)
+    this.zap = new BallZap(this.mats)
+    scene.add(this.zap.group)
+    // the shocked ball evaporates in a spray of amber sparks
+    this.zap.onEvaporate = at => { this.shatter.sparkle(at, _back, 30, _amberTint); this.audio.synth('tap', { gain: 0.5 }) }
     this.ballView = new BallView(scene, this.mats)
     this.sim = new Sim<GlassUnit, Crystal, BoostRing>({
       glass: (u, at, dir, ball, local) => this.onGlass(u, at, dir, ball, local),
       crystal: (c, ball) => this.onCrystal(c, ball),
       ring: r => this.onRing(r),
       bounce: () => undefined,
+      solid: (_box, at, _v, ball) => this.onSolid(at, ball),
     })
     // inside the tunnel: the floor, both walls and the roof turn a ball back
     this.sim.walls = { halfW: TUNNEL_HALF_W, roof: TUNNEL_H, inside: z => -z > R.tunnelStartS && -z < R.tunnelEndS }
@@ -364,6 +374,7 @@ export class Game implements InputTarget {
     Motion.set(p.reducedMotion)
     this.shatter.reduced = Motion.reduced
     this.breach.reduced = Motion.reduced
+    this.zap.reduced = Motion.reduced
     this.comfort = p.comfort || Motion.reduced
     this.bend.comfort = this.comfort
     this.screens.setPauseLabel(p.sound)
@@ -401,6 +412,8 @@ export class Game implements InputTarget {
     this.sim.clear(); this.ballView.clearRest()
     this.shatter.clear()
     this.breach.clear()
+    this.zap.clear()
+    this.gateBall = null
     this.stopHums()
     this.practice.reset(); this.practice.group.visible = true
     for (const o of this.warm) { o.reset(); o.group.visible = true }
@@ -465,7 +478,6 @@ export class Game implements InputTarget {
     this.flightCues.clear()
     this.bendAmt = 0
     this.reserve = fresh(ECON)
-    this.demoPaid = false
     this.form = 0; this.pace = 1
     this.entry = fresh(ECON)
     this.solved = 0
@@ -478,6 +490,7 @@ export class Game implements InputTarget {
     this.firstDouble = true
     this.runHintDone = false
     this.handUsed = false
+    this.shotHand = false
     this.hud.visible(false)
     this.hud.setBoost(null, null, 0, 5, false)
     this.hud.voiceBtn.hidden = true
@@ -514,7 +527,6 @@ export class Game implements InputTarget {
     gsap.to(this.facility.prism.scale, { x: 0, y: 0, z: 0, duration: Motion.reduced ? 0.01 : 0.55, ease: EASE.IN })
     this.phase = 'intro'
     this.reserve = fresh(ECON)
-    this.demoPaid = false
     this.form = 0; this.pace = 1
     void this.intro(g)
   }
@@ -596,14 +608,10 @@ export class Game implements InputTarget {
     m.press(1)
     this.overlay.pressVisual(1)
     this.music.mech('latch', 0, true, 0.5)
-    // what +3 means, shown once: right first time pays three balls, which fly from the key into the count
+    // the pressed key turns mint (a right answer earns no balls: the wall simply opens)
     m.setKey(1, 'right')
     this.audio.synth('right', { k: 0 })
-    await this.wait(0.2); if (g !== this.gen) return
-    const paid = this.overlay.message(T('s04Reward'), 'ok', 0)
-    this.payDemo(true)
-    await Promise.all([this.voice.say('s04Reward', 0.2, false, paid), this.wait(1.6)]); if (g !== this.gen) return
-    await this.wait(0.3); if (g !== this.gen) return
+    await this.wait(1.1); if (g !== this.gen) return
     void this.overlay.retract()
     await this.openGate(m); if (g !== this.gen) return
     this.overlay.unmount()
@@ -657,7 +665,6 @@ export class Game implements InputTarget {
         this.hud.visible(true)
         this.hud.gateMode(false)
         this.hud.ammoMode('on')
-        this.payDemo(false)
         this.hud.setBalls(this.reserve.balls, 1, false)
         this.hud.progressVisible(true)
         this.hud.setProgress(0)
@@ -757,9 +764,11 @@ export class Game implements InputTarget {
     this.hud.count('gate', k + 1, 8)
     // ---- 2 reveal: the words and sockets laid out on the wall from one projection; the cells light up
     this.overlay.mount(gate, k)
-    this.overlay.onPick = i => this.pick(i)
+    // G01-G02: the drawings are the targets (no keys); a keyboard or screen-reader answer shoots at its drawing
+    const shoot = this.overlay.shoot
+    this.overlay.onPick = i => (shoot ? this.shootDrawing(i) : this.pick(i))
     this.overlay.layout(this.view, wall)
-    wall.showSockets(true)
+    wall.showSockets(!shoot)
     this.lit = { wall, light: 1, done: 0 }
     this.music.arrive()
     for (let i = 0; i < 3; i++) this.audio.synth('gem', { when: this.audio.now + 0.35 + i * 0.12, k: 1 + i * 2, gain: 0.45 })
@@ -770,6 +779,21 @@ export class Game implements InputTarget {
     // ---- 3 answer: the switches answer as soon as the words are up; picking one cuts the narration short
     void this.voice.say(gate.question, 0.4, false, this.overlay.syncQuestion())
     this.overlay.enable(true)
+    // the first gate that is shot: the hint hand taps each drawing in turn, once, unless the player is already shooting
+    if (shoot && !this.shotHand) {
+      this.shotHand = true
+      void this.wait(1.2).then(() => { if (g === this.gen && this.curGate === k && this.overlay.isEnabled && !this.gateBall && this.wrongCount === 0) this.showShotHand(wall) })
+    }
+  }
+  /** the hint hand over the drawings' triangles, one after another */
+  private showShotHand(wall: GateWall): void {
+    const pts: { x: number; y: number }[] = []
+    for (let i = 0; i < 3; i++) {
+      const t = this.overlay.targetOf(i)
+      const sp = t ? this.view.project(_v.set(t.x, t.y, wall.faceZ)) : null
+      if (sp?.front) pts.push({ x: sp.x, y: sp.y })
+    }
+    void this.hand.tour(pts)
   }
 
   // ======================================================================== bonus panels (optional, ad-free)
@@ -912,24 +936,7 @@ export class Game implements InputTarget {
     enterEl(c)
     c.focus({ preventScroll: true })
   }
-  /** the demo gate's reward, once: +3 balls (shown flying in at the gate; added quietly when the intro is skipped) */
-  private payDemo(show: boolean): void {
-    if (this.demoPaid) return
-    this.demoPaid = true
-    this.reserve = { ...this.reserve, balls: Math.min(9999, this.reserve.balls + GATE_FIRST) }
-    if (show) this.payout(1, GATE_FIRST)
-  }
-  /** a gate's reward made visible: "+n" pops over the key and n balls fly to the count (shown for the moment) */
-  private payout(i: number, n: number): void {
-    const sp = this.overlay.switchPoint(i)
-    if (sp) this.hud.reward(n, sp.x, sp.top - 34)
-    // the count shows what it was, then counts up as the balls land
-    const r = this.reserve
-    this.hud.setBalls(r.balls - n, Math.min(ECON.maxVolley, 1 + Math.floor(r.streak / ECON.comboStep)), false)
-    this.hud.peekAmmo(2.2)
-    this.flyBalls(i, n)
-  }
-  /** a few chrome balls pulled along a curve from the key to the count, which then counts up */
+  /** a bonus panel's reward: a few chrome balls pulled along a curve from the key to the count, which then counts up */
   private flyBalls(i: number, n = 5): void {
     const from = this.overlay.switchPoint(i)
     const done = () => { this.syncHud(true); this.hud.pulseAmmo(); this.audio.synth('gem', { k: 5, gain: 0.4 }) }
@@ -1015,7 +1022,8 @@ export class Game implements InputTarget {
 
   /** keys 1/2/3 (held-key repeats are dropped by the input layer) */
   answer(i: number): void {
-    if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i)
+    if (this.phase === 'gate' && this.overlay.shoot) this.shootDrawing(i)
+    else if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i)
     else if (this.phase === 'bonus' && this.overlay.canPick(i) && !this.paused) this.bonusPick(i)
   }
 
@@ -1042,50 +1050,122 @@ export class Game implements InputTarget {
   }
 
   private async judge(k: number, i: number, g: number, attempt: number): Promise<void> {
+    const right = i === LEVELS.gates[k].correctIndex
+    this.keyImpact(this.gates[k], i, right)
+    await (right ? this.rightAnswer(k, i, g, attempt) : this.wrongAnswer(k, i, g, attempt))
+  }
+
+  // ---- G01-G02: the drawings are shot
+  /** a tap at a shot gate: a ball to the point of the wall under the finger */
+  private gateTap(x: number, y: number): void {
+    const wall = this.gates[this.curGate]
+    if (!wall) return
+    const p = this.view.unprojectToZ(x, y, wall.faceZ, _t)
+    this.fireAtWall(p.x, p.y)
+  }
+  /** keys 1/2/3, or an answer button (focus, screen reader): a ball at the middle of drawing i's triangle */
+  private shootDrawing(i: number): void {
+    const t = this.overlay.canPick(i) ? this.overlay.targetOf(i) : null
+    if (t) this.fireAtWall(t.x, t.y)
+  }
+  /** one free ball (a gate never costs balls) at a point of the wall's face, thrown as in the runs; one in flight at a
+   *  time, only while the drawings answer, and only at the crystal itself */
+  private fireAtWall(x: number, y: number): void {
+    if (this.phase !== 'gate' || this.paused || !this.overlay.isEnabled || this.gateBall) return
+    if (Math.abs(x) > WALL_HALF_W || y < 0.08 || y > WALL_H - 0.08) return
+    const k = this.curGate, wall = this.gates[k]
+    this.hand.stop()
+    const from = this.muzzle(new THREE.Vector3())
+    const ball = this.sim.spawn(from, this.launch(_a.set(x, y, wall.faceZ), from, new THREE.Vector3()), false)
+    this.gateBall = { ball, k, t: this.waits.t }
+    this.audio.play('throw', { gain: 0.65, pan: 0.25, rate: 0.97 + Math.random() * 0.06 })
+  }
+  /** a ball met an opaque solid: the shot gate's ball stops on the wall and is judged where it landed */
+  private onSolid(at: THREE.Vector3, ball: Ball): 'stop' | void {
+    const gb = this.gateBall
+    if (!gb || gb.ball !== ball) return
+    this.gateBall = null
+    const wall = this.gates[gb.k]
+    if (this.phase === 'gate' && this.curGate === gb.k && Math.abs(at.z - wall.faceZ) < 0.4) this.shotLands(gb.k, at)
+    return 'stop'
+  }
+  /** where the ball landed chooses: a drawing still in play is judged (wrong: the ball is shocked and evaporates; right:
+   *  a mint spark and the breach in place); anywhere else the ball just breaks on the crystal, harmlessly */
+  private shotLands(k: number, at: THREE.Vector3): void {
+    const wall = this.gates[k], gate = LEVELS.gates[k]
+    const i = this.overlay.figureAt(at.x, at.y)
+    if (i < 0 || !this.overlay.canPick(i)) {
+      this.shatter.sparkle(at, _back, 12, wall.lightColor)
+      this.audio.synth('tap', { gain: 0.55 })
+      return
+    }
+    this.overlay.enable(false) // locked at once, as a key press locks the keys
+    this.hand.stop()
+    this.voice.cancel()
+    const attempt = ++this.attempt, g = this.gen
+    if (i !== gate.correctIndex) {
+      this.zap.start(at, k * 131 + this.wrongCount * 17 + 7)
+      this.audio.synth('zap')
+      void this.wrongAnswer(k, i, g, attempt, 0.25)
+    } else {
+      this.shatter.sparkle(at, _back, 26, _mintTint)
+      this.audio.synth('tap', { gain: 0.9 })
+      void this.rightAnswer(k, i, g, attempt)
+    }
+  }
+
+  /** ---- 4 wrong: the key turns amber and sinks (a shot drawing flickers and dims), it stays out of play; "Try
+   *  again." and the next hint take the top line from the question, which comes back once the hint has been read; a
+   *  geometric cue on the drawing (stronger the second time, never the answer). No penalty: nothing else changes.
+   *  `delay`: the feedback waits while a shot ball is shocked */
+  private async wrongAnswer(k: number, i: number, g: number, attempt: number, delay = 0): Promise<void> {
     const gate: GateData = LEVELS.gates[k]
     const wall = this.gates[k]
     const live = () => g === this.gen && attempt === this.attempt
-    this.keyImpact(wall, i, i === gate.correctIndex)
-    if (i !== gate.correctIndex) {
-      // ---- 4 wrong: the key turns amber and sinks, it stays disabled; "Try again." and the next hint take the top
-      // line from the question, which comes back once the hint has been read; a geometric cue on the drawing (stronger
-      // the second time, never the answer). No penalty: nothing else changes
-      this.wrongCount++
-      this.rightRun = 0
-      const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
-      wall.setKey(i, 'wrong')
-      this.overlay.wrong(i)
-      this.audio.synth('wrong')
-      const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
-      const light = this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint', lead)
-      this.overlay.hintMarks(this.wrongCount > 1, (w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
-      // the words are on the wall: no caption. Spoken or silent (then it waits a reading time), the hint holds 1.6 s
-      // more before the question returns, unless the player has already tried again
-      void this.voice.say(hk, 0.4, false, light).then(() => this.wait(1.6))
-        .then(() => { if (live() && this.phase === 'gate') this.overlay.showQuestion() })
-      await this.wait(0.4); if (!live()) return
-      this.overlay.enable(true)
-      return
+    const shoot = this.overlay.shoot
+    this.wrongCount++
+    this.rightRun = 0
+    const hk = this.wrongCount === 1 ? gate.hints[0] : gate.hints[1]
+    if (!shoot) wall.setKey(i, 'wrong')
+    this.overlay.wrong(i)
+    if (delay > 0) { await this.wait(delay); if (!live()) return }
+    this.audio.synth('wrong')
+    const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
+    const light = this.overlay.message(T('tryAgainHint', { hint: T(hk) }), 'hint', lead)
+    this.overlay.hintMarks(this.wrongCount > 1, (w, nth) => (this.voice.enabled && !this.audio.muted ? this.voice.timeOf(hk, w, nth) : null))
+    // the words are on the wall: no caption. Spoken or silent (then it waits a reading time), the hint holds 1.6 s
+    // more before the question returns, unless the player has already tried again
+    void this.voice.say(hk, 0.4, false, light).then(() => this.wait(1.6))
+      .then(() => { if (live() && this.phase === 'gate') this.overlay.showQuestion() })
+    // a shot gate answers again once the shocked ball has gone
+    await this.wait(shoot ? 0.75 : 0.4); if (!live()) return
+    this.overlay.enable(true)
+  }
+
+  /** ---- 5 correct: the key turns mint and stands forward in 160 ms (a shot drawing: the others step back), the
+   *  relationship animates, then the compact working; one facet; the praise in turn. No reward: a right answer opens
+   *  the wall. No modal: it all happens on the wall */
+  private async rightAnswer(k: number, i: number, g: number, attempt: number): Promise<void> {
+    const gate: GateData = LEVELS.gates[k]
+    const wall = this.gates[k]
+    const live = () => g === this.gen && attempt === this.attempt
+    const shoot = this.overlay.shoot
+    if (!shoot) {
+      wall.setKey(i, 'right')
+      for (let j = 0; j < 3; j++) if (j !== i && !this.overlay.ruledOut.has(j)) wall.setKey(j, 'out')
     }
-    // ---- 5 correct: the key turns mint and stands forward in 160 ms, the relationship animates, then the compact working; one facet;
-    // +3 first time or +1 after a hint; the praise in turn. No modal: it all happens on the wall
-    wall.setKey(i, 'right')
     this.overlay.right(i)
-    for (let j = 0; j < 3; j++) if (j !== i && !this.overlay.ruledOut.has(j)) wall.setKey(j, 'out')
     if (this.wrongCount === 0) { this.firstTry |= 1 << k; this.rightRun++ }
     this.audio.synth('right', { k: Math.max(0, this.rightRun - 1) })
     this.music.success(k)
     this.lit = { wall, light: 1, done: 1 }
     const praise = PRAISE[this.praiseN++ % PRAISE.length]
-    const bonus = this.wrongCount === 0 ? GATE_FIRST : 1
     await this.wait(0.16); if (!live()) return
     this.overlay.successMarks()
     const lightOk = this.overlay.message(T(praise), 'ok', 0)
     this.solved |= 1 << k
     this.hud.lightFacet(k)
     this.hud.setProgress(this.solved)
-    this.reserve = { ...this.reserve, balls: Math.min(9999, this.reserve.balls + bonus) }
-    this.payout(i, bonus)
     const said = this.voice.say(praise, 0.2, false, lightOk)
     // the praise holds the top line for a moment, then gives way to the compact working
     void this.wait(1.1).then(() => { if (live()) this.overlay.working(gate.working.map(w => T(w))) })
@@ -1097,7 +1177,7 @@ export class Game implements InputTarget {
     const tris = this.overlay.wallTriangles()
     void this.overlay.retract()
     if (k === 7) this.music.setMode('hush', 0.5)
-    await (tris.length ? this.breakThrough(wall, k, tris) : this.openGate(wall)); if (!live()) return
+    await (tris.length ? this.breakThrough(wall, k, tris, i) : this.openGate(wall)); if (!live()) return
     this.overlay.unmount()
     // ---- 7 pass: only once every moving part is clear of the drone's corridor
     if (k < 7) void this.passInto(k, g, false)
@@ -1106,67 +1186,41 @@ export class Game implements InputTarget {
 
   /** the breach (G01-G08): the drawing turns to glass, an electric blast runs round the right triangle, it bursts
    *  and leaves an opening lined in hologram light that the drone flies through; the wall stays. With three drawings
-   *  the two wrong ones shatter, the right one charges and its lightning leaps to a doorway that crystallizes */
-  private async breakThrough(wall: GateWall, k: number, raw: [number, number][][]): Promise<void> {
+   *  (shot at G01-G02) all three turn to glass where they stand, the wrong two dimmed, and the right one opens in its
+   *  own place at its own size: nothing moves or grows, and the drone swoops over to it */
+  private async breakThrough(wall: GateWall, k: number, raw: [number, number][][], right: number): Promise<void> {
     const g = this.gen, live = () => g === this.gen
     const tris = raw.map(t => ccw(t as Tri))
-    const multi = tris.length > 1
-    const right = multi ? Math.min(tris.length - 1, LEVELS.gates[k].correctIndex) : 0
+    right = Math.min(tris.length - 1, right)
+    const T = tris[right]
     const tint = wall.lightColor.clone()
     wall.group.add(this.breach.group)
     this.breach.crystallize(tris, tint)
+    tris.forEach((_, j) => { if (j !== right) this.breach.dimPane(j) })
     wall.drainEtch()
     this.music.mech('trace', 0, true, 1)
     await this.wait(0.4); if (!live()) return
-    let T = tris[right], door = right
     const face = { halfW: WALL_HALF_W, h: WALL_H }
     // the charge: arcs crawl in from the jambs and the header over the whole wall, then gather into the drawing
     const sparks = (n: number, gap: number) => { for (let i = 0; i < n; i++) void this.wait(i * gap).then(() => { if (live()) this.audio.synth('zap') }) }
     wall.light = 1
-    if (multi) {
-      // the wrong two shatter; the right one takes the charge, which then leaps to a doorway that crystallizes in the
-      // middle of the wall (nothing slides)
-      tris.forEach((_, i) => { if (i !== right) this.burstPane(i, false) })
-      await this.wait(0.3); if (!live()) return
-      this.breach.charge(T, right, face, 0.85, 0.45, k * 977 + 5)
-      sparks(2, 0.6)
-      await this.wait(1.3); if (!live()) return
-      const src = incircle(T)
-      this.breach.burst()
-      T = this.doorway(tris[right])
-      door = this.breach.addPane(T, tint)
-      this.burstPane(right, false)
-      this.breach.charge(T, door, face, 0.35, 0.5, k * 977 + 13, [src.x, src.y])
-      sparks(1, 0)
-      await this.wait(0.85); if (!live()) return
-    } else {
-      this.breach.charge(T, right, face, 0.9, 0.6, k * 977 + 13)
-      sparks(3, 0.55)
-      await this.wait(1.5); if (!live()) return
-    }
+    this.breach.charge(T, right, face, 0.9, 0.6, k * 977 + 13)
+    sparks(3, 0.55)
+    await this.wait(1.5); if (!live()) return
     wall.light = 0
     this.breach.burst()
     const ic = incircle(T)
-    this.burstPane(door, true)
-    wall.cutHole(T, ic.x, ic.y)
+    this.burstPane(right, true)
+    // one of three drawings: the drone swoops over to it and rolls right round as it threads it (reduced motion: a
+    // plain glide); a single drawing in the middle: the plain glide
+    const side = tris.length > 1
+    wall.cutHole(T, ic.x, ic.y, side, side && !Motion.reduced ? (ic.x > 0.05 ? -1 : 1) : 0)
     this.breach.open(T, 0.3)
     this.audio.synth('boom')
     if (!Motion.reduced) this.kick = KICK * 0.6
     const p = this.view.project(_v.set(ic.x, ic.y, wall.faceZ))
     if (p.front) this.hud.impact(0, p.x, p.y, '#' + tint.getHexString())
     await this.wait(0.5)
-  }
-  /** the right triangle moved and grown about its incentre into a doorway at eye height, inside the face */
-  private doorway(t: Tri): Tri {
-    let r = 1.05, d = fitTri(t, 0, EYE, r)
-    for (let i = 0; i < 6; i++) {
-      const xs = d.map(q => Math.abs(q[0])), ys = d.map(q => q[1])
-      const k = Math.min(1, (WALL_HALF_W - 0.25) / Math.max(...xs), (WALL_H - 0.4) / (Math.max(...ys) - Math.min(...ys) + 0.1))
-      if (k >= 0.999) break
-      r *= k; d = fitTri(t, 0, EYE, r)
-    }
-    const lift = Math.max(0, 0.15 - Math.min(...d.map(q => q[1])))
-    return d.map(([x, y]) => [x, y + lift]) as Tri
   }
   /** one glass triangle bursts toward the drone: shards, motes and a flash, and the glass sound */
   private burstPane(i: number, big: boolean): void {
@@ -1176,7 +1230,7 @@ export class Game implements InputTarget {
     const at = p.mesh.getWorldPosition(new THREE.Vector3()).setX(ic.x).setY(ic.y)
     const tint = p.mat.uniforms.uTint.value as THREE.Color
     if (big) {
-      // the doorway's glass in four triangles, each breaking from the middle: many small pieces flying out
+      // the opening's glass in four triangles, each breaking from the middle: many small pieces flying out
       this.breach.quarters(i).forEach((q, n) => {
         q.mesh.updateWorldMatrix(true, false)
         this.shatter.spawn({ sheet: q.mesh, w: q.w, h: q.h, t: 0.07, shape: q.pts }, at, _back, i * 7919 + n * 131 + 17, () => this.breach.hidePane(i), true)
@@ -1382,7 +1436,7 @@ export class Game implements InputTarget {
   }
 
   // ======================================================================== shooting
-  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' }
+  keyboardAimAllowed(): boolean { return this.phase === 'run' || this.phase === 'practice' || this.phase === 'warmup' || (this.phase === 'gate' && this.overlay.shoot && this.overlay.isEnabled) }
 
   /** a warm-up throw: free (the ball count carries into Gate 1 untouched), at most one every 0.2 s */
   private warmTap(x: number, y: number): void {
@@ -1399,6 +1453,7 @@ export class Game implements InputTarget {
     if (this.paused) return
     if (this.phase === 'practice') { this.practiceIdle = 0; this.practiceTap(x, y); return }
     if (this.phase === 'warmup') { this.warmTap(x, y); return }
+    if (this.phase === 'gate' && this.overlay.shoot) { this.gateTap(x, y); return }
     if (this.phase === 'run') this.fireAt(x, y)
     else if (this.phase === 'finale') this.finaleHit()
   }
@@ -1458,9 +1513,12 @@ export class Game implements InputTarget {
     const from = this.muzzle(_m)
     const target = at(D, _t)
     if (hit) this.lead(hit, target, from)
+    return this.launch(target, from, out)
+  }
+  /** the launch velocity from `from` that lands on `target`, lifted for gravity over the flight */
+  private launch(target: THREE.Vector3, from: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     const tau = target.distanceTo(from) / LAUNCH_SPEED
-    target.addScaledVector(this.sim.gravity, -0.5 * tau * tau)
-    return out.copy(target).sub(from).normalize().multiplyScalar(LAUNCH_SPEED)
+    return out.copy(target).addScaledVector(this.sim.gravity, -0.5 * tau * tau).sub(from).normalize().multiplyScalar(LAUNCH_SPEED)
   }
   /** move an aim point on a part of the live run to where that point of the part will be when a ball from `from`
    *  gets there (three refinements; the course clock runs slower in Focus and while easing to rest) */
@@ -1635,6 +1693,9 @@ export class Game implements InputTarget {
     this.mats.shared.uTime.value = this.glowT
     this.tunnel.update(this.glowT, Motion.reduced)
     this.breach.update(h)
+    this.zap.update(h)
+    // a shot gate's ball that never reached the wall frees the next throw
+    if (this.gateBall && (this.phase !== 'gate' || this.waits.t - this.gateBall.t > 1.2)) this.gateBall = null
     this.stepNo++
     this.runTPrev = this.runT
     this.waits.update(h)
@@ -1829,14 +1890,8 @@ export class Game implements InputTarget {
       x += Math.sin(t * 1.3) * a; y += Math.sin(t * 1.7 + 1) * a * 0.7; roll += Math.sin(t) * a * 0.45
     }
     // a breached wall: the drone threads its opening (eased in from the stop before it, back out over 6 m past it)
-    for (const w of this.gates) {
-      const hl = w.hole
-      if (!hl) continue
-      const dd = this.camS - w.s
-      if (dd < -GATE_STOP || dd > 7) continue
-      const kk = dd < -0.6 ? smooth((dd + GATE_STOP) / (GATE_STOP - 0.6)) : dd < 0.8 ? 1 : 1 - smooth((dd - 0.8) / 6.2)
-      x += hl.x * kk; y += (hl.y - EYE) * kk
-    }
+    const th = this.threadPose()
+    x += th.x; y += th.y
     // the run's chamber: the climb to the centre line, the S, and the roll (comfort: half the climb, no roll)
     const fp = this.flightPose()
     const c = this.comfort ? 0.5 : 1
@@ -1854,9 +1909,40 @@ export class Game implements InputTarget {
     const amt = this.bendAmt * (1 - smooth(this.level))
     this.bend.update(this.camS, Motion.reduced, amt)
     cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)) + look, this.bend.yaw, this.bend.roll + roll)
+    if (th.turn) { cam.rotation.x += th.pitch; cam.rotation.y += th.yaw; cam.rotation.z += th.roll }
     this.view.updateFov()
     cam.updateMatrixWorld()
     this.recordPose(this.camS, amt)
+  }
+
+  /** the way through a breached wall's opening, by the drone's distance to the wall. Straight ahead (G03-G08): eased
+   *  over from the stop, back out over 6 m past it. To one of three drawings (G01-G02) it swoops: it eases across
+   *  to line up with the opening's incircle (C2-smooth, done 1 m short of the wall), turning and tipping its nose
+   *  toward where it is going and banking into the swoop, crosses the wall square to it, and barrel-rolls once
+   *  through the opening; then it eases back to the middle the same way. Reduced motion: the same line, level */
+  private threadPose(): ThreadPose {
+    const o = _thread
+    o.x = o.y = o.pitch = o.yaw = o.roll = 0; o.turn = false
+    for (const w of this.gates) {
+      const hl = w.hole
+      if (!hl) continue
+      const dd = this.camS - w.s
+      if (dd < -GATE_STOP || dd > 7.2) continue
+      if (!hl.swoop) {
+        const kk = dd < -0.6 ? smooth((dd + GATE_STOP) / (GATE_STOP - 0.6)) : dd < 0.8 ? 1 : 1 - smooth((dd - 0.8) / 6.2)
+        o.x += hl.x * kk; o.y += (hl.y - EYE) * kk
+        continue
+      }
+      const [e, de] = threadEase(dd)
+      o.x += hl.x * e; o.y += (hl.y - EYE) * e
+      if (Motion.reduced) continue
+      const sx = hl.x * de, sy = (hl.y - EYE) * de
+      o.turn = true
+      o.yaw -= Math.atan(sx) * THREAD.look
+      o.pitch += Math.atan(sy) * THREAD.look
+      o.roll += Math.max(-THREAD.bank, Math.min(THREAD.bank, -sx * 0.35)) + hl.spin * 2 * Math.PI * smoother((dd - THREAD.rollIn) / (THREAD.rollOut - THREAD.rollIn))
+    }
+    return o
   }
 
   /** the drone's authored pose in the live run's chamber (level everywhere else) */
@@ -2098,7 +2184,7 @@ export class Game implements InputTarget {
       flightT: +this.flightT.toFixed(3), entrance: this.entrance.phase, gatePhase: this.curGate >= 0 ? this.gates[this.curGate].phase : null,
       gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
       solved: this.solved, balls: r.balls, streak: r.streak, bank: r.bank, active: r.active, remaining: r.remaining, wrong: this.wrongCount,
-      inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
+      inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, shoot: this.overlay.shoot, zap: this.zap.busy, hole: this.curGate >= 0 ? this.gates[this.curGate].hole : null, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
       exitOpen: this.exitCity.isOpen, exposure: +this.view.renderer.toneMappingExposure.toFixed(3),
       fps: Math.round(this.view.fps), dpr: this.view.dpr, voice: this.voice.lastSource, shards: this.shatter.activeCount(),
       calls: this.view.renderer.info.render.calls, tris: this.view.renderer.info.render.triangles,
@@ -2135,12 +2221,28 @@ const popcount = (m: number): number => { let n = 0; while (m) { n += m & 1; m >
 const enterEl = (el: HTMLElement): void => { if (!Motion.reduced) gsap.fromTo(el, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.22, ease: EASE.OUT, clearProps: 'transform' }) }
 /** a chamber that never starts (the pose outside every chamber) */
 const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, pad: 0, gravity: false, lift: 0, sway: 0 } as const
+/** the swoop through an opening off to one side (metres before (-) and after (+) the wall): lined up by `aligned`
+ *  short of it, held to `hold` past it, eased back to the middle over `back`; the nose turns `look` of the way along
+ *  its path; a bank of at most `bank` rad; the roll runs from rollIn to rollOut */
+const THREAD = { aligned: 1.0, hold: 0.9, back: 6.2, look: 0.75, bank: 0.4, rollIn: -2.4, rollOut: 1.6 }
+interface ThreadPose { x: number; y: number; pitch: number; yaw: number; roll: number; turn: boolean }
+const _thread: ThreadPose = { x: 0, y: 0, pitch: 0, yaw: 0, roll: 0, turn: false }
+/** C2-smooth 0..1 (zero speed and acceleration at both ends), and its slope */
+const smoother = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (u * (u * 6 - 15) + 10))
+const smootherD = (u: number): number => (u <= 0 || u >= 1 ? 0 : 30 * u * u * (u - 1) * (u - 1))
+/** how far over to an opening the drone is (0..1) at distance dd to the wall, and how fast that changes per metre */
+function threadEase(dd: number): [number, number] {
+  const L = GATE_STOP - THREAD.aligned
+  if (dd <= -GATE_STOP || dd >= THREAD.hold + THREAD.back) return [0, 0]
+  if (dd < -THREAD.aligned) { const u = (dd + GATE_STOP) / L; return [smoother(u), smootherD(u) / L] }
+  if (dd <= THREAD.hold) return [1, 0]
+  const u = (dd - THREAD.hold) / THREAD.back
+  return [1 - smoother(u), -smootherD(u) / THREAD.back]
+}
 /** how long a crash shake lasts, in seconds */
 const KICK = 0.3
 /** how much faster the way out runs once the player taps (the same path, hurried) */
 const FINALE_RUSH = 2.2
-/** balls for a gate answered right first time (+1 after a wrong try) */
-const GATE_FIRST = 3
 const _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
 const _back = new THREE.Vector3(0, 0, 1)
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

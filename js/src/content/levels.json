@@ -38,6 +38,7 @@
         }
       ],
       "correctIndex": 0,
+      "answer": "shoot",
       "diagrams": [
         "g01-a",
         "g01-b",
@@ -90,6 +91,7 @@
         }
       ],
       "correctIndex": 0,
+      "answer": "shoot",
       "diagrams": [
         "g02-a",
         "g02-b",

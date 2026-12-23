@@ -37,11 +37,31 @@ export class GhostHand {
       this.tl = tl
     })
   }
+  /** tap once on each screen point in turn, gliding from one to the next (G01's drawings: any of them can be shot,
+   *  so the hand shows them all and favours none). Settles when the hand has gone; nothing with reduced motion */
+  tour(pts: { x: number; y: number }[]): Promise<void> {
+    this.stop()
+    if (Motion.reduced || !pts.length) return Promise.resolve()
+    gsap.set(this.el, { x: pts[0].x, y: pts[0].y })
+    gsap.set(this.hand, AWAY)
+    this.el.hidden = false
+    return new Promise(res => {
+      const tl = gsap.timeline({ onComplete: () => { this.tl = null; this.el.hidden = true; res() } })
+      tl.to(this.hand, { ...OVER, duration: 0.42, ease: EASE.OUT })
+      pts.forEach((p, i) => {
+        if (i) tl.to(this.el, { x: p.x, y: p.y, duration: 0.38, ease: 'power2.inOut' }, '+=0.08')
+        tl.to(this.hand, { ...DOWN, duration: 0.12, ease: EASE.IN })
+        tl.to(this.hand, { y: 0, scale: 1, duration: 0.16, ease: EASE.OUT })
+      })
+      tl.to(this.hand, { ...AWAY, duration: 0.4, ease: EASE.IN }, '+=0.25')
+      this.tl = tl
+    })
+  }
   /** take the hand away now (a tap, a skip, a reset) */
   stop(): void {
     this.tl?.kill()
     this.tl = null
-    gsap.killTweensOf(this.hand)
+    gsap.killTweensOf([this.hand, this.el])
     this.el.hidden = true
   }
 }

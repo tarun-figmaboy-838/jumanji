@@ -11,6 +11,9 @@
 // tagged with its letter). The keys are simple, futuristic round keys drawn in HTML (css/gate.css): the value big on
 // top, its unit small underneath. States carry no icons, rings or glows and never break the row: a wrong key turns
 // amber and presses in a little; the right key turns mint and grows a little.
+// G01-G02 are answered by shooting the drawing itself (a gate with answer 'shoot'): no keys show; each answer button
+// lies invisibly over its drawing (keyboard focus and screen readers keep it; taps pass through to the wall, where
+// the ball lands), the layout is otherwise the same, and a ruled-out drawing dims where it stands.
 import { type GateData } from '../core/data.ts'
 import { Diagram, diagramAspect, diagramSwaps, type Prim } from './diagram.ts'
 import type { View } from '../world/view.ts'
@@ -63,6 +66,10 @@ export class GateOverlay {
   private gateIndex = -1
   private enabled = false
   readonly ruledOut = new Set<number>()
+  /** the drawings are the targets (G01-G02): no keys; areas: each drawing's extent and its triangle's incentre (wall
+   *  metres), laid out with the drawings */
+  shoot = false
+  private areas: { box: [number, number, number, number]; x: number; y: number }[] = []
   mounted = false
   onPick: ((i: number) => void) | null = null
 
@@ -77,8 +84,9 @@ export class GateOverlay {
     this.gate = gate
     this.gateIndex = index
     this.card = card
+    this.shoot = !card && gate?.answer === 'shoot'
     const p = document.createElement('div')
-    p.className = 'gate-panel' + (card ? ' gate-panel--card' : ' is-etched') + (gate ? '' : ' gate-panel--demo')
+    p.className = 'gate-panel' + (card ? ' gate-panel--card' : ' is-etched') + (gate ? '' : ' gate-panel--demo') + (this.shoot ? ' is-shoot' : '')
     p.innerHTML = `<h2 class="gate-q gate-top"><span class="gate-q__text"></span></h2>
       <p class="gate-msg gate-top" aria-live="polite"><span class="gate-msg__text"></span></p>
       <p class="gate-measure gate-top" aria-hidden="true"></p>
@@ -256,7 +264,9 @@ export class GateOverlay {
     const sy = Math.round(Math.min(H * R.sw, foot - bd / 2 - 12))
     // the drawing takes all the room between the top line and the keys: three fields on the columns (stacked and
     // tagged in portrait, where the columns are too narrow to draw in), or one large drawing in the middle
-    const figTop = q0 + lineH + 10, figH = Math.max(60, sy - bd / 2 - 14 - figTop)
+    // (shot drawings have no keys under them: the field runs down to the wall's foot, so they are larger to aim at)
+    const figTop = q0 + lineH + 10, figBot = this.shoot ? Math.min(H - ins.b - 14, foot - 14) : sy - bd / 2 - 14
+    const figH = Math.max(60, figBot - figTop)
     this.figRow.style.top = figTop + 'px'
     this.figRow.style.height = figH + 'px'
     const three = this.cells.length === 3
@@ -349,8 +359,41 @@ export class GateOverlay {
     // so labels made larger on a small screen keep their room
     this.fitOnce()
     this.fitOnce()
+    if (this.shoot) this.placeTargets()
     this.painter.invalidate()
   }
+  /** shooting the drawings: each answer button lies over its drawing (its lines and labels), and the same extent in
+   *  wall metres is where a ball must land to choose it */
+  private placeTargets(): void {
+    const m = this.etchMap, tris = this.wallTriangles()
+    this.areas = []
+    if (!m) return
+    this.figs.forEach((f, i) => {
+      const b = f.bounds(), sm = f.screenMap(), pad = 6
+      const x0 = sm.ox + (b.x - sm.cx) * sm.k - pad, y0 = sm.oy + (b.y - sm.cy) * sm.k - pad
+      const x1 = sm.ox + (b.x + b.w - sm.cx) * sm.k + pad, y1 = sm.oy + (b.y + b.h - sm.cy) * sm.k + pad
+      const sw = this.switches[i]
+      if (sw) { sw.style.left = x0 + 'px'; sw.style.top = y0 + 'px'; sw.style.width = x1 - x0 + 'px'; sw.style.height = y1 - y0 + 'px' }
+      const wx = [m.ax * x0 + m.bx, m.ax * x1 + m.bx], wy = [m.ay * y0 + m.by, m.ay * y1 + m.by]
+      const t = tris[i]
+      const ic = t ? incentre(t) : { x: (wx[0] + wx[1]) / 2, y: (wy[0] + wy[1]) / 2 }
+      this.areas.push({ box: [Math.min(...wx), Math.min(...wy), Math.max(...wx), Math.max(...wy)], x: ic.x, y: ic.y })
+    })
+  }
+  /** which drawing a ball landing at (x, y) on the wall chose (-1: none; between two, the one whose triangle is
+   *  nearer) */
+  figureAt(x: number, y: number): number {
+    let best = -1, bd = Infinity
+    this.areas.forEach((a, i) => {
+      const [x0, y0, x1, y1] = a.box
+      if (x < x0 || x > x1 || y < y0 || y > y1) return
+      const d = Math.hypot(x - a.x, y - a.y)
+      if (d < bd) { bd = d; best = i }
+    })
+    return best
+  }
+  /** the middle of drawing i's triangle on the wall (a keyboard or screen-reader answer aims there) */
+  targetOf(i: number): { x: number; y: number } | null { const a = this.areas[i]; return a ? { x: a.x, y: a.y } : null }
   private fitOnce(): void {
     const boxes = this.figs.map(f => f.bounds())
     if (boxes.length === 1) this.figs[0].setCrop(boxes[0])
@@ -454,7 +497,12 @@ export class GateOverlay {
     const b = this.switches[i]
     this.ruledOut.add(i)
     b.classList.add('is-wrong')
-    this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 0.94, duration: d(0.16), ease: EASE.OUT }))
+    const c = this.shoot ? this.cells[i] : null
+    // a shot drawing flickers with the shock and then stays dimmed where it is, ruled out
+    if (c) this.timelines.push(Motion.reduced ? gsap.to(c, { opacity: 0.4, duration: 0.2, ease: EASE.OUT })
+      : gsap.timeline().to(c, { opacity: 0.3, duration: 0.06, ease: EASE.OUT }).to(c, { opacity: 0.95, duration: 0.08, ease: EASE.OUT })
+        .to(c, { opacity: 0.35, duration: 0.07, ease: EASE.OUT }).to(c, { opacity: 0.9, duration: 0.08, ease: EASE.OUT }).to(c, { opacity: 0.4, duration: 0.45, ease: EASE.IN }, '+=0.15'))
+    else this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 0.94, duration: d(0.16), ease: EASE.OUT }))
   }
   /** a new attempt: the ruled-out keys stay amber; the top line changes with the next judgement */
   clearWrong(): void { /* the ruled-out keys stay amber */ }
@@ -463,7 +511,9 @@ export class GateOverlay {
     const b = this.switches[i]
     b.classList.add('is-right')
     this.switches.forEach((o, j) => o.classList.toggle('is-faded', j !== i))
-    this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 1.06, duration: d(0.22), ease: EASE.POP }))
+    // a shot drawing: the other drawings step back where they stand
+    if (this.shoot) this.cells.forEach((c, j) => { if (j !== i && !this.ruledOut.has(j)) this.timelines.push(gsap.to(c, { opacity: 0.55, duration: d(0.25), ease: EASE.OUT })) })
+    else this.timelines.push(gsap.fromTo(this.keys[i], { scale: 1 }, { scale: Motion.reduced ? 1 : 1.06, duration: d(0.22), ease: EASE.POP }))
   }
 
   // ---------- marks on the drawings ----------
@@ -593,6 +643,8 @@ export class GateOverlay {
     this.cells = []; this.texts = []; this.keys = []; this.switches = []; this.figs = []
     this.enabled = false
     this.ruledOut.clear()
+    this.shoot = false
+    this.areas = []
     this.mounted = false
     this.gate = null
     this.painter.detach()
@@ -620,6 +672,12 @@ export class GateOverlay {
   }
 }
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3()
+/** a triangle's incentre (the safest point inside it) */
+function incentre(t: [number, number][]): { x: number; y: number } {
+  const [A, B, C] = t
+  const a = Math.hypot(B[0] - C[0], B[1] - C[1]), b = Math.hypot(A[0] - C[0], A[1] - C[1]), c = Math.hypot(A[0] - B[0], A[1] - B[1]), p = a + b + c || 1
+  return { x: (a * A[0] + b * B[0] + c * C[0]) / p, y: (a * A[1] + b * B[1] + c * C[1]) / p }
+}
 /** the lowest edge of the HUD's facets and tools (CSS px; 0 when hidden) */
 function hudFoot(): number {
   let y = 0
