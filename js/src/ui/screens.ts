@@ -17,6 +17,8 @@ export class Screens {
   readonly resumeTap = $('resume-tap')
   private tls: gsap.core.Timeline[] = []
   private titleTl: gsap.core.Timeline | null = null
+  /** the Play key's crystal life while the title waits: a light sweep and two glints every few seconds */
+  private playIdle: gsap.core.Timeline | null = null
 
   // ---------- S01 ----------
   showTitle(): void {
@@ -32,6 +34,16 @@ export class Screens {
     tl.fromTo(this.play, { opacity: 0, y: r ? 0 : 10 }, { opacity: 1, y: 0, duration: d(0.4), ease: EASE.OUT, clearProps: 'transform,opacity' }, 0.55)
     this.tls.push(tl)
     this.titleTl = tl
+    // the key's crystal life: every few seconds a soft light sweep crosses it and two small glints wink (none with
+    // reduced motion)
+    this.playIdle?.kill(); this.playIdle = null
+    if (!r) {
+      const sparks = this.play.querySelectorAll('.play-spark')
+      const idle = gsap.timeline({ repeat: -1, repeatDelay: 3.2, delay: 1.6 })
+      idle.fromTo('#play-sheen', { xPercent: -130, opacity: 0.6 }, { xPercent: 330, opacity: 0.6, duration: 1.0, ease: 'power2.inOut' })
+      sparks.forEach((el, i) => idle.fromTo(el, { opacity: 0, scale: 0, rotation: 0 }, { keyframes: [{ opacity: 1, scale: 1, rotation: 45, duration: 0.28, ease: EASE.OUT }, { opacity: 0, scale: 0, rotation: 90, duration: 0.32, ease: EASE.IN }] }, 0.3 + i * 0.35))
+      this.playIdle = idle
+    }
     // keyboard-ready without a focus ring on load (the ring appears once the keyboard is used)
     this.play.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
   }
@@ -39,6 +51,8 @@ export class Screens {
     // the endless logo float stops with the title
     const tl = this.titleTl; this.titleTl = null
     tl?.kill()
+    this.playIdle?.kill(); this.playIdle = null
+    gsap.set(this.play.querySelectorAll('.play-spark'), { opacity: 0, scale: 0 })
     // the key presses in, light runs across its crystal (with the glass note), and the title lifts away
     if (!Motion.reduced) {
       const press = gsap.timeline()
@@ -135,7 +149,7 @@ export class Screens {
     starEls.forEach((el, i) => el.classList.toggle('is-on', i < o.stars))
     gsap.set(starRow, { opacity: 1 })
     gsap.set(starEls, { opacity: 0 })
-    gsap.set(segs, { opacity: 0.35 })
+    gsap.set(segs, { opacity: 0.55 })
     const r = Motion.reduced
     return new Promise(res => {
       const tl = gsap.timeline({ onComplete: () => res() })

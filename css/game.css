@@ -60,27 +60,28 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .logo__sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 22%; background: linear-gradient(100deg, rgba(241, 250, 255, 0) 0%, rgba(241, 250, 255, .75) 50%, rgba(241, 250, 255, 0) 100%); mix-blend-mode: overlay; transform: translateX(-140%) skewX(-18deg); opacity: 0; pointer-events: none; }
 .title__actions { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: auto; }
 .btn--play { min-height: 64px; min-width: 216px; padding: 0 40px; font-family: var(--display); font-size: 24px; letter-spacing: .06em; text-transform: uppercase; }
-/* Play and Play again: one round toy key with only the play mark (its name is read out from btnPlay / btnPlayAgain).
-   The scene is blue-violet, so the key takes its complement: a sun-yellow face warming to orange, the one warm thing
-   on the screen. Built like a toy, lit from the top: a deep navy-violet ink outline and base, a darker orange lip
-   along its foot, the face, a gloss highlight near the top and a deep navy play mark (about 11:1 on the face). No glow
-   rings */
-.btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 4px solid var(--play-ink); border-radius: 50%;
-  background: url('../assets/images/play-mark.svg') 55% 45% / 42% 42% no-repeat,
-    radial-gradient(56% 22% at 50% 17%, rgba(255, 255, 255, .8) 0%, rgba(255, 255, 255, .28) 62%, rgba(255, 255, 255, 0) 100%),
-    linear-gradient(180deg, #FFE66E 0%, #FFC634 46%, #FF9F1F 100%);
-  box-shadow: inset 0 -10px 0 #D9730F, inset 0 -13px 8px rgba(130, 50, 0, .22), inset 0 3px 0 rgba(255, 255, 255, .6), 0 7px 0 var(--play-ink), 0 14px 18px rgba(6, 6, 32, .55);
-  filter: none; --play-ink: #1B1747; }
-/* pressed, light runs across the key: a warm sheen clipped to its round face */
-.play-shine { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; pointer-events: none; }
+/* Play and Play again: one round key with only the play mark (art made with Figma AI, assets/images/play-button.webp;
+   its name is read out from btnPlay / btnPlayAgain). Neon pink-magenta, the title prism's own colour, so the hero and
+   the one action share it, and it stands far off the blue-violet scene: a smooth glossy disc with a deep magenta lip,
+   a navy outline and a bold white play mark; its crystal feel comes from light, not bumps (a sweep and two glints now
+   and then). No glow rings */
+.btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 10px 12px rgba(6, 4, 30, .6)); }
+/* pressed, light runs across the key: a sheen clipped to the key's own art (masked by it), so it never shows off it */
+.play-shine { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; pointer-events: none;
+  -webkit-mask: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; mask: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; }
 .play-sheen { position: absolute; top: -10%; bottom: -10%; left: 0; width: 46%; opacity: 0;
-  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 251, 232, .9) 50%, rgba(255, 255, 255, 0) 100%); transform: translateX(-130%) skewX(-16deg); }
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 240, 250, .85) 50%, rgba(255, 255, 255, 0) 100%); transform: translateX(-130%) skewX(-16deg); }
+/* its crystal life while the title waits (screens.ts): the sweep now and then, and two small four-point glints */
+.play-spark { position: absolute; width: 16%; height: 16%; margin: -8% 0 0 -8%; background: #FFFFFF; opacity: 0; transform: scale(0);
+  clip-path: polygon(50% 0%, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%, 0% 50%, 41% 41%); }
+.play-spark:nth-of-type(2) { left: 30%; top: 24%; }
+.play-spark:nth-of-type(3) { left: 76%; top: 40%; width: 11%; height: 11%; margin: -5.5% 0 0 -5.5%; }
 .btn--play-icon { position: relative; }
 @media (max-height: 460px) {
   .title { padding-top: calc(4vh + var(--safe-t)); padding-bottom: calc(5vh + var(--safe-b)); }
   .logo__word { font-size: clamp(34px, 7vw, 72px); }
   .btn--play { min-height: 56px; }
-  .btn--play-icon { width: 92px; height: 92px; border-width: 3.5px; }
+  .btn--play-icon { width: 92px; height: 92px; }
 }
 
 /* ---------- the progress facets (read by screen readers only; see hud.ts) ---------- */
@@ -94,14 +95,14 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .hud__centre { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .progress { display: flex; gap: 10px; padding: 4px 2px; }
 .progress .facet { width: 12px; height: 12px; }
-.runbar { width: 148px; height: 4px; border-radius: 2px; background: rgba(241, 250, 255, .18); overflow: hidden; opacity: 0; transition: opacity .25s ease-out; }
+.runbar { width: 168px; height: 6px; border-radius: 3px; background: rgba(241, 250, 255, .32); box-shadow: 0 0 0 1px rgba(4, 12, 28, .55); overflow: hidden; opacity: 0; transition: opacity .25s ease-out; }
 .runbar.is-on { opacity: 1; }
 .runbar i { display: block; height: 100%; background: var(--cyan); transform-origin: 0 50%; transform: scaleX(0); }
 .hud__tools { grid-column: 4; display: flex; gap: 10px; }
 /* the ball count: a chrome ball and the number (the disc shows 1-5 for the balls per tap) */
 .ammo { grid-column: 1; justify-self: start; position: relative; display: inline-flex; align-items: center; gap: 12px; pointer-events: none; transition: opacity .2s ease-out; }
-.ammo.is-dim { opacity: .55; }
-.ammo__disc { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid rgba(101, 232, 255, .65); background: radial-gradient(circle at 50% 40%, #1B3F66 0%, var(--graphite) 60%, #0B1A2E 100%); }
+.ammo.is-dim { opacity: .8; }
+.ammo__disc { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 2px solid rgba(101, 232, 255, .95); background: radial-gradient(circle at 50% 40%, #2C5F94 0%, #1A3D66 60%, #10294A 100%); }
 .ammo__disc i { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff 0 14%, #DCE8F2 26%, #8FA4BA 60%, #3C5068 100%); opacity: 0; transition: opacity .15s ease-out; }
 .ammo__disc i.is-on { opacity: 1; }
 .ammo__disc[data-n="1"] i:nth-child(1) { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
@@ -140,7 +141,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
   .hud__centre { grid-column: 1 / -1; grid-row: 2; }
   .hud::before { height: calc(130px + var(--safe-t)); }
 }
-.tool { pointer-events: auto; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; cursor: pointer; border-radius: 50%; border: 1.5px solid rgba(101, 232, 255, .7); background: rgba(20, 45, 71, .9); transition: transform .18s cubic-bezier(.34, 1.56, .64, 1); }
+.tool { pointer-events: auto; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; cursor: pointer; border-radius: 50%; border: 2px solid rgba(101, 232, 255, .95); background: rgba(30, 66, 104, .95); transition: transform .18s cubic-bezier(.34, 1.56, .64, 1); }
 .tool svg { width: 22px; height: 22px; fill: var(--white); }
 .tool:active { transform: scale(.94); transition-duration: 60ms; }
 
@@ -155,7 +156,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .boost__icon svg { width: 100%; height: 100%; fill: var(--white); }
 .boost__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .boost.is-active { border-color: var(--white); }
-.boost:disabled { opacity: .55; cursor: default; }
+.boost:disabled { opacity: .72; cursor: default; }
 
 /* voice captions (readable with the voice off): a band at the lower edge */
 .caption { position: fixed; left: 0; right: 0; bottom: 0; z-index: 27; padding: 30px calc(16px + var(--safe-r)) calc(var(--m) + var(--safe-b)) calc(16px + var(--safe-l)); text-align: center; background: linear-gradient(180deg, rgba(4, 12, 28, 0) 0%, rgba(4, 12, 28, .8) 50%, rgba(4, 12, 28, .92) 100%); color: var(--white); font-family: var(--ui); font-size: clamp(17px, 2.2vw, 21px); font-weight: 600; line-height: 1.4; opacity: 0; pointer-events: none; }
@@ -225,7 +226,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .final__title { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(32px, 5vw, 56px); letter-spacing: .12em; text-indent: .12em; text-transform: uppercase; color: var(--white); -webkit-text-stroke: .07em #06152E; paint-order: stroke fill; text-shadow: 0 .045em 0 #1C5FAE, 0 .09em 0 #0A2A55, 0 .14em .16em rgba(0, 4, 14, .75); opacity: 0; }
 .final__sub { margin: 0; font-family: var(--ui); font-weight: 600; font-size: clamp(17px, 2vw, 21px); color: var(--white); text-shadow: 0 1px 2px rgba(0, 4, 14, .85); opacity: 0; }
 .final__stars { display: flex; align-items: flex-end; gap: 16px; opacity: 0; }
-.final__stars i { position: relative; width: 52px; height: 52px; background: linear-gradient(180deg, rgba(178, 206, 240, .42), rgba(120, 152, 204, .28)); clip-path: polygon(50% 0%, 61.8% 35.4%, 100% 35.4%, 69.1% 57.3%, 80.9% 94.4%, 50% 72.4%, 19.1% 94.4%, 30.9% 57.3%, 0% 35.4%, 38.2% 35.4%); }
+.final__stars i { position: relative; width: 52px; height: 52px; background: linear-gradient(180deg, #7D98C6, #4F6896); clip-path: polygon(50% 0%, 61.8% 35.4%, 100% 35.4%, 69.1% 57.3%, 80.9% 94.4%, 50% 72.4%, 19.1% 94.4%, 30.9% 57.3%, 0% 35.4%, 38.2% 35.4%); }
 .final__stars i:nth-child(2) { width: 68px; height: 68px; margin-bottom: 10px; }
 .final__stars i.is-on { background: linear-gradient(160deg, #D9FFEE 0%, var(--mint) 45%, #2FBF8A 100%); }
 /* sparks thrown by a landing star (transform and opacity only) */
@@ -267,7 +268,7 @@ body:not(.is-booting) .loading { opacity: 0; pointer-events: none; }
 
 /* narration words light up as the voice reaches them (opacity and transform only) */
 .vw { display: inline-block; transform-origin: 0 75%; transition: opacity .18s ease-out, transform .28s cubic-bezier(.2, 1.6, .4, 1); }
-.vw.is-dim { opacity: .3; transform: translateY(.1em); }
+.vw.is-dim { opacity: .6; transform: translateY(.1em); }
 
 /* the hint hand (S03 and S04) */
 .ghost-hand { position: fixed; left: 0; top: 0; z-index: 35; width: 0; height: 0; pointer-events: none; }
