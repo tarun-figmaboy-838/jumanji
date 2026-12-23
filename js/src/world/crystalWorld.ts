@@ -21,12 +21,11 @@ export const PLAIN_CENTRE = { x: CX, z: CZ } as const
 /** the plain's haze (m from the lens: it starts, it is complete), the aurora's height (sine of its elevation) and its
  *  form (0 a soft ribbon, 1 a curtain from a lit hem): over the facility (the title, where the aurora is only glimpsed)
  *  and out over the city at the end (where it is seen whole). The haze is complete inside the lens's far plane */
-const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0, disc: 1 }, ENDING = { near: 520, far: 1380, aurora: 0.27, curtain: 1, disc: 0 }
-/** the light's direction: the title's low sun, and in the ending the hero prism hung in the sky where the sun was (its
- *  shafts fan out from the prism) */
+const TITLE = { near: 420, far: 1320, aurora: 0.42, curtain: 0, disc: 1, shafts: 1 }, ENDING = { near: 520, far: 1380, aurora: 0.27, curtain: 1, disc: 0, shafts: 0 }
+/** the light's direction: the title's low sun, and in the ending a soft glow low in the sky (no disc, no shafts) */
 const SUN_TITLE = new THREE.Vector3(-0.47, 0.09, -0.88).normalize()
-export const SUN_ENDING = new THREE.Vector3(-0.27, 0.12, -0.955).normalize()
-/** the ending's light (and the prism with it) for a screen shape: low on the left on a wide screen, nearer the middle
+const SUN_ENDING = new THREE.Vector3(-0.27, 0.12, -0.955).normalize()
+/** the ending's light for a screen shape: low on the left on a wide screen, nearer the middle
  *  on a tall one so it stays inside a phone's narrow view */
 export function endingSun(aspect: number, out = new THREE.Vector3()): THREE.Vector3 {
   const k = Math.min(1, Math.max(0, (aspect - 0.6) / 0.6))
@@ -36,7 +35,7 @@ export function endingSun(aspect: number, out = new THREE.Vector3()): THREE.Vect
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uZen, uMid, uHor, uBand, uHaze, uSunCol, uAurA, uAurB;
 uniform vec3 uSun;
-uniform float uSunDisc;
+uniform float uSunDisc, uShafts;
 uniform float uTime, uAurH, uAurC;
 vec3 skyCol(vec3 d, float detail) {
   float h = d.y, up = max(h, 0.0);
@@ -56,7 +55,7 @@ vec3 skyCol(vec3 d, float detail) {
     float k = a * 9.0 / 6.2831853;
     float id = floor(k), f = fract(k);
     float on = step(0.55, fract(sin(id * 91.7) * 43758.5)) * smoothstep(0.0, 0.08, f) * smoothstep(0.42, 0.3, f);
-    c += mix(uBand, uSunCol, 0.5) * on * pow(s, 4.0) * 0.16 * smoothstep(-0.01, 0.06, h);
+    c += mix(uBand, uSunCol, 0.5) * on * pow(s, 4.0) * 0.16 * smoothstep(-0.01, 0.06, h) * uShafts;
     // a faint aurora ribbon high in the sky: teal below, violet above, fine vertical streaks
     float az = atan(d.x, d.z);
     float e0 = uAurH + 0.07 * sin(az * 2.0 + uTime * 0.05) + 0.035 * sin(az * 5.0 - uTime * 0.08);
@@ -143,7 +142,7 @@ export class CrystalWorld {
     this.uniforms = {
       uZen: C('#070E40'), uMid: C('#1A2A8C'), uHor: C('#3552CC'), uBand: C('#4FD2FF'), uHaze: C('#1D2878'),
       uSunCol: C('#E9F7FF'), uAurA: C('#3FF0D8'), uAurB: C('#9A7BFF'),
-      uSun: { value: SUN_TITLE.clone() }, uSunDisc: { value: 1 },
+      uSun: { value: SUN_TITLE.clone() }, uSunDisc: { value: 1 }, uShafts: { value: 1 },
       uTime: { value: 0 }, uNear: { value: TITLE.near }, uFar: { value: TITLE.far }, uAurH: { value: TITLE.aurora }, uAurC: { value: TITLE.curtain },
     }
     // ---- the sky
@@ -236,7 +235,7 @@ export class CrystalWorld {
     const v = on ? ENDING : TITLE
     this.uniforms.uNear.value = v.near; this.uniforms.uFar.value = v.far
     this.uniforms.uAurH.value = v.aurora; this.uniforms.uAurC.value = v.curtain
-    this.uniforms.uSunDisc.value = v.disc
+    this.uniforms.uSunDisc.value = v.disc; this.uniforms.uShafts.value = v.shafts
     this.uniforms.uSun.value.copy(on ? SUN_ENDING : SUN_TITLE)
   }
   /** the ending's light moves with the screen's shape (endingSun) */

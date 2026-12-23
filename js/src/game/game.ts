@@ -1446,7 +1446,7 @@ export class Game implements InputTarget {
     // the rush of air as the drone bursts out of the mouth
     await this.until(() => this.finaleT >= E.tMouth - 0.9); if (g !== this.gen) return
     this.music.rollWind(2.8, 0.9)
-    // out in the open: the hero prism hangs in the sky over the city (js/src/world/exitCity.ts); a chord as the light
+    // out in the open, inside the crystal city (js/src/world/exitCity.ts): a chord as the light
     // settles, and the result once the drone comes to rest (no prize to break)
     await this.until(() => this.finaleT >= E.tMouth + 0.3); if (g !== this.gen) return
     this.music.finaleChord()
