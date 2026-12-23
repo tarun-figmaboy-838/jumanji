@@ -25,10 +25,9 @@ export class Screens {
     const r = Motion.reduced
     const tl = gsap.timeline()
     tl.fromTo(this.title, { opacity: 0 }, { opacity: 1, duration: d(0.3), ease: EASE.OUT })
-    // the wordmark settles in, one light sweep crosses it, the line and the Play button follow
+    // the wordmark settles in, one light sweep crosses it, the Play button follows
     tl.fromTo('#title-logo', { opacity: 0, y: r ? 0 : 14 }, { opacity: 1, y: 0, duration: d(0.6), ease: EASE.OUT }, 0.05)
     if (!r) tl.fromTo('#title-sweep', { xPercent: -140, opacity: 0 }, { xPercent: 560, opacity: 1, duration: 1.1, ease: 'power2.inOut', onComplete: () => { gsap.set('#title-sweep', { opacity: 0 }) } }, 0.45)
-    tl.fromTo('#title-sub', { opacity: 0, y: r ? 0 : 8 }, { opacity: 1, y: 0, duration: d(0.4), ease: EASE.OUT }, 0.35)
     tl.fromTo(this.play, { opacity: 0, y: r ? 0 : 10 }, { opacity: 1, y: 0, duration: d(0.4), ease: EASE.OUT, clearProps: 'transform,opacity' }, 0.55)
     this.tls.push(tl)
     this.titleTl = tl

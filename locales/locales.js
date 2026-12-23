@@ -117,7 +117,6 @@ window.I18N_DATA = {
   "fbAmazing": "Amazing work!",
   "fbGreatJob": "Great job!",
   "tunnelCleared": "Tunnel cleared",
-  "titleSub": "A triangle tunnel challenge",
   "gateCounter": "Gate {n} / {total}",
   "runCounter": "Run {n} / {total}",
   "runHint": "Tap the glass before you reach it.",

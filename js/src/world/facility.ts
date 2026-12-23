@@ -11,6 +11,7 @@ import { TUNNEL_HALF_W, TUNNEL_H } from '../core/route.ts'
 import type { Materials } from './materials.ts'
 import { COL } from './palette.ts'
 import { box, merge, paint, profile } from './tunnel.ts'
+import { prismGeometry } from './shapes.ts'
 
 const FLOOR_Y = -0.4
 /** the proxy route: entrance straight along -z, then four rows joined by U-turns */
@@ -251,22 +252,24 @@ export class Facility {
     const monoMesh = new THREE.Mesh(merge(mono), monoMat)
     monoMesh.renderOrder = 5
     this.near.add(monoMesh)
-    // ---- the title prism: a large crystal suspended high over the network on two cables
+    // ---- the title prism: a large solid crystal suspended high over the network
     // a triangular crystal, its end face toward the first frame of the flight (the game turns the group to face it),
-    // tilted to show its depth and turning slowly in the inner group
-    const pg = new THREE.CylinderGeometry(7.5, 7.5, 9, 3, 1).rotateX(-Math.PI / 2)
-    const pMat = mats.std({ color: '#BFEFFF', roughness: 0.04, metalness: 0.25, transparent: true, opacity: 0.6, emissive: new THREE.Color('#2B6FC0'), emissiveIntensity: 1.0, envMapIntensity: 2.6, flatShading: true, depthWrite: false })
-    const inner = new THREE.Mesh(pg.clone().scale(0.55, 0.55, 0.7), new THREE.MeshBasicMaterial({ color: '#65E8FF', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }))
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg), new THREE.LineBasicMaterial({ color: '#E6FCFF', fog: true }))
-    this.prismSpin.add(inner, new THREE.Mesh(pg, pMat), edges)
+    // opaque and faceted: every edge is bevelled so it catches the light as the crystal turns full circle (update)
+    const outline: number[] = []
+    for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + (i * 2 * Math.PI) / 3; outline.push(Math.cos(a) * 7.5, Math.sin(a) * 7.5) }
+    const pg = prismGeometry(outline, 9, 0.9)
+    const pMat = mats.std({ color: '#B4F1FF', roughness: 0.03, metalness: 0.65, emissive: new THREE.Color('#1A4FA0'), emissiveIntensity: 0.4, envMapIntensity: 3.4, flatShading: true })
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg, 20), new THREE.LineBasicMaterial({ color: '#E6FCFF', fog: true }))
+    this.prismSpin.add(new THREE.Mesh(pg, pMat), edges)
     this.prism.add(this.prismSpin)
     this.prism.position.set(-62, 182, -96)
     g.add(this.prism)
     this.disposables.push(pMat)
   }
 
-  /** slow motion while the hall is on screen: spinning rings, light pulses along the paths, the prism's turn */
-  update(dt: number): void {
+  /** slow motion while the hall is on screen: spinning rings, light pulses along the paths, the prism's turn
+   *  (a full circle every 10 s about its tilted vertical axis; held still with reduced motion) */
+  update(dt: number, reduced = false): void {
     this.time += dt
     for (const s of this.spinners) s.rotation.y += dt * 0.25
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3()
@@ -284,7 +287,7 @@ export class Facility {
       }
       P.m.instanceMatrix.needsUpdate = true
     }
-    this.prismSpin.rotation.set(0.2 + Math.sin(this.time * 0.3) * 0.03, -0.34 + Math.sin(this.time * 0.14) * 0.12, 0)
+    this.prismSpin.rotation.set(0.22, -0.34 + (reduced ? 0 : (this.time * Math.PI * 2) / 10), 0)
   }
   dispose(): void { for (const d of this.disposables) d.dispose() }
 }

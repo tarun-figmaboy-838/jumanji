@@ -1333,7 +1333,7 @@ export class Game implements InputTarget {
     const inTunnel = p.z < -3 && Math.abs(p.x) < TUNNEL_HALF_W + 1 && p.y < TUNNEL_H + 0.5
     const outside = (this.phase === 'title' || this.phase === 'intro') && !inTunnel
     this.facility.group.visible = outside
-    if (outside) this.facility.update(dt)
+    if (outside) this.facility.update(dt, Motion.reduced)
     const aerial = (this.phase === 'title' || this.phase === 'intro') && this.env.hall > 0.3
     const s = Math.max(0, -cam.position.z)
     this.tunnel.limit(aerial ? 56 : s + DRAW_AHEAD + 30)
