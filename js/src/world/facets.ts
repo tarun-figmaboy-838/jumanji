@@ -61,8 +61,9 @@ let wallTex: THREE.CanvasTexture | null = null
 /** the gate walls' crystal: soft irregular cells (mostly five and six sided, never triangles, so nothing competes with
  *  a triangle drawn on the wall), each a calm flat shade tilted a little toward the light, with no seam lines; shared by
  *  every wall, never disposed */
-export function wallFacets(): THREE.CanvasTexture {
+export function wallFacets(): THREE.Texture {
   if (wallTex) return wallTex
+  if (typeof document === 'undefined') return new THREE.Texture() // headless (the Node tests): no canvas
   const N = 256, C = 26
   let seed = 41
   const rnd = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
