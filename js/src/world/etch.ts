@@ -167,8 +167,6 @@ export class Etch {
       this.uniforms['uEtchIds' + i].value = L.ids
     }
   }
-  /** an empty layer (nothing engraved there) */
-  blank(i: number): void { this.layers[i].rect.set(0, 0, 0, 0) }
 
   /** one element's look: its colour (0..1), opacity and how far its stroke has drawn (0..1). under: the element a
    *  mark was copied from (where the mark is hidden or not drawn yet, the part under it shows), or -1. style: 0 a cut

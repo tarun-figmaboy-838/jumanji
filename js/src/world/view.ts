@@ -142,10 +142,6 @@ export class View {
     const t = Math.abs(dz) < 1e-9 ? 0 : (planeZ - o.z) / dz
     return out.set(o.x + (_v.x - o.x) * t, o.y + (_v.y - o.y) * t, planeZ)
   }
-  /** pixels per metre at a distance d in front of the camera */
-  pxPerMetre(d: number): number {
-    return this.height / (2 * d * Math.tan((this.camera.fov * DEG) / 2))
-  }
 
   /** roots waiting to be warmed: uploaded to the GPU ahead of time, one per frame */
   private warm: THREE.Object3D[] = []

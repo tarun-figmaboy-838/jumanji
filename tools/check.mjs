@@ -124,7 +124,7 @@ for (const level of runs) {
 // a player who takes every crystal ends rich; one who takes none still starts every run with the floor
 assert(ideal.balls > 200)
 assert.equal(noRefill.balls, e.runStartFloor - runs[runs.length - 1].cleanHits)
-for (const file of ['kite', 'twin', 'star', 'reward']) {
+for (const file of ['kite', 'twin', 'star']) {
   const bin = read('assets/models/' + file + '.glb')
   assert.equal(bin.readUInt32LE(0), 0x46546c67)
   assert.equal(bin.readUInt32LE(4), 2)

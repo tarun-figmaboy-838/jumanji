@@ -101,16 +101,14 @@ test('the way out: through Gate 8, out of the mouth, to rest outside; smooth and
   }
   assert(E.v <= EXIT_V && E.v > R.finalV)
 })
-test('the way out: the drone settles level and still, its nose tipped down to the city; the prize hangs ahead of it in the open', () => {
+test('the way out: the drone settles level and still, its nose tipped down to the city', () => {
   const E = new Ending(R, mouthOf(R))
   const a = E.pose(-0.1), b = E.pose(E.tRest), c = E.pose(E.tRest + 5)
   assert(a.lift === 0 && a.pitch === 0 && a.roll === 0, 'level inside the tunnel')
   assert(b.pitch < 0 && Math.abs(b.roll) < 1e-9 && b.lift > 0, 'settled: nose down, no bank')
   near(c.s, b.s); near(c.pitch, b.pitch)
   near(EYE + b.lift, E.restY)
-  assert(E.prizeS > E.restS + 5 && E.prizeS > E.mouthS, 'the prize is out in the open, ahead')
-  // on the settled line of sight (within a few degrees)
-  assert(Math.abs(Math.atan2(E.prizeY - E.restY, E.prizeS - E.restS) - E.restPitch) < 0.08)
+  assert(E.restS > E.mouthS + 5, 'it rests out in the open, past the mouth')
 })
 test('the way out: the light floods in at the mouth and settles; the air opens over the last stretch', () => {
   const E = new Ending(R, mouthOf(R))

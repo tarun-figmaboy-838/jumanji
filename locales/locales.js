@@ -165,7 +165,6 @@ window.I18N_DATA = {
   "gateCounter": "Gate {n} / {total}",
   "runCounter": "Run {n} / {total}",
   "runHint": "Tap the glass before you reach it.",
-  "gateHint": "Hit the button below the correct answer.",
   "g1Work": "5 cm = 5 cm = 5 cm",
   "g2Work": "50° = 50°",
   "g3Work": "B is opposite the right angle.",
@@ -178,9 +177,6 @@ window.I18N_DATA = {
   "g8Work2": "x = √144 = 12 cm",
   "starsLabel": "{n} of 3 stars",
   "ballsKept": "Balls kept: {n}",
-  "firstTryLabel": "Right first time: {n} of 8",
-  "wrongMark": "Not this one",
-  "rightMark": "Correct",
-  "pauseCorner": "Pause"
+  "firstTryLabel": "Right first time: {n} of 8"
  }
 };

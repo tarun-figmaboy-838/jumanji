@@ -3,7 +3,7 @@
 // the crystals and the finale's prism are models.
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
-export const MODEL_NAMES = ['kite', 'twin', 'star', 'reward'] as const
+export const MODEL_NAMES = ['kite', 'twin', 'star'] as const
 export type ModelName = (typeof MODEL_NAMES)[number]
 export type Kit = Record<ModelName, GLTF>
 

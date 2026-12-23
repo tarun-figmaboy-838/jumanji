@@ -35,7 +35,6 @@ import { Breach, ccw, incircle, type Tri } from '../world/breach.ts'
 import { BallZap } from '../world/zap.ts'
 import { HitSparks } from '../world/sparks.ts'
 import { BallView } from '../world/balls.ts'
-import { Reward } from '../world/reward.ts'
 import { Hud } from '../ui/hud.ts'
 import { GateOverlay } from '../ui/gateOverlay.ts'
 import { Screens } from '../ui/screens.ts'
@@ -122,7 +121,6 @@ export class Game implements InputTarget {
   private warm: Target[] = []
   private warmLast = -9
   readonly runs: RunWorld[] = []
-  private reward: Reward
   private shatter: Shatter
   /** the gates' breach: glass, the electric blast, the burst and the opening's lining */
   private breach: Breach
@@ -216,7 +214,7 @@ export class Game implements InputTarget {
   private pace = 1
   /** crystals taken this game (the finale's report) */
   private crystalsGot = 0
-  /** the finale's climax: hits on the prize so far (-1: not armed), and when the last one landed (finale time) */
+  /** gates answered right first time in a row (the right-answer chime climbs with it) */
   private rightRun = 0
   /** the wall being read: its cells light toward `light`, its lines glow toward `done` */
   private lit: { wall: GateWall; light: number; done: number } | null = null
@@ -341,8 +339,6 @@ export class Game implements InputTarget {
       const m = t.unit.material.uniforms
       m.uTint.value.copy(JEWELS[(i + 1) % JEWELS.length]); m.uRim.value.set('#F6FCFF'); m.uAlpha.value = 0.9; m.uHex.value = 1
     })
-    this.reward = new Reward(kit.reward, this.mats, this.ending.prizeS, this.ending.prizeY, glowTexture())
-    this.reward.attach(scene)
     this.shatter = new Shatter(scene, this.mats)
     this.breach = new Breach(this.mats)
     this.zap = new BallZap(this.mats)
@@ -447,7 +443,6 @@ export class Game implements InputTarget {
     this.demoGate.cancel(); this.demoGate.setClosed()
     for (const g of this.gates) { g.cancel(); g.setClosed() }
     for (const r of this.runs) this.resetRun(r)
-    this.reward.reset()
     this.closeExit()
     this.lit = null
     this.view.gateBlend = 0
@@ -1426,8 +1421,7 @@ export class Game implements InputTarget {
 
   // ======================================================================== S20
   /** through the last threshold, down the tunnel's last stretch toward the light, out of its mouth into the open air
-   *  high over the crystal city (js/src/core/ending.ts): the prize grows ahead as the drone glides to rest, the eight
-   *  facets fly into it, and the climax is the player's */
+   *  inside the crystal city (js/src/core/ending.ts), gliding to rest on its avenue; then the result */
   private async finale(g: number): Promise<void> {
     const R = this.route, E = this.ending
     this.phase = 'finale'
@@ -2117,7 +2111,6 @@ export class Game implements InputTarget {
     this.entrance.group.visible = s < this.entrance.s + 3
     this.practice.group.visible = !aerial && this.practice.unit.visual.visible && this.route.practicePaneS > s - 8
     for (const o of this.warm) o.group.visible = !aerial && o.unit.visual.visible && o.s > s - 8
-    this.reward.group.visible = this.reward.group.visible && !aerial
     // the way out: once Gate 8 is solved the tunnel's mouth is open to the sky and the crystal city outside is drawn
     // (the world lent by the facility); the air opens over 1.2 s (behind the closed wall), the sky's light pours in
     // over the last stretch, and the light floods in at the mouth like an eye adjusting
@@ -2165,7 +2158,6 @@ export class Game implements InputTarget {
       }
     }
     this.shatter.update(dt, cam.position.z, this.view.height * this.view.dpr / (2 * Math.tan((cam.fov * Math.PI) / 360)))
-    this.reward.update(dt, Motion.reduced)
     {
       const k = this.phase === 'run' || this.phase === 'fail' ? this.runIdx : -1
       this.chambers.update(k, this.runTPrev + (this.runT - this.runTPrev) * this.alpha, this.waits.t, this.comfort)
@@ -2262,20 +2254,6 @@ export class Game implements InputTarget {
   screenOf(x: number, y: number, z: number): { x: number; y: number; front: boolean } { const p = this.view.project(new THREE.Vector3(x, y, z)); return { x: p.x, y: p.y, front: p.front } }
 }
 
-function glowTexture(): THREE.Texture {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const g = c.getContext('2d')!
-  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128)
-  grd.addColorStop(0, 'rgba(255,255,255,1)')
-  grd.addColorStop(0.3, 'rgba(180,240,255,0.5)')
-  grd.addColorStop(1, 'rgba(101,232,255,0)')
-  g.fillStyle = grd
-  g.fillRect(0, 0, 256, 256)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _lastCam = new THREE.Vector3()
 /** the aim's look-ahead box (written by Obstacle.boxAt) */
 const _lead = {} as Box

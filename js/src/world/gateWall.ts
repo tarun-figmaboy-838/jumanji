@@ -621,12 +621,6 @@ export class GateWall {
   get light(): number { return this.faceMat.uniforms.uLight.value }
   /** the latches engage as the drone comes to rest (a small, quick movement) */
   lock(): void { this.latchTarget = 1 }
-  /** stand the wall at course distance s (a bonus wall is set up in front of the drone wherever it stopped) */
-  placeAt(s: number): void {
-    this.s = s
-    this.group.position.z = -s
-    this.slabSolid.cz = -s
-  }
 
   setClosed(): void {
     this.phase = 'closed'; this.phaseT = 0; this.progress = 0; this.latchIn = 1; this.latchTarget = 1

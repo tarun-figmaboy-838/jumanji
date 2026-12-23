@@ -1,7 +1,6 @@
 // The way out (S20): after Gate 8 the drone launches through the last threshold, picks up speed down the tunnel's last
 // stretch toward the light, bursts out of the tunnel's mouth into the open air high over the crystal city, and glides
-// to rest out there, rising a little and tipping its nose down so the city spreads below. The prize hangs in the open
-// ahead of it. Pure maths with no engine imports (the Node tests use the same numbers); every place comes from the
+// to rest out there, rising a little and tipping its nose down so the city spreads below. Pure maths with no engine imports (the Node tests use the same numbers); every place comes from the
 // route (the last gate, the threshold speed) and the tunnel's mouth, so it follows any change to the course.
 //
 // Finale time t: t = 0 as the camera crosses Gate 8's plane at the threshold speed v0 (the launch before it is the
@@ -19,9 +18,6 @@ export const EXIT_BANK = 0.045
 export const EXIT_V = 13
 export const EXIT_ACCEL = 1.3
 export const EXIT_BRAKE = 2.7
-/** the prize: this far ahead of the resting drone along its settled line of sight (m), a touch above it (rad) */
-export const PRIZE_D = 8.8
-export const PRIZE_UP = 0.03
 /** the light flooding in at the mouth: the exposure's lift at its peak (full motion, reduced motion), how long it
  *  builds before the mouth and how long the eye takes to settle after it (s) */
 export const FLOOD = { peak: 0.55, reduced: 0.18, build: 0.9, settle: 1.7 }
@@ -42,8 +38,6 @@ export class Ending {
   readonly restS: number; readonly tRest: number; readonly tMouth: number
   /** the resting eye: height and pitch (nose down) */
   readonly restY: number; readonly restPitch: number
-  /** the prize's centre (distance along the course, height) */
-  readonly prizeS: number; readonly prizeY: number
 
   constructor(route: RouteLayout, mouthS: number) {
     this.g8 = route.gateS[7]
@@ -63,9 +57,6 @@ export class Ending {
     this.tMouth = (lo + hi) / 2
     this.restY = EYE + RISE_M
     this.restPitch = -DIP
-    const look = this.restPitch + PRIZE_UP
-    this.prizeS = this.restS + PRIZE_D * Math.cos(look)
-    this.prizeY = this.restY + PRIZE_D * Math.sin(look)
   }
 
   /** the course distance t seconds after Gate 8's plane (t >= 0) */

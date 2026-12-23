@@ -124,21 +124,13 @@ export class Hud {
       gsap.to(this.hintEl, { opacity: 0, duration: d(0.2), ease: EASE.IN, onComplete: () => { this.hintEl.hidden = true } })
     }
   }
-  get instructing(): boolean { return this.hintKey !== '' }
   progressVisible(on: boolean): void { this.progress.style.visibility = on ? '' : 'hidden'; if (on) for (const f of this.facets) gsap.set(f, { opacity: 1, scale: 1 }) }
-  /** S20: facet i leaves the display for the prize */
-  facetFlown(i: number, delay: number): void { gsap.to(this.facets[i], { opacity: 0, scale: 1.6, duration: d(0.18), delay: d(delay), ease: EASE.IN }) }
   setProgress(mask: number): void {
     let n = 0
     this.facets.forEach((f, i) => { const on = !!(mask & (1 << i)); f.classList.toggle('is-on', on); if (on) n++ })
     this.progress.setAttribute('aria-label', T('progressLabel', { n, total: 8 }))
   }
   lightFacet(i: number): void { const f = this.facets[i]; if (f) { f.classList.add('is-on'); pulse(f, 1.5) } }
-  /** screen centre of progress facet i (S02 fold, S20 flight) */
-  facetPoint(i: number): { x: number; y: number } {
-    const r = this.facets[i].getBoundingClientRect()
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-  }
 
   private runK = -1
   runBar(on: boolean, k = 0): void {

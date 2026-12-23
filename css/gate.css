@@ -14,7 +14,6 @@
 .gate-panel { position: absolute; inset: 0; color: var(--white); font-family: var(--ui); opacity: 0; }
 .gate-panel > * { position: absolute; margin: 0; }
 
-.gate-counter { left: 50%; transform: translateX(-50%); font-family: var(--display); font-weight: 500; font-size: clamp(16px, 2.2vh, 20px); letter-spacing: .16em; color: #BFEFFF; text-shadow: var(--shade); white-space: nowrap; }
 
 /* ---------- colour roles on the blue crystal (hue about 212). One meaning per colour, everywhere:
    structure     pale cyan     #BDF2FF  the drawing's edges and tick marks, the readout's corner brackets (cyan #7FE6FF)
@@ -108,7 +107,6 @@ html.reduce-motion .switch { transition: none; }
 .dg-mark.is-hint { color: var(--amber); }
 .dg-mark.is-ok { color: var(--mint); }
 .dg-mark.dg-text.is-ok { color: var(--mint); }
-.dg-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--mint); }
 
 /* ---------- the bonus panel: a bonus question on a solid crystal card over the dimmed run (no wall). The card is
    the frame only (cyan corner brackets, like the run report); js/src/ui/gateOverlay.ts lays the question, its drawing

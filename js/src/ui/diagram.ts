@@ -37,8 +37,6 @@ function outlineOf(def: Def): Pt[] | null {
   const A = edge('ab'), B = edge('bc'), C = edge('ca')
   return A && B && C ? [A.a, B.a, C.a] : null
 }
-/** the triangle of a diagram by id (for the door's pattern) */
-export const diagramOutline = (id: string): Pt[] | null => (DEFS[id] ? outlineOf(DEFS[id]) : null)
 
 /** a quarter turn clockwise as seen (y down) inside the box [x, y, w, h]: a wide drawing stood upright for a tall
  *  screen. The new box is [x, y, h, w]; angles turn by 90 degrees; labels stay upright (they are placed by rule) */
@@ -344,8 +342,6 @@ export class Diagram {
     const r = this.el.getBoundingClientRect()
     return { ox: r.left, oy: r.top, cx: this.crop.x, cy: this.crop.y, k: this.k }
   }
-  /** a design point in px from the stage's own top-left corner (as laid out: no transforms) */
-  toStage(x: number, y: number): Pt { return [(x - this.crop.x) * this.k, (y - this.crop.y) * this.k] }
 
   /** the parts with this name (index picks one, in data order) */
   prims(part: string, index?: number): Prim[] {

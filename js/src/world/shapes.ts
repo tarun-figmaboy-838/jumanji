@@ -82,16 +82,4 @@ export function edgeSpan(pts: number[], top: boolean): [number, number] {
   return [x0, x1]
 }
 
-/** flat strips (thin quads at z) along segments [x0, y0, x1, y1], merged into one geometry */
-export function stripGeometry(segs: number[][], w: number, z: number): THREE.BufferGeometry {
-  const pos: number[] = []
-  for (const [ax, ay, bx, by] of segs) {
-    const l = Math.hypot(bx - ax, by - ay) || 1, nx = (-(by - ay) / l) * w / 2, ny = ((bx - ax) / l) * w / 2
-    pos.push(ax - nx, ay - ny, z, bx - nx, by - ny, z, bx + nx, by + ny, z, ax - nx, ay - ny, z, bx + nx, by + ny, z, ax + nx, ay + ny, z)
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.computeVertexNormals()
-  return g
-}
 
