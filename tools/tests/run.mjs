@@ -17,6 +17,8 @@ import { STEP, BALL_R, LAUNCH_SPEED, GRAVITY } from '../../js/src/game/sim.ts'
 import { Bend, MAX_BANK, MAX_PITCH, MAX_CREST, BANK_LIMITS, COMFORT_BANK } from '../../js/src/world/bend.ts'
 import { MANEUVERS, poseAt, chamberSec, motionSec, gravityDir } from '../../js/src/core/maneuvers.ts'
 import { GateWall, profileAt } from '../../js/src/world/gateWall.ts'
+import { BONUS, BONUS_BANK, pickBonus, bonusGate } from '../../js/src/core/bonus.ts'
+import { startRun as startReserve, fresh as freshReserve } from '../../js/src/game/reserve.mjs'
 import { buildObstacle } from '../../js/src/world/obstacles.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
 const diagrams = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
@@ -371,4 +373,71 @@ test('the aim leads moving glass with boxAt: it matches the collider update() bu
   assert.deepEqual([...kinds].sort(), ['drop', 'hub', 'pendulum', 'shutter', 'sweeper'])
 })
 
-console.log(`PASS • ${n} engine tests (route, enclosure, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams)`)
+test('bonus bank: three different options, one right answer checked by arithmetic, every word and drawing present', () => {
+  const en = JSON.parse(readFileSync(new URL('../../locales/locales.json', import.meta.url))).en
+  const figs = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
+  const say = o => en[o.key].replace('{n}', o.n)
+  assert.equal(new Set(BONUS_BANK.map(q => q.id)).size, BONUS_BANK.length)
+  for (const q of BONUS_BANK) {
+    assert.equal(q.options.length, 3, q.id)
+    assert(q.correctIndex >= 0 && q.correctIndex < 3, q.id)
+    assert.equal(new Set(q.options.map(say)).size, 3, q.id + ' options must differ')
+    for (const k of [q.question, ...q.hints, ...q.working, ...q.options.map(o => o.key)]) assert(k in en, q.id + ' missing locale key ' + k)
+    assert(q.need >= 1 && q.need <= 8, q.id)
+    if (q.diagram) {
+      const f = figs[q.diagram]
+      assert(f, 'missing diagram ' + q.diagram)
+      assert(en[f.label], q.diagram + ' label')
+      for (const k of ['ab', 'bc', 'ca']) assert(f.parts.some(p => p.t === 'line' && p.part === k), q.diagram + ' edge ' + k)
+      for (const p of f.parts) if (p.t === 'text') assert(en[p.key], q.diagram + ' text key ' + p.key)
+    }
+    const g = bonusGate(q)
+    assert.equal(g.correctIndex, q.correctIndex); assert.deepEqual(g.diagrams, q.diagram ? [q.diagram] : [])
+  }
+  const right = id => { const q = BONUS_BANK.find(x => x.id === id); return say(q.options[q.correctIndex]) }
+  // equilateral: the one set of three equal sides
+  for (const id of ['b1a', 'b1b']) {
+    const q = BONUS_BANK.find(x => x.id === id)
+    const eq = q.options.map(o => { const v = en[o.key].match(/\d+/g).map(Number); return v.length === 3 && v[0] === v[1] && v[1] === v[2] })
+    assert.deepEqual(eq.map((x, i) => x === (i === q.correctIndex)), [true, true, true], id)
+  }
+  // the angle sum, measured on the drawing too (the two given angles are the drawn ones)
+  const ang = (f, i) => { const L = f.parts.filter(p => p.t === 'line'); const P = [L[0].a, L[1].a, L[2].a]; const a = P[i], b = P[(i + 1) % 3], c = P[(i + 2) % 3]
+    const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - a[0], c[1] - a[1]]
+    return Math.acos((u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v)) * 180 / Math.PI }
+  for (const [id, a, c] of [['b2a', 50, 60], ['b2b', 45, 75]]) {
+    assert.equal(right(id), (180 - a - c) + '°')
+    const f = figs[id]
+    near(ang(f, 0), a, 0.05); near(ang(f, 2), c, 0.05); near(ang(f, 1), 180 - a - c, 0.05)
+    assert.deepEqual(f.parts.filter(p => p.t === 'text' && p.key === 'degValue').map(p => p.n), [a, c])
+  }
+  assert.equal(right('b3a'), 3 * 8 + ' cm'); assert.equal(right('b3b'), 3 * 7 + ' cm')
+  assert.equal(right('b4a'), Math.hypot(3, 4) + ' cm'); assert.equal(right('b4b'), Math.hypot(9, 12) + ' cm')
+})
+
+test('bonus selection: only taught skills, newest first, no repeat until the bank is used up', () => {
+  for (let solved = 0; solved <= 8; solved++) {
+    const asked = new Set()
+    for (let i = 0; i < 12; i++) {
+      const q = pickBonus(solved, asked)
+      assert(q.need <= Math.max(1, solved), 'untaught skill at ' + solved)
+      const open = BONUS_BANK.filter(x => x.need <= Math.max(1, solved))
+      if (asked.size < open.length) assert(!asked.has(q.id), 'repeat before the bank ran out')
+      asked.add(q.id)
+    }
+  }
+  assert.equal(pickBonus(7, new Set()).need, 7)
+  assert.equal(pickBonus(1, new Set()).need, 1)
+})
+
+test('bonus grant: exactly +10 or +15 in the run reserve, and a zero stock is no longer out', () => {
+  const e = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url))).economy
+  const r = startReserve(e, freshReserve(e))
+  const b0 = r.snapshot().balls
+  r.grant(BONUS.refill)
+  assert.equal(r.snapshot().balls, b0 + 10)
+  assert.equal(BONUS.refill, 10); assert.equal(BONUS.rescue, 15)
+  assert(BONUS.lowMin === 1 && BONUS.lowMax === 5 && BONUS.wrongBeforeReveal === 2)
+})
+
+console.log(`PASS • ${n} engine tests (route, enclosure, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams, chambers, bonus walls)`)

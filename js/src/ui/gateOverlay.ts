@@ -332,7 +332,15 @@ export class GateOverlay {
    *  Words from `syncFrom` on light with the voice */
   message(text: string, kind: 'hint' | 'ok', syncFrom = -1): OnWord {
     let dim: HTMLElement[] = []
-    this.show('msg', () => { this.msg.dataset.state = kind; dim = wordSpans(this.msgText, text, syncFrom) })
+    this.show('msg', () => {
+      this.msg.dataset.state = kind
+      dim = wordSpans(this.msgText, text, syncFrom)
+      // "Try again." is feedback (amber); the hint after it reads in white
+      if (kind === 'hint') {
+        const lead = T('tryAgainHint', { hint: '' }).trim().split(/\s+/).filter(Boolean).length
+        this.msgText.querySelectorAll('.vw').forEach((w, k) => { if (k < lead) w.classList.add('vw-lead') })
+      }
+    })
     return (i, n) => lightWords(dim, i, n)
   }
   /** the question comes back once a hint has been read (all its words lit) */

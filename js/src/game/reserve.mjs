@@ -65,6 +65,12 @@ export function startRun(e, entry=fresh(e), retry=false) {
       reserve.remaining=Math.max(0,reserve.remaining-unpausedDelta)
       if(reserve.remaining<=1e-8){reserve.remaining=0;reserve.active=null}
     },
+    // A bonus wall answered: exactly n balls (a refill or a rescue), once per answer; nothing else changes.
+    grant(n){
+      if(!Number.isFinite(n)||n<=0)return 0
+      reserve.balls+=n
+      return n
+    },
     // End the run only after resolving this tick's hits and every in-flight rescue opportunity.
     exhausted(inFlight){
       return reserve.balls===0 && inFlight===0 && reserve.active!=='flow'

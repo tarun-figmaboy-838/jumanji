@@ -18,6 +18,7 @@ import { Env } from '../world/env.ts'
 import { Tunnel } from '../world/tunnel.ts'
 import { Chambers } from '../world/chamber.ts'
 import { poseAt, gravityDir, type FlightPose } from '../core/maneuvers.ts'
+import { BONUS, pickBonus, bonusGate, type BonusQ } from '../core/bonus.ts'
 import { Facility } from '../world/facility.ts'
 import { ZONES, zoneAt } from '../world/palette.ts'
 import type { Kit } from '../world/assets.ts'
@@ -38,7 +39,7 @@ import { AudioSys } from '../audio/audio.ts'
 import { Music } from '../audio/music.ts'
 import { Voice } from '../audio/voice.ts'
 
-type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'warmup' | 'gate' | 'run' | 'fail' | 'finale'
+type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'warmup' | 'gate' | 'run' | 'fail' | 'bonus' | 'finale'
 type Move =
   | { kind: 'hold' }
   | { kind: 'flight'; t: number; res: () => void }
@@ -187,6 +188,22 @@ export class Game implements InputTarget {
   // ---- the presented frame (the simulation never reads it back): the camera's pose and the course clock after the
   // last two fixed steps; every frame is drawn `alpha` of the way between them, so motion is even at any refresh rate
   private chambers: Chambers
+  // ---- the optional bonus walls (B01 a refill at low ammo, B02 a rescue at zero): one of each per run attempt
+  private bonusWall: GateWall
+  private bonus: { kind: 'refill' | 'rescue'; q: BonusQ; from: 'run' | 'fail'; wrong: number; balls: Ball[]; done: boolean } | null = null
+  private bonusUsed = { refill: false, rescue: false }
+  private bonusAsked = new Set<string>()
+  /** a bonus left with Back: the same question and its ruled-out keys when it is reopened */
+  private bonusKept: { kind: 'refill' | 'rescue'; q: BonusQ; ruled: number[] } | null = null
+  /** while a bonus wall stands: its distance (everything between the drone and it is hidden: the bay) */
+  private bayS: number | null = null
+  /** seconds of collision protection after a bonus (no crash, no cost, no points) */
+  private protect = 0
+  private offerT = 0
+  /** 0-1: the drone levelled and the course straightened for a standing bonus wall (seconds to get there) */
+  private level = 0
+  private levelSec = 0.45
+  private continueBtn = document.getElementById('btn-continue') as HTMLButtonElement
   /** the camera: level (comfort, or reduced motion) or the full authored rolls */
   private comfort = false
   private stepNo = 0
@@ -220,7 +237,10 @@ export class Game implements InputTarget {
     this.entrance = new GateWall(this.mats, R.entranceS, 9, ENTRANCE_RELEASE, false)
     this.demoGate = new GateWall(this.mats, R.demoGateS, 0, DEMO_RELEASE)
     this.gates = R.gateS.map((s, i) => new GateWall(this.mats, s, i + 1, LEVELS.gates[i].release))
-    for (const w of [this.entrance, this.demoGate, ...this.gates]) {
+    // the bonus wall: one wall, stood up in front of the drone wherever a bonus is opened
+    this.bonusWall = new GateWall(this.mats, 0, 10, { dir: 'up', sec: 1.2 })
+    this.bonusWall.group.visible = false
+    for (const w of [this.entrance, this.demoGate, ...this.gates, this.bonusWall]) {
       scene.add(w.group)
       w.onPhase = p => this.gateSound(w, p)
     }
@@ -315,6 +335,10 @@ export class Game implements InputTarget {
     on('btn-cancel', () => { S.closeNow(S.confirmPanel); if (this.phase === 'fail' && !this.paused) S.openNow(S.failPanel); else S.openNow(S.pausePanel) })
     on('btn-confirm', () => { S.closeNow(S.confirmPanel); this.paused = false; this.acc = 0; gsap.globalTimeline.resume(); this.audio.resume(); this.toTitle() })
     on('btn-retry', () => this.retryRun())
+    on('btn-bonus', () => this.openBonus('refill'))
+    on('btn-rescue', () => this.openBonus('rescue'))
+    on('btn-back', () => this.bonusBack())
+    on('btn-continue', () => void this.bonusContinue())
     on('btn-again', () => { this.screens.hideFinal(); this.toTitle() })
     S.resumeTap.addEventListener('click', () => this.resume())
     this.hud.boostBtn.addEventListener('click', e => { e.preventDefault(); this.useBoost() })
@@ -352,6 +376,7 @@ export class Game implements InputTarget {
 
   /** stop everything that belongs to the current game (start over, play again) */
   private cancelAll(): void {
+    this.clearBonus()
     this.gen++
     this.attempt++
     this.waits.clear()
@@ -671,8 +696,242 @@ export class Game implements InputTarget {
     this.overlay.enable(true)
   }
 
+  // ======================================================================== bonus walls (optional, ad-free)
+  /** is something between the drone and a standing bonus wall (the bay: hidden while the wall stands)? */
+  private inBay(at: number, s: number): boolean { return this.bayS !== null && at > s - 1 && at < this.bayS + 1.5 }
+
+  /** B01: the low-ammo offer (1-5 balls) in a live run, never with Flow running, in a chamber or near the run's end;
+   *  it stays in one place beside the count (it never moves under a finger) */
+  private bonusOfferable(): boolean {
+    const r = this.rules
+    if (this.phase !== 'run' || !r || this.paused || this.halting || this.bonusUsed.refill || this.bonus) return false
+    const sn = r.snapshot(), run = this.route.runs[this.runIdx]
+    if (sn.balls < BONUS.lowMin || sn.balls > BONUS.lowMax || sn.active === 'flow') return false
+    if (this.runT < 0.3 || !run || this.runT > run.T - 2.5) return false
+    return !(run.chamber && this.runT > run.chamber.t0 - 0.5 && this.runT < run.chamber.t1 + 0.5)
+  }
+  private updateOffer(dt: number): void {
+    const shown = !this.hud.bonusBtn.hidden
+    const ok = this.bonusOfferable()
+    this.offerT = ok ? this.offerT + dt : 0
+    // it appears once the condition has held 0.3 s, and goes at once
+    if (!shown && this.offerT >= 0.3) { this.hud.bonusOffer(true, BONUS.refill); this.audio.synth('gem', { k: 3, gain: 0.35 }) }
+    else if (shown && !ok) this.hud.bonusOffer(false, 0)
+  }
+
+  /** B03: stand a bonus wall in front of the drone. The run is kept exactly as it was: its clock, hazards, boosts and
+   *  pickups stop; held input is dropped; balls in flight wait aside. Answering is free (guided shots) */
+  private async openBonus(kind: 'refill' | 'rescue'): Promise<void> {
+    if (this.bonus || this.paused) return
+    if (kind === 'refill' && !this.bonusOfferable()) return
+    if (kind === 'rescue' && (this.phase !== 'fail' || this.bonusUsed.rescue || !this.rules)) return
+    const from = this.phase as 'run' | 'fail'
+    const kept = this.bonusKept?.kind === kind ? this.bonusKept : null
+    this.bonusKept = null
+    const q = kept ? kept.q : pickBonus(popcount(this.solved), this.bonusAsked)
+    this.bonusAsked.add(q.id)
+    this.input.drop()
+    this.flowFresh = false
+    const balls = this.sim.balls
+    this.sim.balls = []
+    this.bonus = { kind, q, from, wrong: kept ? kept.ruled.length : 0, balls, done: false }
+    this.phase = 'bonus'
+    const g = this.gen
+    if (from === 'fail') { this.screens.closeNow(this.screens.failPanel); this.screens.failGlow(false) }
+    this.hud.bonusOffer(false, 0)
+    this.hud.runBar(false)
+    this.hud.instruction(null)
+    this.hud.backBtn.hidden = false
+    enterEl(this.hud.backBtn)
+    this.stopHums()
+    this.music.setMode('think', 0.8)
+    // the bay: the wall stands where a gate would; anything between the drone and it is hidden while it stands
+    const w = this.bonusWall
+    this.bayS = this.camS + GATE_STOP
+    this.chambers.group.visible = false
+    w.placeAt(this.bayS)
+    w.setClosed()
+    w.group.visible = true
+    w.lock()
+    this.music.mech('latch', 0, true, 0.6)
+    // the camera frames it as it frames a gate, levelling first if a rescue stopped it mid-turn (180 degrees: 2 s)
+    this.levelSec = Motion.reduced ? 0.2 : 0.45 + (Math.abs(wrapAngle(this.flightPose().roll)) / Math.PI) * 1.6
+    await this.wait(this.levelSec); if (g !== this.gen || this.bonus?.q !== q) return
+    this.mountBonus(kept ? kept.ruled : [])
+  }
+  /** the question on the wall (ruled: keys already marked wrong when it was left with Back) */
+  private mountBonus(ruled: number[]): void {
+    const b = this.bonus
+    if (!b) return
+    const w = this.bonusWall, g = this.gen, q = b.q
+    this.overlay.mount(bonusGate(q), -1)
+    this.overlay.onPick = i => this.bonusPick(i)
+    this.overlay.layout(this.view, w)
+    w.showSockets(true)
+    this.lit = { wall: w, light: 1, done: 0 }
+    this.music.arrive()
+    for (const i of ruled) { w.setKey(i, 'wrong'); this.overlay.wrong(i) }
+    void this.overlay.introduce().then(() => { if (g === this.gen && this.bonus?.q === q && !b.done) this.overlay.enable(true) })
+  }
+  private bonusPick(i: number): void {
+    if (this.phase !== 'bonus' || !this.bonus || this.bonus.done || !this.overlay.canPick(i) || this.paused) return
+    this.overlay.enable(false)
+    const attempt = ++this.attempt, g = this.gen, b = this.bonus
+    this.overlay.clearWrong()
+    this.audio.play('throw', { gain: 0.7, pan: 0.25 })
+    this.guidedShot(this.bonusWall.keyWorld(i, new THREE.Vector3()), 0.3, () => {
+      if (g === this.gen && attempt === this.attempt && this.bonus === b) void this.bonusJudge(i, g, attempt)
+    })
+  }
+  /** B04: a mistake keeps the question and gives a hint; a second one shows the solution (free, no reward) and a fresh
+   *  question follows. A right answer grants exactly +10 (refill) or +15 (rescue), once, and the balls fly to the count */
+  private async bonusJudge(i: number, g: number, attempt: number): Promise<void> {
+    const b = this.bonus!, q = b.q, w = this.bonusWall
+    const live = () => g === this.gen && attempt === this.attempt && this.bonus === b
+    w.press(i)
+    if (i !== q.correctIndex) {
+      b.wrong++
+      this.rightRun = 0
+      w.setKey(i, 'wrong')
+      this.overlay.wrong(i)
+      this.audio.synth('wrong')
+      if (b.wrong < BONUS.wrongBeforeReveal) {
+        // no narration on a bonus wall: the hint shows whole at once (nothing waits for a voice to light it)
+        this.overlay.message(T('tryAgainHint', { hint: T(q.hints[0]) }), 'hint')
+        void this.wait(SILENT_READ_SEC + 1.6).then(() => { if (live() && !b.done) this.overlay.showQuestion() })
+        await this.wait(0.4); if (!live()) return
+        this.overlay.enable(true)
+        return
+      }
+      // the solution, explained for free: the right key lit, the working on the wall; then a fresh question
+      w.setKey(q.correctIndex, 'right')
+      for (let j = 0; j < 3; j++) if (j !== q.correctIndex && !this.overlay.ruledOut.has(j)) w.setKey(j, 'out')
+      this.overlay.message(T('bonusShown'), 'hint', 0)
+      void this.wait(1.2).then(() => { if (live()) this.overlay.working(q.working.map(k => T(k))) })
+      await this.wait(Math.max(PROOF_SEC, SILENT_READ_SEC) + 1.2); if (!live()) return
+      const next = pickBonus(popcount(this.solved), this.bonusAsked)
+      this.bonusAsked.add(next.id)
+      b.q = next; b.wrong = 0
+      this.attempt++
+      this.overlay.unmount()
+      w.setClosed(); w.lock()
+      this.mountBonus([])
+      return
+    }
+    b.done = true
+    w.setKey(i, 'right')
+    this.overlay.right(i)
+    for (let j = 0; j < 3; j++) if (j !== i && !this.overlay.ruledOut.has(j)) w.setKey(j, 'out')
+    this.audio.synth('right', { k: 0 })
+    this.music.success(0)
+    this.lit = { wall: w, light: 1, done: 1 }
+    await this.wait(0.16); if (!live()) return
+    const n = b.kind === 'refill' ? BONUS.refill : BONUS.rescue
+    // committed once, in the run's own reserve
+    this.rules?.grant(n)
+    this.bonusUsed[b.kind] = true
+    this.overlay.message(T('bonusReward', { n }), 'ok', 0)
+    this.flyBalls(i)
+    void this.wait(1.1).then(() => { if (live()) this.overlay.working(q.working.map(k => T(k))) })
+    await this.wait(1.2); if (!live()) return
+    const c = this.continueBtn
+    c.hidden = false
+    enterEl(c)
+    c.focus({ preventScroll: true })
+  }
+  /** a few chrome balls pulled along a curve from the key to the count, which then counts up */
+  private flyBalls(i: number): void {
+    const from = this.overlay.switchPoint(i)
+    const done = () => { this.syncHud(true); this.hud.pulseAmmo(); this.audio.synth('gem', { k: 5, gain: 0.4 }) }
+    if (!from || Motion.reduced) { done(); return }
+    const to = document.getElementById('ammo-n')!.getBoundingClientRect()
+    const fx = document.getElementById('fx-layer')!
+    const tx = to.left + to.width / 2, ty = to.top + to.height / 2, n = 5
+    for (let k = 0; k < n; k++) {
+      const el = document.createElement('i')
+      el.className = 'fx-ball'
+      fx.appendChild(el)
+      const delay = k * 0.07
+      gsap.set(el, { x: from.x, y: from.y, scale: 0.6, opacity: 0 })
+      gsap.to(el, { opacity: 1, scale: 1, duration: 0.12, delay, ease: EASE.OUT })
+      // x eases in and y eases out: the path bows like a pull toward a magnet
+      gsap.to(el, { x: tx, duration: 0.62, delay, ease: 'power2.in' })
+      gsap.to(el, { y: ty, duration: 0.62, delay, ease: 'power2.out', onComplete: () => { el.remove(); if (k === n - 1) done() } })
+    }
+  }
+  /** Continue: the wall lifts away whole, then "Ready" and the run picks up from the same spot */
+  private async bonusContinue(): Promise<void> {
+    const b = this.bonus
+    if (!b || !b.done || this.paused || this.continueBtn.hidden) return
+    this.continueBtn.hidden = true
+    this.hud.backBtn.hidden = true
+    const g = this.gen
+    void this.overlay.retract()
+    await this.openGate(this.bonusWall); if (g !== this.gen || this.bonus !== b) return
+    this.overlay.unmount()
+    this.endBonus(true)
+  }
+  /** Back: the run exactly as it was, with nothing granted (the same question waits if it is opened again) */
+  private bonusBack(): void {
+    const b = this.bonus
+    if (!b || this.paused) return
+    if (b.done) { void this.bonusContinue(); return }
+    this.bonusKept = { kind: b.kind, q: b.q, ruled: [...this.overlay.ruledOut] }
+    this.attempt++
+    this.overlay.unmount()
+    this.endBonus(false)
+  }
+  /** take the wall down and go back: to the run ("Ready", a 0.6 s ramp, 1.5 s of protection) or to the fail band */
+  private endBonus(granted: boolean): void {
+    const b = this.bonus
+    if (!b) return
+    this.bonus = null
+    this.hideBonusWall()
+    this.sim.balls.push(...b.balls)
+    if (b.from === 'fail' && !granted) {
+      // no rescue taken: the run stays lost, with the same choice as before
+      this.phase = 'fail'
+      this.music.setMode('think', 0.6)
+      this.screens.failGlow(true)
+      this.screens.fail(Math.floor(this.farthest), this.store.reach(this.farthest), this.bonusUsed.rescue ? 0 : BONUS.rescue)
+      return
+    }
+    if (b.from === 'fail') { this.runFails = Math.max(0, this.runFails - 1); this.halting = false; this.halt = 0 }
+    this.phase = 'run'
+    this.protect = 1.5
+    this.offerT = 0
+    this.hud.runBar(true)
+    const k = this.runIdx
+    this.music.setMode(k === 6 ? 'intro' : 'travel', 0.8)
+    if (k === 6) this.music.pedal(true)
+    if (this.runT >= 0) this.startHums(k)
+    this.hud.toast(T('bonusReady'), 0.9)
+    this.syncHud(false)
+  }
+  private hideBonusWall(): void {
+    const w = this.bonusWall
+    w.cancel()
+    w.group.visible = false
+    if (this.lit?.wall === w) this.lit = null
+    this.bayS = null
+    this.chambers.group.visible = true
+    this.hud.backBtn.hidden = true
+    this.continueBtn.hidden = true
+  }
+  /** a quit, a retry or a jump during a bonus: the wall and its state go (nothing granted) */
+  private clearBonus(): void {
+    if (this.bonus) { this.sim.balls.push(...this.bonus.balls); this.bonus = null }
+    this.bonusKept = null
+    this.hideBonusWall()
+    this.hud.bonusOffer(false, 0)
+    this.offerT = 0
+  }
+
   /** keys 1/2/3 (held-key repeats are dropped by the input layer) */
-  answer(i: number): void { if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i) }
+  answer(i: number): void {
+    if (this.phase === 'gate' && this.overlay.canPick(i) && !this.paused) this.pick(i)
+    else if (this.phase === 'bonus' && this.overlay.canPick(i) && !this.paused) this.bonusPick(i)
+  }
 
   /** one answer attempt: inputs lock in the same tick, one free guided ball over 300 ms, judged once at impact */
   private pick(i: number): void {
@@ -791,6 +1050,9 @@ export class Game implements InputTarget {
     this.passDur = passSeconds(run.v)
     this.runT = -this.passDur
     this.cuedChamber = -1
+    this.bonusUsed = { refill: false, rescue: false }
+    this.bonusKept = null
+    this.protect = 0
     this.runReal = 0
     this.halt = 1; this.halting = false
     this.kick = 0
@@ -853,7 +1115,7 @@ export class Game implements InputTarget {
     }).then(() => {
       if (g !== this.gen) return
       const best = this.store.reach(this.farthest)
-      this.screens.fail(Math.floor(this.farthest), best)
+      this.screens.fail(Math.floor(this.farthest), best, this.bonusUsed.rescue ? 0 : BONUS.rescue)
     })
   }
 
@@ -861,6 +1123,7 @@ export class Game implements InputTarget {
    *  stock); the floor rises 15 balls with every loss in a row (20, 35, 50 ... 80) */
   retryRun(): void {
     if (this.phase !== 'fail') return
+    this.clearBonus()
     const k = this.runIdx
     this.screens.closeNow(this.screens.failPanel)
     this.kick = 0
@@ -1174,6 +1437,9 @@ export class Game implements InputTarget {
     this.runTPrev = this.runT
     this.waits.update(h)
     const R = this.route
+    // ---- a bonus wall: the drone levels and the course straightens while it stands, and comes back after
+    const lt = this.bonus ? 1 : 0
+    if (this.level !== lt) this.level = lt > this.level ? Math.min(1, this.level + h / this.levelSec) : Math.max(0, this.level - h / this.levelSec)
     // ---- camera travel
     const m = this.move
     if (m.kind === 'flight') {
@@ -1194,6 +1460,7 @@ export class Game implements InputTarget {
     } else if (m.kind === 'run' && (this.phase === 'run' || this.phase === 'fail')) {
       const k = this.runIdx, run = R.runs[k]
       if (this.halting) this.halt = Math.max(0, this.halt - h / 0.35)
+      else if (this.halt < 1) this.halt = Math.min(1, this.halt + h / 0.6) // back from a bonus: up to speed in 0.6 s
       const snap = this.rules?.snapshot()
       const focus = this.runT >= 0 && snap?.active === 'focus' ? 0.55 : 1
       const stop = run.gateS - GATE_STOP
@@ -1204,7 +1471,9 @@ export class Game implements InputTarget {
       else this.runT = nextT
       this.runReal += h
       this.camS = at(this.runT)
-      this.view.gateBlend = this.runT < 0 ? 1 - smooth((this.runT + this.passDur) / 0.8) : smooth((this.runT - (run.T - 0.8)) / 0.8)
+      this.view.gateBlend = Math.max(smooth(this.level), this.runT < 0 ? 1 - smooth((this.runT + this.passDur) / 0.8) : smooth((this.runT - (run.T - 0.8)) / 0.8))
+    } else if (m.kind === 'run' && this.phase === 'bonus') {
+      this.view.gateBlend = smooth(this.level)
     } else if (m.kind === 'finale') {
       this.finaleT += h
       const t = this.finaleT, v = R.finalV, g8 = R.gateS[7]
@@ -1224,6 +1493,7 @@ export class Game implements InputTarget {
     // ---- the walls on the game clock; the wall being read lights up
     this.entrance.update(h)
     this.demoGate.update(h)
+    if (this.bonusWall.group.visible) this.bonusWall.update(h)
     for (const g of this.gates) if (Math.abs(g.s - this.camS) < 160) g.update(h)
     if (this.lit) {
       const w = this.lit.wall, u = w.faceMat.uniforms
@@ -1272,7 +1542,13 @@ export class Game implements InputTarget {
     // ---- the player's travel volume against intact glass (its real outline)
     const cp = this.view.camera.position
     _c.set(cp.x, EYE, cp.z)
-    for (const u of rw.units) if (u.intact && sphereBox(_c.x, _c.y, _c.z, PLAYER_R, u.body) && this.inShape(u, _c)) this.crash(u)
+    if (this.protect > 0) this.protect = Math.max(0, this.protect - h)
+    for (const u of rw.units) {
+      if (!u.intact || !sphereBox(_c.x, _c.y, _c.z, PLAYER_R, u.body) || !this.inShape(u, _c)) continue
+      // just back from a bonus: the glass gives way with no cost and no points
+      if (this.protect > 0) { this.breakUnit(u, cp.clone().setZ(u.box.cz), _fwd, true); continue }
+      this.crash(u)
+    }
     // ---- crystals passed uncollected break the chain
     for (const c of rw.crystals) if (c.alive && !c.settled && this.camS > c.s + 0.6) { c.settled = true; rules.crystal({ id: c.id, kind: c.kind }, false); this.syncHud(false) }
     if (this.runT >= 0 && !this.halting) {
@@ -1346,19 +1622,26 @@ export class Game implements InputTarget {
     x += fp.x * c; y += fp.lift * c
     if (!this.comfort) roll += fp.roll
     cam.position.set(x, y, -this.camS)
-    this.bend.update(this.camS, Motion.reduced, this.bendAmt)
+    const amt = this.bendAmt * (1 - smooth(this.level))
+    this.bend.update(this.camS, Motion.reduced, amt)
     cam.rotation.set(Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.bend.pitch + pitch)), this.bend.yaw, this.bend.roll + roll)
     this.view.updateFov()
     cam.updateMatrixWorld()
-    this.recordPose(this.camS, this.bendAmt)
+    this.recordPose(this.camS, amt)
   }
 
   /** the drone's authored pose in the live run's chamber (level everywhere else) */
   private flightPose(): FlightPose {
     const k = this.runIdx
-    const live = (this.phase === 'run' || this.phase === 'fail') && k >= 0 && k < this.route.runs.length
+    const live = (this.phase === 'run' || this.phase === 'fail' || this.phase === 'bonus') && k >= 0 && k < this.route.runs.length
     const ch = live ? this.route.runs[k].chamber : null
-    return poseAt(ch ? ch.m : NO_MANEUVER, ch ? this.runT - ch.t0 : -1)
+    const p = poseAt(ch ? ch.m : NO_MANEUVER, ch ? this.runT - ch.t0 : -1)
+    if (this.level > 0) {
+      // levelled for a bonus wall: the shortest way round to upright, and back
+      const f = 1 - smooth(this.level)
+      p.roll = wrapAngle(p.roll) * f; p.grav = wrapAngle(p.grav) * f; p.lift *= f; p.x *= f
+    }
+    return p
   }
   /** gravity for this step: turned with the drone in a gravity chamber (in either camera mode), always 9.8 long */
   private syncGravity(): void {
@@ -1447,9 +1730,9 @@ export class Game implements InputTarget {
     const ahead = s + DRAW_AHEAD
     for (const rw of this.runs) {
       rw.group.visible = !aerial && rw.to > s - 6 && rw.from < ahead
-      if (rw.group.visible) for (const c of rw.cull) c.node.visible = c.s > s - 6 && c.s < ahead
+      if (rw.group.visible) for (const c of rw.cull) c.node.visible = c.s > s - 6 && c.s < ahead && !this.inBay(c.s, s)
     }
-    for (const g of this.gates) g.group.visible = !aerial && g.s > s - 8 && g.s < ahead
+    for (const g of this.gates) g.group.visible = !aerial && g.s > s - 8 && g.s < ahead && !this.inBay(g.s, s)
     this.demoGate.group.visible = !aerial && this.route.demoGateS > s - 8
     this.entrance.group.visible = s < this.entrance.s + 3
     this.practice.group.visible = !aerial && this.practice.unit.visual.visible && this.route.practicePaneS > s - 8
@@ -1492,6 +1775,7 @@ export class Game implements InputTarget {
     this.ballView.begin()
     for (const b of this.sim.balls) this.ballView.add(b, this.alpha)
     this.ballView.end(dt, cam.position.z)
+    this.updateOffer(dt)
     if (this.rules && this.phase === 'run') {
       const run = this.route.runs[this.runIdx]
       this.hud.runBar(true, Math.max(0, this.runT) / run.T)
@@ -1579,6 +1863,12 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 /** the aim's look-ahead box (written by Obstacle.boxAt) */
 const _lead = {} as Box
 const _gd = { x: 0, y: -1, z: 0 }, _camUp = new THREE.Vector3()
+/** an angle in (-pi, pi] */
+const wrapAngle = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI))
+/** gates solved: the bits set in the mask */
+const popcount = (m: number): number => { let n = 0; while (m) { n += m & 1; m >>>= 1 } return n }
+/** a quick, small entrance for a button that appears (transform and opacity only) */
+const enterEl = (el: HTMLElement): void => { if (!Motion.reduced) gsap.fromTo(el, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.22, ease: EASE.OUT, clearProps: 'transform' }) }
 /** a chamber that never starts (the pose outside every chamber) */
 const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, pad: 0, gravity: false, lift: 0, sway: 0 } as const
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

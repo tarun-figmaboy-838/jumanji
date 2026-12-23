@@ -2061,7 +2061,7 @@
       "twin": 5,
       "star": 10
     },
-    "collisionCost": 10,
+    "collisionCost": 5,
     "collisionCooldownSec": 1,
     "comboStep": 10,
     "maxVolley": 5,

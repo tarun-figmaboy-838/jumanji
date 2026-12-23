@@ -71,10 +71,12 @@ gems.forEach((c, i) => {
 let before = r.snapshot().balls
 assert.equal(r.fire(1).count, 5)
 assert.equal(r.snapshot().balls, before - 1)
-assert.equal(r.crash('a', 1), 10)
+// a crash costs 5 balls (lowered from the kit's 10), then a second of immunity; the same obstacle never twice
+assert.equal(e.collisionCost, 5)
+assert.equal(r.crash('a', 1), 5)
 assert.equal(r.crash('b', 1.5), 0)
 assert.equal(r.crash('a', 2), 0)
-assert.equal(r.crash('c', 2), 10)
+assert.equal(r.crash('c', 2), 5)
 assert.equal(r.volleySize(), 1)
 const e0 = { ...e, runStartFloor: 0 } // the kit's own rules, without the run start top-up
 r = startRun(e0, { ...stock, balls: 1 })

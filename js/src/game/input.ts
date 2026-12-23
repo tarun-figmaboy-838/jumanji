@@ -48,10 +48,11 @@ export class Input {
     window.addEventListener('keydown', e => this.key(e, true))
     window.addEventListener('keyup', e => this.key(e, false))
     // focus or the tab lost: drop every held key and pointer (nothing fires when it comes back)
-    const drop = () => { this.keys.clear(); this.pointers.clear(); if (this.held) { this.held = false; this.game.release() } }
-    window.addEventListener('blur', drop)
-    document.addEventListener('visibilitychange', () => { if (document.hidden) drop() })
+    window.addEventListener('blur', () => this.drop())
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.drop() })
   }
+  /** drop every held key and pointer: the focus or the tab lost, or a bonus wall standing up (nothing fires after) */
+  drop(): void { this.keys.clear(); this.pointers.clear(); if (this.held) { this.held = false; this.game.release() } }
 
   private key(e: KeyboardEvent, down: boolean): void {
     const t = e.target as HTMLElement | null

@@ -54,6 +54,7 @@ const HUES: [string, string][] = [
   ['#1D2C90', '#9DAEFF'], // G07 ultramarine
   ['#2A3478', '#EEF0FF'], // G08 prism white
   ['#14325A', '#65E8FF'], // the entrance
+  ['#173E6C', '#DDF7FF'], // a bonus wall: pearl light on deep blue (it lifts away whole)
 ]
 
 type V2 = [number, number]
@@ -317,7 +318,7 @@ export class GateWall {
   /** sound and light hooks for each phase as it starts */
   onPhase: ((p: GatePhase) => void) | null = null
 
-  readonly s: number
+  s: number
   readonly kind: number
   readonly sockets3: boolean
   constructor(mats: Materials, s: number, kind: number, release: { dir: 'up' | 'down'; sec: number }, sockets3 = true) {
@@ -574,6 +575,12 @@ export class GateWall {
   get light(): number { return this.faceMat.uniforms.uLight.value }
   /** the latches engage as the drone comes to rest (a small, quick movement) */
   lock(): void { this.latchTarget = 1 }
+  /** stand the wall at course distance s (a bonus wall is set up in front of the drone wherever it stopped) */
+  placeAt(s: number): void {
+    this.s = s
+    this.group.position.z = -s
+    this.slabSolid.cz = -s
+  }
 
   setClosed(): void {
     this.phase = 'closed'; this.phaseT = 0; this.progress = 0; this.latchIn = 1; this.latchTarget = 1

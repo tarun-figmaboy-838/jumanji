@@ -139,7 +139,7 @@ vec4 etchLook(float base, float id, float t) {
   }
   return c;
 }
-// one cut layer, lit from up and to the left. A word is a groove: its upper wall in shade, its lower wall catching the
+// one cut layer, lit from up and to the left (a soft dark bed under it all). A word is a groove: its upper wall in shade, its lower wall catching the
 // light, a soft shadow round it on the face, so it reads over any part of the crystal. A drawing's line is a crystal
 // rod set in the face: a bright core, its facet toward the light white, the far facet in a deeper tint, a fine dark
 // edge that keeps it crisp and a faint light in the crystal round it. glow: the drain's bright front passing through
@@ -151,6 +151,16 @@ void etchCut(sampler2D tex, vec4 rect, vec2 texel, float base, vec2 p, float kee
   vec4 a = textureLod(tex, uv + texel * vec2(-1.6, 1.6), 0.0);
   vec4 b = textureLod(tex, uv + texel * vec2(1.6, -1.6), 0.0);
   vec4 g = textureLod(tex, uv, 2.6);
+  // the bed: a wide, soft darkening of the crystal that follows every mark's shape (never a box), so pale marks keep
+  // their contrast where the wall is bright; it comes and goes with its element
+  vec4 bd = textureLod(tex, uv, 4.4);
+  if (bd.r > 0.004 && keep > 0.0) {
+    float bid = floor(bd.b / bd.r * 63.75);
+    // faded out toward the layer's own edges (in texels), so it never shows a straight cut
+    vec2 te = min(uv, 1.0 - uv) / texel;
+    float edge = smoothstep(0.0, 14.0, min(te.x, te.y));
+    col *= 1.0 - 0.36 * smoothstep(0.0, 0.32, bd.r) * etchLook(base, bid, 1.0).a * keep * edge;
+  }
   if (max(max(s.r, g.r), max(a.r, b.r)) < 0.02 || keep <= 0.0) return;
   if (s.r < 0.6) {
     // round the mark, on the face: a fine shadow, and for a crystal line its light spreading into the glass

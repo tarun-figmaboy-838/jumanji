@@ -75,9 +75,15 @@ export class Screens {
     if (on) gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: d(0.45), ease: EASE.OUT })
     else gsap.to(el, { opacity: 0, duration: d(0.2), ease: EASE.IN })
   }
-  fail(distance: number, best: number): void {
+  /** out of balls: the distance, and (once per run attempt) "Solve to continue" for `rescue` balls before Retry run */
+  fail(distance: number, best: number, rescue = 0): void {
     $('fail-distance').textContent = T('distanceReached', { m: distance })
     $('fail-best').textContent = T('bestDistance', { m: best })
+    const btn = $('btn-rescue'), note = $('fail-rescue-note'), retry = $('btn-retry')
+    btn.hidden = note.hidden = !rescue
+    if (rescue) note.textContent = T('bonusRescueNote', { n: rescue })
+    retry.classList.toggle('btn--primary', !rescue)
+    retry.classList.toggle('btn--ghost', !!rescue)
     this.open(this.failPanel)
   }
 

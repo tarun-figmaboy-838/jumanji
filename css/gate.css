@@ -16,10 +16,23 @@
 
 .gate-counter { left: 50%; transform: translateX(-50%); font-family: var(--display); font-weight: 500; font-size: clamp(16px, 2.2vh, 20px); letter-spacing: .16em; color: #BFEFFF; text-shadow: var(--shade); white-space: nowrap; }
 
+/* ---------- colour roles on the blue crystal (hue about 212). One meaning per colour, everywhere:
+   structure     pale cyan     #BDF2FF  the drawing's edges and tick marks, the readout's corner brackets (cyan #7FE6FF)
+   angles        violet        #AE96FF  an analogous neighbour of the blue: arcs, wedges and the right-angle square
+   given values  white         #FFFFFF  the numbers you are told (50°, 8 cm) and the question itself
+   the unknown   orchid pink   #FF7DD4  the triad accent: x, the one thing to find, is the warmest mark on the wall (italic,
+                                        as a variable is written)
+   feedback      amber, mint            only for a result: "Try again." and a ruled-out key amber, praise, working and the
+                                        right key mint (the same as the keys), never used for content
+   Every mark sits on a soft dark bed in the crystal (js/src/world/etch.ts), so the light colours keep a 4.5:1 contrast
+   or better over the bright parts of the wall too. */
+.gate-panel { --c-line: #BDF2FF; --c-angle: #AE96FF; --c-given: #FFFFFF; --c-unknown: #FF7DD4; --c-frame: #7FE6FF; }
 /* the top line: the question and the message share one place and one reserved height, centred in it; only one of
-   them shows. Centred by its margins (its transform is left to the fades). Inter, bold, white on the wall's quiet
-   zone; the praise and the working in mint */
-.gate-panel > .gate-top { left: 0; right: 0; margin: 0 auto; width: fit-content; display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; font-family: var(--ui); font-weight: 700; line-height: 1.2; color: var(--white); text-shadow: 0 1px 2px rgba(2, 8, 20, .8), 0 0 16px rgba(2, 8, 20, .6); }
+   them shows. Centred by its margins (its transform is left to the fades). A tech readout: Space Grotesk bold, white,
+   framed by four crystal corner brackets cut into the wall (js/src/ui/etchPainter.ts); the praise and the working
+   in mint, "Try again." in amber with its hint in white */
+.gate-panel > .gate-top { left: 0; right: 0; margin: 0 auto; width: fit-content; display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; font-family: var(--display); font-weight: 700; letter-spacing: .01em; line-height: 1.2; color: var(--white); text-shadow: 0 1px 2px rgba(2, 8, 20, .8), 0 0 16px rgba(2, 8, 20, .6); }
+.gate-msg[data-state="hint"] .vw-lead { color: var(--amber); }
 .gate-q { font-size: clamp(22px, 4.2vh, 38px); }
 .gate-panel--demo .gate-q { font-size: clamp(22px, 4vh, 34px); }
 .gate-msg { font-size: clamp(20px, 3.7vh, 32px); }
@@ -74,17 +87,17 @@ html.reduce-motion .switch { transition: none; }
 .dg-wedge { border-radius: 50%; background: currentColor; }
 .dg-fill { background: currentColor; }
 .dg-region { background: rgba(21, 79, 145, .6); }
-/* pale crystal lines cut into the wall; angles in violet; a right-angle square in the line colour (never the same as an angle) */
-.dg-part { color: #E2F9FF; }
-.dg-part.dg-wedge { color: #D8D0FF; }
-.dg-part.dg-fill { color: #E2F9FF; }
+/* pale cyan crystal lines cut into the wall; every angle mark (arc, wedge, right-angle square) in violet */
+.dg-part { color: var(--c-line); }
+.dg-part.dg-wedge, .dg-part[data-part="arc"], .dg-part[data-part="square"] { color: var(--c-angle); }
 .dg-part[data-part="leader"] { color: #9FE4FF; }
 /* the triangle's face is the crystal pane set into the wall (js/src/world/gateWall.ts): over it only the light of a
    recess, the wall's edge shading its top and light gathering at its foot */
 .dg-face { background: linear-gradient(180deg, rgba(2, 12, 30, .34) 0%, rgba(2, 12, 30, 0) 38%, rgba(190, 240, 255, .1) 100%); }
 /* labels etched in the same crystal: a soft dark ground behind each for reading over a line, no hard outline */
-.dg-text { font-family: var(--ui); font-weight: 700; line-height: 1; white-space: nowrap; color: #EFFBFF;
+.dg-text { font-family: var(--display); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--c-given);
   text-shadow: 0 0 .18em rgba(3, 14, 34, .9), 0 0 .4em rgba(3, 14, 34, .55); }
+.dg-part.dg-text[data-key="varX"] { color: var(--c-unknown); font-style: italic; }
 .dg-mark.is-hint { color: var(--amber); }
 .dg-mark.is-ok { color: var(--mint); }
 .dg-mark.dg-text.is-ok { color: var(--mint); }

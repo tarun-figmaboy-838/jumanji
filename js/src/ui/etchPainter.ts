@@ -7,7 +7,7 @@ import { Etch, idStyle, ETCH_IDS, type WallMap } from '../world/etch.ts'
 import type { Diagram, Prim, Pt } from './diagram.ts'
 import { gsap } from './motion.ts'
 
-type Kind = 'text' | 'stroke' | 'fill' | 'face' | 'arc'
+type Kind = 'text' | 'stroke' | 'fill' | 'face' | 'arc' | 'frame'
 /** style: 0 a cut (words) or a full pane, 1 a crystal line (and only a faint tint where it is an area) */
 interface Entry { ns: 0 | 1; id: number; el: Element; kind: Kind; key: string; rgb: [number, number, number]; under: number; style: number }
 
@@ -31,6 +31,8 @@ export interface EtchSource {
 /** stroke widths in design units, by part (as the drawings use them); marks draw 3 wider */
 const WIDTH: Record<string, number> = { ab: 6, bc: 6, ca: 6, ad: 6, tick: 5, square: 5, arc: 4.5, leader: 3 }
 const FACE_RGB: [number, number, number] = [0.62, 0.86, 1]
+/** the top line's corner brackets: the readout frame in the structure cyan (#7FE6FF) */
+const FRAME_RGB: [number, number, number] = [0.5, 0.9, 1]
 const DPR = () => Math.min(2, Math.max(1, window.devicePixelRatio || 1))
 
 function parseRgb(s: string): [number, number, number] {
@@ -83,12 +85,30 @@ export class EtchPainter {
     let id = 0
     const layer = this.active ?? src.q
     const lift = ty(layer)
+    const words = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }
     this.textNodes(layer).forEach(tn => {
       const el = tn.parentElement!
-      this.paintWords(c0, tn, el, id, ty(el) + lift)
+      this.paintWords(c0, tn, el, id, ty(el) + lift, words)
       this.entries.push({ ns: 0, id, el, kind: 'text', key: '', rgb: [1, 1, 1], under: -1, style: 0 })
       id = (id + 1) % ETCH_IDS
     })
+    // the readout frame: four crystal corner brackets round the words, inside the layer's own rectangle
+    if (words.r > words.l) {
+      const m = src.map, sx = (wx: number) => (wx - m.bx) / m.ax, sy = (wy: number) => (wy - m.by) / m.ay
+      const X0 = Math.min(sx(t[0]), sx(t[2])) + 3, X1 = Math.max(sx(t[0]), sx(t[2])) - 3
+      const Y0 = Math.min(sy(t[1]), sy(t[3])) + 3, Y1 = Math.max(sy(t[1]), sy(t[3])) - 3
+      const fs = parseFloat(getComputedStyle(layer).fontSize) || 24
+      const l = Math.max(X0, words.l - fs * 0.75), r = Math.min(X1, words.r + fs * 0.75)
+      const tp = Math.max(Y0, words.t - fs * 0.22), bt = Math.min(Y1, words.b + fs * 0.22)
+      const arm = Math.min(fs * 0.62, (bt - tp) * 0.42), lw = Math.max(2.2, fs * 0.075)
+      const i = id
+      this.entries.push({ ns: 0, id: i, el: layer, kind: 'frame', key: 'frame', rgb: FRAME_RGB, under: -1, style: 1 })
+      id = (id + 1) % ETCH_IDS
+      c0.strokeStyle = idStyle(i, 0); c0.lineWidth = lw; c0.lineCap = 'square'; c0.lineJoin = 'miter'
+      for (const [x, y, dx, dy] of [[l, tp, 1, 1], [r, tp, -1, 1], [l, bt, 1, -1], [r, bt, -1, -1]]) {
+        c0.beginPath(); c0.moveTo(x, y + dy * arm); c0.lineTo(x, y); c0.lineTo(x + dx * arm, y); c0.stroke()
+      }
+    }
     etch.end(0)
     // ---- the drawings: lines and labels cut, areas frosted
     const f = src.figRect
@@ -143,7 +163,7 @@ export class EtchPainter {
   }
 
   /** each word of a text node at its laid-out box (less any animated vertical offset), in its own font */
-  private paintWords(ctx: CanvasRenderingContext2D, tn: Text, el: HTMLElement, id: number, dy: number): void {
+  private paintWords(ctx: CanvasRenderingContext2D, tn: Text, el: HTMLElement, id: number, dy: number, ext?: { l: number; t: number; r: number; b: number }): void {
     const st = getComputedStyle(el)
     const box = el.getBoundingClientRect()
     const scale = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1
@@ -159,6 +179,7 @@ export class EtchPainter {
       const r = range.getClientRects()[0]
       if (!r) continue
       ctx.fillText(mm[0], r.left, r.top - dy + asc)
+      if (ext) { ext.l = Math.min(ext.l, r.left); ext.r = Math.max(ext.r, r.right); ext.t = Math.min(ext.t, r.top - dy); ext.b = Math.max(ext.b, r.bottom - dy) }
     }
   }
 
@@ -212,7 +233,7 @@ export class EtchPainter {
         if (key !== e.key) {
           e.key = key
           const st = cs ?? getComputedStyle(e.el)
-          e.rgb = e.kind === 'face' ? FACE_RGB : e.kind === 'text' ? parseRgb(st.color) : e.el.classList.contains('dg-region') ? parseRgb(st.backgroundColor) : parseRgb(st.color)
+          e.rgb = e.kind === 'frame' ? FRAME_RGB : e.kind === 'face' ? FACE_RGB : e.kind === 'text' ? parseRgb(st.color) : e.el.classList.contains('dg-region') ? parseRgb(st.backgroundColor) : parseRgb(st.color)
         }
       }
       const tr = e.kind === 'stroke' ? Number(gsap.getProperty(e.el, 'scaleX')) : 1

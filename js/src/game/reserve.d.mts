@@ -17,6 +17,7 @@ export interface RunRules {
   activate(): boolean;
   tick(unpausedDelta: number): void;
   exhausted(inFlight: number): boolean;
+  grant(n: number): number;
 }
 export function fresh(e: Economy): Reserve
 export function startRun(e: Economy, entry?: Reserve, retry?: boolean): RunRules

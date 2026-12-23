@@ -34,6 +34,10 @@ export class Hud {
   private boostName = $('boost-name')
   readonly voiceBtn = $('btn-voice') as HTMLButtonElement
   readonly pauseBtn = $('btn-pause') as HTMLButtonElement
+  /** the optional bonus beside a low count, and Back out of a bonus wall */
+  readonly bonusBtn = $('btn-bonus') as HTMLButtonElement
+  private bonusText = $('btn-bonus-text')
+  readonly backBtn = $('btn-back') as HTMLButtonElement
   private fx = $('fx-layer')
   private edge = $('edge')
   private countEl = $('run-count')
@@ -145,6 +149,20 @@ export class Hud {
     enter(this.toastEl, { y: 8 })
     this.toastLeft = sec
   }
+  /** B01: "Solve for +10" beside a low count; it springs in, and leaves without a fuss */
+  bonusOffer(on: boolean, n: number): void {
+    const b = this.bonusBtn
+    if (on === !b.hidden) return
+    if (on) {
+      this.bonusText.textContent = T('bonusOffer', { n })
+      b.setAttribute('aria-label', T('bonusOfferLabel', { n }))
+      b.hidden = false
+      enter(b, { scale: 0.8, y: 0, dur: 0.24 })
+    } else {
+      gsap.killTweensOf(b)
+      b.hidden = true
+    }
+  }
   /** a +N label rising 16 px over 350 ms from a pickup */
   plus(n: number, x: number, y: number, kind: string): void { floatLabel(this.fx, T('rewardPlus', { n }), x, y, 'fx-plus--' + kind) }
   cost(n: number, x: number, y: number): void { floatLabel(this.fx, '−' + n, x, y, 'fx-cost') }
@@ -190,6 +208,7 @@ export class Hud {
     gsap.killTweensOf(this.toastEl)
     gsap.set(this.toastEl, { opacity: 0 })
     this.fx.textContent = ''
+    this.bonusOffer(false, 0)
   }
   get reduced(): boolean { return Motion.reduced }
 }
