@@ -194,6 +194,10 @@ export class Facility {
   /** the suspended crystal prism of the title (its own group: it is lit and turned on its own) */
   readonly prism = new THREE.Group()
   private prismSpin = new THREE.Group()
+  /** the title prism's tumble: a full turn every 7 s about an axis that wanders smoothly (new phases each load) */
+  private tumblePhase = [Math.random() * 100, Math.random() * 100, Math.random() * 100]
+  private tumbleAxis = new THREE.Vector3()
+  private tumbleStep = new THREE.Quaternion()
   private prismHalo: THREE.Sprite | null = null
   private prismEdges: THREE.LineBasicMaterial | null = null
   /** the plaza and the facade near the entrance: kept a little longer than the rest as the drone flies in */
@@ -642,6 +646,7 @@ export class Facility {
     this.prismHalo.renderOrder = -1
     this.prism.add(this.prismHalo)
     this.disposables.push(pg, prismMat, edgeGeo, edges.material as THREE.Material, haloTex, this.prismHalo.material)
+    this.prismSpin.rotation.set(-0.3 + Math.random() * 0.6, 0.5 + Math.random() * 2, Math.random() * Math.PI * 2)
     this.prism.add(this.prismSpin)
     this.prism.position.set(-62, 182, -96)
     g.add(this.prism)
@@ -674,9 +679,20 @@ export class Facility {
       this.reactorRings.forEach((r, i) => { r.rotation.y += dt * (0.25 + i * 0.12); r.rotation.x += dt * 0.08 * (i - 1) })
       for (const b of this.beacons) b.rotation.y += dt * 0.6
     }
-    // turned three-quarters to the lens (an end face and a side face both show), it rolls about its own long axis,
-    // so it reads as a triangular prism at every angle (Euler XYZ: the z spin is applied first, in the prism's frame)
-    this.prismSpin.rotation.set(-0.3, 0.5, reduced ? 0 : (this.time * Math.PI * 2) / 10)
+    // it tumbles through full turns in every direction, its axis drifting at random (still, turned three-quarters to
+    // the lens, with reduced motion)
+    if (reduced) this.prismSpin.rotation.set(-0.3, 0.5, 0)
+    else {
+      const t = this.time, f = this.tumblePhase
+      this.tumbleAxis.set(
+        Math.sin(t * 0.23 + f[0]) + 0.5 * Math.sin(t * 0.51 + f[1]),
+        Math.sin(t * 0.19 + f[1]) + 0.5 * Math.sin(t * 0.43 + f[2]),
+        Math.sin(t * 0.29 + f[2]) + 0.5 * Math.sin(t * 0.37 + f[0]),
+      )
+      if (this.tumbleAxis.lengthSq() < 1e-6) this.tumbleAxis.set(0, 1, 0)
+      this.tumbleStep.setFromAxisAngle(this.tumbleAxis.normalize(), Math.min(dt, 0.1) * (Math.PI * 2) / 7)
+      this.prismSpin.quaternion.premultiply(this.tumbleStep).normalize()
+    }
   }
   dispose(): void { for (const d of this.disposables) d.dispose(); this.world.dispose() }
 }
