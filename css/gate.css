@@ -117,8 +117,19 @@ html.reduce-motion .switch { transition: none; }
     linear-gradient(var(--cyan), var(--cyan)) right top / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right top / 2px 28px no-repeat,
     linear-gradient(var(--cyan), var(--cyan)) left bottom / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left bottom / 2px 28px no-repeat,
     linear-gradient(var(--cyan), var(--cyan)) right bottom / 28px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) right bottom / 2px 28px no-repeat,
-    linear-gradient(165deg, #1E4E8C 0%, #0A2042 52%, #061329 100%);
-  box-shadow: inset 0 1px 0 rgba(160, 225, 255, .4), inset 0 0 0 1px rgba(127, 230, 255, .18), 0 24px 60px rgba(0, 6, 18, .6); }
+    repeating-linear-gradient(180deg, rgba(127, 230, 255, .045) 0 1px, transparent 1px 4px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='27.71' height='48.00' viewBox='0 0 27.71 48.00'%3E%3Cpath d='M13.86,8.00 L27.71,16.00 L27.71,32.00 L13.86,40.00 L-0.00,32.00 L0.00,16.00 Z' fill='rgba(120,235,255,0.05)'/%3E%3Cpath d='M0.00,-16.00 L13.86,-8.00 L13.86,8.00 L0.00,16.00 L-13.86,8.00 L-13.86,-8.00 Z M27.71,-16.00 L41.57,-8.00 L41.57,8.00 L27.71,16.00 L13.86,8.00 L13.86,-8.00 Z M13.86,8.00 L27.71,16.00 L27.71,32.00 L13.86,40.00 L-0.00,32.00 L0.00,16.00 Z M0.00,32.00 L13.86,40.00 L13.86,56.00 L0.00,64.00 L-13.86,56.00 L-13.86,40.00 Z M27.71,32.00 L41.57,40.00 L41.57,56.00 L27.71,64.00 L13.86,56.00 L13.86,40.00 Z' fill='none' stroke='rgba(127,230,255,0.22)' stroke-width='1'/%3E%3C/svg%3E") center / 55.43px 96.00px repeat,
+    radial-gradient(ellipse 70% 55% at 50% 40%, rgba(94, 235, 255, .16) 0%, rgba(94, 235, 255, 0) 70%),
+    linear-gradient(165deg, rgba(24, 92, 156, .9) 0%, rgba(9, 38, 78, .92) 52%, rgba(5, 20, 44, .94) 100%);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(160, 235, 255, .55), inset 0 0 0 1px rgba(127, 230, 255, .32), inset 0 0 48px rgba(94, 235, 255, .14), 0 24px 60px rgba(0, 6, 18, .6); }
+/* the hologram's scan: a faint band of light sweeping down the honeycomb (transform only; still with reduced motion) */
+.bonus-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 28%; pointer-events: none;
+  background: linear-gradient(180deg, rgba(127, 230, 255, 0) 0%, rgba(127, 230, 255, .07) 70%, rgba(190, 248, 255, .13) 100%);
+  transform: translateY(-100%); animation: holo-scan 4.2s linear infinite; }
+@keyframes holo-scan { from { transform: translateY(-100%); } to { transform: translateY(460%); } }
+@media (prefers-reduced-motion: reduce) { .bonus-card::before { animation: none; opacity: 0; } }
+.reduce-motion .bonus-card::before { animation: none; opacity: 0; }
 /* a short screen (a phone on its side): the card runs nearly top to bottom, clear of the HUD's corners */
 @media (max-height: 520px) { .bonus-card { top: calc(64px + var(--safe-t, 0px)); bottom: calc(12px + var(--safe-b, 0px)); width: min(calc(100vw - 2 * 150px), 900px); } }
 /* crisp cut crystal, no blur: a fine dark edge under and over each line (no soft glow), and each line a rod with
