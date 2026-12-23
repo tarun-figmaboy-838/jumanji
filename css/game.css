@@ -62,7 +62,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .btn--play { min-height: 64px; min-width: 216px; padding: 0 40px; font-family: var(--display); font-size: 24px; letter-spacing: .06em; text-transform: uppercase; }
 /* Play and Play again: one round key with only the play mark (art made with Figma AI, assets/images/play-button.webp;
    its name is read out from btnPlay / btnPlayAgain). Neon pink-magenta, the title prism's own colour, so the hero and
-   the one action share it, and it stands far off the blue-violet scene: a smooth glossy disc with a deep magenta lip,
+   the one action share it, and it stands far off the blue-violet scene: a smooth polished crystal gem (soft light inside it, no facets) with a deep magenta base,
    a navy outline and a bold white play mark; its crystal feel comes from light, not bumps (a sweep and two glints now
    and then). No glow rings */
 .btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 10px 12px rgba(6, 4, 30, .6)); }
