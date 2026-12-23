@@ -321,9 +321,12 @@ export class Game implements InputTarget {
         // families read apart. Near-opaque, so a machine further on never seems to move inside the glass in front of
         // it; a sheet that fills the whole opening stays a touch clearer, so the way on still shows through it
         const jewel = o.tint
+        // its rim in a bright shade of its own colour (a neon edge), its keyline still near-white for a crisp outline
+        const rim = jewel.clone().lerp(_white, 0.45)
         for (const u of o.units) {
           u.material.uniforms.uTint.value.copy(jewel)
-          u.material.uniforms.uRim.value.set('#F6FCFF')
+          u.material.uniforms.uRim.value.copy(rim)
+          u.material.uniforms.uVivid.value = 1
           u.material.uniforms.uAlpha.value = o.data?.full ? 0.86 : 0.95
           u.material.uniforms.uHex.value = 1
         }
@@ -2319,6 +2322,6 @@ const KICK = 0.3
 const JOLT = 0.5
 /** how much faster the way out runs once the player taps (the same path, hurried) */
 const FINALE_RUSH = 2.2
-const _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875')
+const _mintTint = new THREE.Color('#77F5C1'), _amberTint = new THREE.Color('#FFC875'), _white = new THREE.Color('#FFFFFF')
 const _back = new THREE.Vector3(0, 0, 1)
 const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _m = new THREE.Vector3(), _t = new THREE.Vector3(), _fwd = new THREE.Vector3(0, 0, -1)

@@ -79,7 +79,9 @@ export interface Obstacle {
 /** the obstacles' jewels, each in two cuts: sapphire, azure, cyan, teal, violet and ice white. Never red, pink, amber
  *  or mint (pink marks the unknown in the drawings, amber and mint are the feedback). Each play deals each family its
  *  own jewel and cut (core/runs.ts), so the families read apart */
-export const JEWEL_HUES = ['#3B6BFF', '#2F55E8', '#40B2FF', '#62C2FF', '#55E8FF', '#7DF0FF', '#0AA6BC', '#1096B4', '#9C72FF', '#B08CFF', '#DCEFFF', '#C8E4FF']
+/** six saturated jewels spread from cyan to purple (each a vivid shade and a deeper one), vivid against every run's tunnel: never
+ *  pale or near-white (they washed out to frosted white), never pink, red, amber or mint (the gates' wrong and right) */
+export const JEWEL_HUES = ['#00E5FF', '#00BFEA', '#1AA8FF', '#0C8CF0', '#2F6BFF', '#2457F0', '#4B4DFF', '#3D3CE8', '#7A45FF', '#6A32F0', '#A040FF', '#8C2CEB']
 
 const GLASS_T = 0.16
 export const copyBox = (d: Box, s: Box): Box => Object.assign(d, s)

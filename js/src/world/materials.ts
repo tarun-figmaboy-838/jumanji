@@ -44,6 +44,8 @@ uniform float uPattern;
 uniform float uCrack;
 uniform float uAlpha;
 uniform float uHex;
+/** 1: a run's obstacle, a vivid jewel (its own colour in the body, edges and honeycomb; a tinted reflection) */
+uniform float uVivid;
 uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -124,19 +126,24 @@ void main() {
   float glint = (1.0 - smoothstep(0.012, 0.05, band)) * 0.35 + (1.0 - smoothstep(0.004, 0.016, abs(band - 0.09))) * 0.25;
   float sweep = exp(-pow((g - uSweep) * 2.4, 2.0));
   vec3 deep = pow(uTint, vec3(1.8));
-  vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.08 + 0.38 * fres);
+  // a vivid jewel: the body nearer its own colour, the sky's reflection taking on its tint (never a white wash)
+  deep = mix(deep, uTint * 0.82, 0.5 * uVivid);
+  sky = mix(sky, sky * uTint * 1.1, 0.6 * uVivid);
+  vec3 col = deep * shade * (0.55 + 0.45 * ndv) + sky * (0.08 + 0.38 * fres) * (1.0 - 0.6 * uVivid);
   // plain glass: lighter towards the top like a lit slab, with the sky's reflection sliding across its face
   float up = clamp(vLocal.y / max(0.2, 2.0 * uHalf.y) + 0.5, 0.0, 1.0);
-  col = mix(col, col * mix(0.86, 1.14, up) + sky * 0.16 * smoothstep(0.2, 0.9, up), plain);
+  col = mix(col, col * mix(0.86, 1.14, up) + sky * 0.16 * (1.0 - 0.7 * uVivid) * smoothstep(0.2, 0.9, up), plain);
+  // a vivid jewel glows in its own colour toward its edges
+  col += uTint * (1.0 - smoothstep(0.0, 0.42, e)) * 0.3 * uVivid;
   float a = uAlpha + fres * 0.25;
   col = mix(col, uRim, rim * 0.85);
-  col += vec3(0.16) * bevel;
+  col += mix(vec3(0.16), uTint * 0.22, uVivid) * bevel;
   // facets that face the light flash; their edges catch it as thin bright lines
   col += uSun * pow(max(dot(R, normalize(vec3(-0.25, 0.55, 0.8))), 0.0), 14.0) * 0.32 * step(0.5, uPattern);
   col = mix(col, uRim, edge * 0.5);
   a = max(a, edge * 0.7);
   a = max(a, rim * 0.85);
-  col += vec3(1.0) * glint * 0.32;
+  col += mix(vec3(1.0), uTint + 0.3, uVivid * 0.7) * glint * mix(0.32, 0.16, uVivid);
   a += glint * 0.12;
   col += vec3(1.0) * sweep * 0.75;
   a += sweep * 0.35;
@@ -167,7 +174,7 @@ void main() {
     float hr = hash21(hid * 1.37 + 0.11);
     float hcell = step(0.72, hr) * (0.5 + 0.5 * sin(uTime * (1.4 + hr * 1.8) + hr * 40.0)) * smoothstep(0.05, 0.2, hd) * inside;
     float scan = exp(-pow((vLocal.y + uHalf.y - mod(uTime * 0.9, 2.0 * uHalf.y + 1.6) + 0.8) * 3.0, 2.0)) * inside;
-    vec3 holo = mix(uTint, vec3(1.0), 0.55);
+    vec3 holo = mix(uTint, vec3(1.0), mix(0.55, 0.3, uVivid));
     col += holo * (hline * 0.55 + hcell * 0.16 + scan * 0.22);
     a = max(a, hline * 0.85);
   }
@@ -289,6 +296,7 @@ export class Materials {
         uCrack: { value: 0 },
         uAlpha: { value: 0.7 },
         uHex: { value: 0 },
+        uVivid: { value: 0 },
         uTime: this.shared.uTime,
       },
       fog: true,
