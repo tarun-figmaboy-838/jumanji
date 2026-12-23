@@ -5,7 +5,6 @@
 // reflected light that end beneath their sources. Supports have bevels and contact shadows.
 // Everything is instanced (about a dozen draw calls for the whole tunnel); colours come per module from its zone.
 import * as THREE from 'three'
-import { crystal } from './crystal.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type RouteLayout } from '../core/route.ts'
 import { ZONES, zoneAt } from './palette.ts'
@@ -106,21 +105,6 @@ function panelFadeTexture(): THREE.CanvasTexture {
   })
 }
 
-/** floor plates: dark, with fine seams along the plate edges and two faint lane margins near the walls */
-function floorTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, 256, g => {
-    g.fillStyle = '#5A6E88'
-    g.fillRect(0, 0, 256, 256)
-    const grd = g.createLinearGradient(0, 0, 256, 0)
-    grd.addColorStop(0, 'rgba(255,255,255,0.10)'); grd.addColorStop(0.18, 'rgba(255,255,255,0)'); grd.addColorStop(0.82, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(255,255,255,0.10)')
-    g.fillStyle = grd
-    g.fillRect(0, 0, 256, 256)
-    g.fillStyle = 'rgba(10,20,40,0.85)'
-    g.fillRect(0, 0, 256, 3) // the seam at each rib
-    g.fillStyle = 'rgba(160,230,255,0.22)'
-    g.fillRect(18, 0, 2, 256); g.fillRect(236, 0, 2, 256)
-  })
-}
 /** a reflected stroke of light: bright at the wall edge, fading toward the centre, soft at both ends */
 function strokeTexture(): THREE.CanvasTexture {
   return canvasTexture(128, 256, g => {
@@ -137,32 +121,49 @@ function strokeTexture(): THREE.CanvasTexture {
     g.putImageData(img, 0, 0)
   })
 }
-/** the bay glazing: a column of crystal facets (grey: the zone colour tints it), lit edges down both sides */
-function crystalTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, 512, g => {
-    const grd = g.createLinearGradient(0, 0, 0, 512)
-    grd.addColorStop(0, 'rgb(70,70,70)'); grd.addColorStop(0.5, 'rgb(40,40,40)'); grd.addColorStop(1, 'rgb(58,58,58)')
-    g.fillStyle = grd
-    g.fillRect(0, 0, 256, 512)
-    // facets: a zigzag column of triangles, each its own shade, with fine bright seams
-    const shades = [0.34, 0.6, 0.26, 0.48, 0.72, 0.3, 0.52, 0.4]
-    const rows = 4, h = 512 / rows
-    for (let r = 0; r < rows; r++) {
-      const y = r * h
-      const tris: [number, number][][] = [
-        [[0, y], [128, y + h / 2], [0, y + h]], [[256, y], [128, y + h / 2], [256, y + h]],
-        [[0, y], [256, y], [128, y + h / 2]], [[0, y + h], [256, y + h], [128, y + h / 2]],
-      ]
-      tris.forEach((t, i) => {
-        const v = Math.round(255 * shades[(r * 3 + i) % shades.length] * 0.55)
-        g.fillStyle = `rgb(${v},${v},${v})`
-        g.beginPath(); g.moveTo(t[0][0], t[0][1]); g.lineTo(t[1][0], t[1][1]); g.lineTo(t[2][0], t[2][1]); g.closePath(); g.fill()
-        g.strokeStyle = 'rgba(235,235,235,0.55)'; g.lineWidth = 2; g.stroke()
-      })
+/** the bay glazing and the ceiling: clean cut crystal, a tidy field of flat facets with fine bright seams (grey: the
+ *  zone colour tints it), and a normal map giving each facet its own tilt, so each catches the reflections on its own
+ *  like a cut gem (never a painted or streaky texture). The panel's outer edge stays straight */
+function facetTextures(cols: number, rows: number): { shade: THREE.CanvasTexture; normal: THREE.CanvasTexture } {
+  const S = 1024
+  let seed = 9
+  const rnd = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  const P: [number, number][][] = []
+  for (let r = 0; r <= rows; r++) {
+    const row: [number, number][] = []
+    for (let c = 0; c <= cols; c++) {
+      const jx = c === 0 || c === cols ? 0 : (rnd() - 0.5) * 0.72, jy = r === 0 || r === rows ? 0 : (rnd() - 0.5) * 0.72
+      row.push([((c + jx) * S) / cols, ((r + jy) * S) / rows])
     }
-    g.fillStyle = 'rgb(240,240,240)'
-    g.fillRect(0, 0, 4, 512); g.fillRect(252, 0, 4, 512)
+    P.push(row)
+  }
+  const tris: [number, number][][] = []
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const a = P[r][c], b = P[r][c + 1], d = P[r + 1][c], e = P[r + 1][c + 1]
+    if ((r + c) % 2) tris.push([a, b, e], [a, e, d])
+    else tris.push([a, b, d], [b, e, d])
+  }
+  const looks = tris.map(t => {
+    const y = (t[0][1] + t[1][1] + t[2][1]) / (3 * S)
+    // a little lighter toward the top, each facet its own shade within a calm range (no patchwork)
+    const v = Math.round(255 * (0.3 + 0.14 * (1 - y)) * (0.62 + 0.5 * rnd()))
+    const ax = (rnd() - 0.5) * 0.8, ay = (rnd() - 0.5) * 0.8, az = Math.sqrt(Math.max(0, 1 - ax * ax - ay * ay))
+    return { v, n: [Math.round((ax * 0.5 + 0.5) * 255), Math.round((ay * 0.5 + 0.5) * 255), Math.round((az * 0.5 + 0.5) * 255)] }
   })
+  const path = (g: CanvasRenderingContext2D, t: [number, number][]): void => { g.beginPath(); g.moveTo(t[0][0], t[0][1]); g.lineTo(t[1][0], t[1][1]); g.lineTo(t[2][0], t[2][1]); g.closePath() }
+  const shade = canvasTexture(S, S, g => {
+    tris.forEach((t, i) => { const v = looks[i].v; g.fillStyle = `rgb(${v},${v},${v})`; path(g, t); g.fill(); g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = 1.5; g.stroke() })
+    // fine bright seams between the facets, a crisp lit edge round the panel
+    g.strokeStyle = 'rgba(236,242,255,0.78)'; g.lineWidth = 2.4; g.lineJoin = 'round'
+    for (const t of tris) { path(g, t); g.stroke() }
+    g.fillStyle = 'rgb(240,244,255)'
+    g.fillRect(0, 0, S, 5); g.fillRect(0, S - 5, S, 5); g.fillRect(0, 0, 5, S); g.fillRect(S - 5, 0, 5, S)
+  })
+  const normal = canvasTexture(S, S, g => {
+    tris.forEach((t, i) => { const [r, gg, b] = looks[i].n; g.fillStyle = `rgb(${r},${gg},${b})`; g.strokeStyle = g.fillStyle; g.lineWidth = 1.5; path(g, t); g.fill(); g.stroke() })
+  })
+  normal.colorSpace = THREE.NoColorSpace
+  return { shade, normal }
 }
 /** the instanced material lit by its zone: its emissive is multiplied by the instance colour, and `rim` adds a
  *  fresnel glow at grazing angles (thick glass catching light along its edges) */
@@ -294,17 +295,17 @@ export class Tunnel {
     // materials (all share the baked environment through mats.setEnv)
     const graphite = mats.std({ vertexColors: true, roughness: 0.62, metalness: 0.35 })
     const fixture = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
-    const floorTex = floorTexture(), strokeTex = strokeTexture(), shadowTex = shadowTexture(), crystalTex = crystalTexture()
-    crystalTex.wrapS = THREE.RepeatWrapping
-    const floor = mats.std({ color: '#3A6AAE', map: floorTex, roughness: 0.3, metalness: 0.3, emissive: new THREE.Color('#0C2448'), emissiveIntensity: 1, envMapIntensity: 1.6 })
+    const strokeTex = strokeTexture(), shadowTex = shadowTexture(), facets = facetTextures(5, 5)
+    // the floor: the same cut crystal, darker and glossier (each facet tilted, so the light bars break across it)
+    const floor = mats.std({ color: '#4A78C0', map: facets.shade, normalMap: facets.normal, roughness: 0.16, metalness: 0.35, emissive: new THREE.Color('#0A1F40'), emissiveIntensity: 1, envMapIntensity: 1.8 })
     const stroke = new THREE.MeshBasicMaterial({ map: strokeTex, transparent: true, opacity: 0.5, depthWrite: false, fog: true })
     const ribGlass = zoneGlow(mats.std({ color: '#FFFFFF', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.74, emissive: new THREE.Color('#FFFFFF'), envMapIntensity: 1.4 }), 0.42, 1.25)
-    // the bay glazing and the ceiling: the gates' crystal (Figma AI, js/src/world/crystal.ts) lit in each zone's colour
-    const crystalMap = crystal.on.value ? crystal.tex : crystalTex
-    const glazing = zoneGlow(mats.std({ color: '#0B1F3C', roughness: 0.22, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalMap }), 1.25, 0.35)
-    const ceiling = zoneGlow(mats.std({ color: '#081A33', roughness: 0.3, metalness: 0.3, emissive: new THREE.Color('#FFFFFF'), emissiveMap: crystalMap }), 0.95, 0.2)
+    // the bay glazing and the ceiling: clean cut crystal (flat facets, fine bright seams, each facet tilted for the
+    // reflections) lit in each zone's colour
+    const glazing = zoneGlow(mats.std({ color: '#0B1F3C', roughness: 0.14, metalness: 0.35, emissive: new THREE.Color('#FFFFFF'), emissiveMap: facets.shade, normalMap: facets.normal, envMapIntensity: 1.7 }), 1.1, 0.35)
+    const ceiling = zoneGlow(mats.std({ color: '#081A33', roughness: 0.2, metalness: 0.35, emissive: new THREE.Color('#FFFFFF'), emissiveMap: facets.shade, normalMap: facets.normal, envMapIntensity: 1.4 }), 0.85, 0.2)
     const shadow = new THREE.MeshBasicMaterial({ map: shadowTex, color: '#000612', transparent: true, opacity: 0.65, depthWrite: false })
-    this.disposables.push(graphite, fixture, floor, stroke, ribGlass, glazing, ceiling, shadow, floorTex, strokeTex, shadowTex, crystalTex)
+    this.disposables.push(graphite, fixture, floor, stroke, ribGlass, glazing, ceiling, shadow, strokeTex, shadowTex, facets.shade, facets.normal)
     const even = this.moduleS.filter((_, i) => i % 2 === 0), odd = this.moduleS.filter((_, i) => i % 2 === 1)
     const mid = (f: (s: number, o: THREE.Color) => THREE.Color) => (s: number, o: THREE.Color) => f(s + MODULE / 2, o)
     inst(graphiteModule(0.62), graphite, even, null)
