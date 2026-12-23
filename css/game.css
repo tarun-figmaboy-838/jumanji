@@ -60,15 +60,15 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .logo__sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 22%; background: linear-gradient(100deg, rgba(241, 250, 255, 0) 0%, rgba(241, 250, 255, .75) 50%, rgba(241, 250, 255, 0) 100%); mix-blend-mode: overlay; transform: translateX(-140%) skewX(-18deg); opacity: 0; pointer-events: none; }
 .title__actions { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: auto; }
 .btn--play { min-height: 64px; min-width: 216px; padding: 0 40px; font-family: var(--display); font-size: 24px; letter-spacing: .06em; text-transform: uppercase; }
-/* Play and Play again: one round key with only the play mark (art made with Figma AI, assets/images/play-button.webp;
+/* Play and Play again: one round key with only the play mark (art made with Figma AI, assets/images/play-key-pink.webp;
    its name is read out from btnPlay / btnPlayAgain). Neon pink-magenta, the title prism's own colour, so the hero and
    the one action share it, and it stands far off the blue-violet scene: a smooth polished crystal gem (soft light inside it, no facets) with a deep magenta base,
    a navy outline and a bold white play mark; its crystal feel comes from light, not bumps (a sweep and two glints now
    and then). No glow rings */
-.btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 10px 12px rgba(6, 4, 30, .6)); }
+.btn--play-icon { width: 112px; height: 112px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: url('../assets/images/play-key-pink.webp') center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 10px 12px rgba(6, 4, 30, .6)); }
 /* pressed, light runs across the key: a sheen clipped to the key's own art (masked by it), so it never shows off it */
 .play-shine { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; pointer-events: none;
-  -webkit-mask: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; mask: url('../assets/images/play-button.webp') center / 100% 100% no-repeat; }
+  -webkit-mask: url('../assets/images/play-key-pink.webp') center / 100% 100% no-repeat; mask: url('../assets/images/play-key-pink.webp') center / 100% 100% no-repeat; }
 .play-sheen { position: absolute; top: -10%; bottom: -10%; left: 0; width: 46%; opacity: 0;
   background: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 240, 250, .85) 50%, rgba(255, 255, 255, 0) 100%); transform: translateX(-130%) skewX(-16deg); }
 /* its crystal life while the title waits (screens.ts): the sweep now and then, and two small four-point glints */
