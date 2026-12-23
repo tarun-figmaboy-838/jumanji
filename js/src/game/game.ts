@@ -2291,11 +2291,12 @@ const NO_MANEUVER = { kind: 'float', at: 0, angle: 0, tin: 1, hold: 0, tout: 0, 
 /** the swoop through an opening off to one side (metres before (-) and after (+) the wall): lined up by `aligned`
  *  short of it, held to `hold` past it, eased back to the middle over `back`; the nose turns `look` of the way along
  *  its path; a bank of at most `bank` rad; the roll runs from rollIn to rollOut */
-const THREAD = { aligned: 1.0, hold: 0.9, back: 6.2, look: 0.75, bank: 0.4, rollIn: -2.4, rollOut: 1.6 }
+const THREAD = { aligned: 1.0, hold: 0.9, back: 6.2, look: 0.75, bank: 0.4, rollIn: -3.8, rollOut: 4.6 }
 /** through a breached wall the drone glides at THREAD_V (m/s) so the opening's hologram, and the roll through it, are
  *  seen: the course's whole clock slows with it (as with Focus), so moving glass keeps its timing. Fully slow from
- *  in1 to out0 (m from the wall, the roll inside it), eased in and out over the metres either side */
-const THREAD_V = 2.6, THREAD_SLOW = { in0: -3.8, in1: -2.6, out0: 2.2, out1: 4.8 }
+ *  in1 to out0 (m from the wall), eased in and out over the metres either side. The roll's one full turn runs over
+ *  THREAD.rollIn..rollOut inside it: about 4 s, never faster than about 180 degrees a second */
+const THREAD_V = 2.2, THREAD_SLOW = { in0: -4.6, in1: -3.6, out0: 4.4, out1: 6.8 }
 function threadRate(dd: number, v: number): number {
   const S = THREAD_SLOW
   if (dd <= S.in0 || dd >= S.out1) return 1
