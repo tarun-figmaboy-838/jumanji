@@ -1,6 +1,6 @@
-// A question gate: one continuous slab of cut crystal that seals the tunnel from the floor to the roof between two
-// fixed jambs and a header, held by two latches at mid height. Closed, it is a single piece: no tiles, no seams and no
-// reading panel. The question, the drawing's lines, labels and areas are engraved in its face (js/src/world/etch.ts,
+// A question gate: one continuous slab of cut crystal that seals the tunnel between two fixed jambs, a header and a
+// sill (the bulkhead fills the section round it, floor to roof), held by two latches at mid height. Closed, it is a
+// single piece: no tiles, no seams and no reading panel. The question, the drawing's lines, labels and areas are engraved in its face (js/src/world/etch.ts,
 // mirrored from the accessible layout by js/src/ui/etchPainter.ts), and the three answer keys sit in round recesses
 // cut into it: physical keys with their value on the cap (the number big, the unit under it), idle cyan, wrong amber
 // and sunk, right mint and standing forward, the others navy.
@@ -9,7 +9,7 @@
 //   G01  a three-point lift: lugs and cables at the top, guide rails in the jambs, counterweights falling as it rises
 //   G02  a mirror slide: two leaves part at the centre into pockets in the jambs
 //   G03  a diagonal release along the triangle's long side: the two halves shear apart along the cut
-//   G04  a balanced split: the upper and lower halves part to the header and the floor, wheels turning in the jambs
+//   G04  a balanced split: the upper and lower halves part to the header and the sill, wheels turning in the jambs
 //   G05  three vertical leaves rise one after another, 140 ms apart
 //   G06  a top hinge: the slab swings up and away, 90 degrees
 //   G07  twin leaves swing away on vertical hinges in the jambs
@@ -23,7 +23,7 @@ import * as THREE from 'three'
 import { wallFacets } from './facets.ts'
 import { BEND_GLSL, bendUniforms } from './bend.ts'
 import { axisBox, type Box } from '../game/collide.ts'
-import { EYE, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, WALL_H } from '../core/route.ts'
+import { EYE, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, WALL_H, FLOOR_Y, ROOF_Y } from '../core/route.ts'
 import type { Materials } from './materials.ts'
 import { box, merge } from './tunnel.ts'
 import { machineKit } from './obstacles.ts'
@@ -92,7 +92,7 @@ function mechanism(kind: number): { leaves: LeafDef[]; seams: [V2, V2][] } {
         seams: [[[-X, yl], [X, yr]]],
       }
     }
-    case 4: // balanced: the halves part to the header and the floor
+    case 4: // balanced: the halves part to the header and the sill
       return {
         leaves: [
           { poly: [[-X, CY], [X, CY], [X, Y], [-X, Y]], pose: e => [0, e * (Y - CY + 0.45), 0, 0, 0, 0] },
@@ -230,7 +230,7 @@ void main() {
     col += vec3(0.85, 0.95, 1.0) * pow(max(dot(R, normalize(vec3(-0.35, 0.8, 0.5))), 0.0), 40.0) * 0.14;
     float sw = exp(-pow((p.x * 0.5 + p.y - mod(uTime * 1.1, 20.0) + 6.0) / 0.7, 2.0));
     col += mix(uLine, vec3(1.0), 0.3) * sw * 0.04;
-    // the edges where the face meets the jambs, the header and the floor: shadowed toward them, then a fine lit bevel
+    // the edges where the face meets the jambs, the header and the sill: shadowed toward them, then a fine lit bevel
     float edge = min(uSize.x - abs(p.x), min(p.y, uSize.y - p.y));
     col *= 0.78 + 0.22 * smoothstep(0.0, 1.1, edge);
     col += mix(uLine, vec3(1.0), 0.45) * (1.0 - smoothstep(0.0, 0.045, edge)) * 0.3;
@@ -355,21 +355,24 @@ export class GateWall {
     const [baseHex, lineHex] = HUES[kind] ?? HUES[0]
     const base = new THREE.Color(baseHex), light = new THREE.Color(lineHex)
     this.group.position.z = -s
-    // ---- the bulkhead round the wall: the jambs (returns to the shell) and the header over it, the opening's edge
-    // lit in the wall's own light, and lines of that light across the bulkhead's face (it fills the big tunnel)
-    const jw = TUNNEL_HALF_W - WALL_HALF_W, jx = WALL_HALF_W + jw / 2, hb = WALL_H - 0.12
+    // ---- the bulkhead round the wall: the jambs (returns to the shell), the header over it and the sill under it
+    // (the drone floats on the tunnel's centre line, so the shell's floor lies well below the wall), the opening's
+    // edge lit in the wall's own light, and lines of that light across the bulkhead's face (it fills the big tunnel)
+    const jw = TUNNEL_HALF_W - WALL_HALF_W, jx = WALL_HALF_W + jw / 2, hb = WALL_H - 0.12, sb = 0.12
     const parts: THREE.BufferGeometry[] = []
-    for (const sd of [-1, 1]) parts.push(box(jw, TUNNEL_H, 0.84, sd * jx, TUNNEL_H / 2, JAMB_Z - 0.42, '#142D47'))
-    parts.push(box(WALL_HALF_W * 2 + 0.1, TUNNEL_H - hb, 0.84, 0, (TUNNEL_H + hb) / 2, JAMB_Z - 0.42, '#142D47'))
+    for (const sd of [-1, 1]) parts.push(box(jw, TUNNEL_H, 0.84, sd * jx, (FLOOR_Y + ROOF_Y) / 2, JAMB_Z - 0.42, '#142D47'))
+    parts.push(box(WALL_HALF_W * 2 + 0.1, ROOF_Y - hb, 0.84, 0, (ROOF_Y + hb) / 2, JAMB_Z - 0.42, '#142D47'))
+    parts.push(box(WALL_HALF_W * 2 + 0.1, sb - FLOOR_Y, 0.84, 0, (sb + FLOOR_Y) / 2, JAMB_Z - 0.42, '#142D47'))
     this.group.add(new THREE.Mesh(merge(parts), kit.frame))
     const edgeLight = new THREE.MeshBasicMaterial({ color: light.clone().lerp(new THREE.Color('#FFFFFF'), 0.25) })
-    const edges = [box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, hb - 0.04, JAMB_Z + 0.01, '#FFFFFF')]
-    for (const sd of [-1, 1]) edges.push(box(0.035, hb - 0.3, 0.02, sd * (WALL_HALF_W + 0.07), (hb - 0.3) / 2 + 0.2, JAMB_Z + 0.01, '#FFFFFF'))
+    const edges = [box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, hb - 0.04, JAMB_Z + 0.01, '#FFFFFF'), box(WALL_HALF_W * 2 - 0.2, 0.03, 0.02, 0, sb + 0.04, JAMB_Z + 0.01, '#FFFFFF')]
+    for (const sd of [-1, 1]) edges.push(box(0.035, hb - sb - 0.2, 0.02, sd * (WALL_HALF_W + 0.07), (hb + sb) / 2, JAMB_Z + 0.01, '#FFFFFF'))
     if (jw > 1) {
-      // the bulkhead's face: a frame of light a step outside the opening, and a band across the header
-      const fx = WALL_HALF_W + 0.55, fy = hb + 0.5
-      for (const sd of [-1, 1]) edges.push(box(0.03, fy - 0.2, 0.02, sd * fx, (fy + 0.2) / 2, JAMB_Z + 0.01, '#FFFFFF'))
-      edges.push(box(fx * 2, 0.03, 0.02, 0, fy, JAMB_Z + 0.01, '#FFFFFF'), box(TUNNEL_HALF_W * 2 - 1.6, 0.03, 0.02, 0, (fy + TUNNEL_H) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+      // the bulkhead's face: a frame of light a step outside the opening, and a band across the sill
+      const fx = WALL_HALF_W + 0.55, fy = Math.min(hb + 0.5, ROOF_Y - 0.25), fb = sb - 0.5
+      for (const sd of [-1, 1]) edges.push(box(0.03, fy - fb, 0.02, sd * fx, (fy + fb) / 2, JAMB_Z + 0.01, '#FFFFFF'))
+      edges.push(box(fx * 2, 0.03, 0.02, 0, fy, JAMB_Z + 0.01, '#FFFFFF'), box(fx * 2, 0.03, 0.02, 0, fb, JAMB_Z + 0.01, '#FFFFFF'))
+      edges.push(box(TUNNEL_HALF_W * 2 - 1.6, 0.03, 0.02, 0, (fb + FLOOR_Y) / 2, JAMB_Z + 0.01, '#FFFFFF'))
     }
     this.group.add(new THREE.Mesh(merge(edges), edgeLight))
     for (const sd of [-1, 1]) {

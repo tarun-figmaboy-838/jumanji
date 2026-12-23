@@ -5,7 +5,7 @@
 // waits count unpaused game time on the fixed 1/120 s clock (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
 import { LEVELS, PRAISE, type GateData } from '../core/data.ts'
-import { buildRoute, EYE, GATE_STOP, WALL_HALF_W, WALL_H, runDistance, launchDistance, passSeconds, Glide, smooth, PLAYER_R, TUNNEL_HALF_W, TUNNEL_H, type RouteLayout } from '../core/route.ts'
+import { buildRoute, EYE, GATE_STOP, WALL_HALF_W, WALL_H, runDistance, launchDistance, passSeconds, Glide, smooth, PLAYER_R, TUNNEL_HALF_W, ROOF_Y, machineRibs, type RouteLayout } from '../core/route.ts'
 import { Store } from '../core/store.ts'
 import { Ending, FLOOD, type EndingPose } from '../core/ending.ts'
 import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
@@ -51,8 +51,9 @@ type Move =
   | { kind: 'run' }
   | { kind: 'finale' }
 const ECON = LEVELS.economy
-/** the obstacles' jewel colours (no red: amber and red never mean a target) */
-const JEWELS = ['#A77BFF', '#3EF0C4', '#FF7AD9', '#62E6FF'].map(c => new THREE.Color(c))
+/** the practice and warm-up targets' jewels: violet, sapphire, cyan, periwinkle (never red, pink, amber or mint:
+ *  pink marks the unknown, amber and mint are the feedback). The runs' machines wear their family's jewel */
+const JEWELS = ['#A77BFF', '#4C7DFF', '#62E6FF', '#8C9CFF'].map(c => new THREE.Color(c))
 /** a volley as a bunch round the aim (degrees across, up), never a line: a pair on a slant, a triangle, a diamond,
  *  then four round a centre ball */
 const BUNCH: [number, number][][] = [
@@ -268,7 +269,7 @@ export class Game implements InputTarget {
     this.bend = new Bend(R)
     BENDS.current = this.bend
     this.env = new Env(scene, view.renderer, this.mats)
-    this.tunnel = new Tunnel(R, this.mats, [R.entranceS, R.demoGateS, ...R.gateS])
+    this.tunnel = new Tunnel(R, this.mats, [R.entranceS, R.demoGateS, ...R.gateS, ...machineRibs(R)])
     scene.add(this.tunnel.group)
     this.chambers = new Chambers(R, this.mats)
     scene.add(this.chambers.group)
@@ -308,14 +309,15 @@ export class Game implements InputTarget {
       const ring = r.boost ? new BoostRing(r.boost, this.mats) : null
       if (ring) hold(ring.group, ring.s)
       scene.add(group)
-      obstacles.forEach((o, i) => {
-        // each obstacle a solid jewel of its own against the blue tunnel (amethyst, mint, pink, cyan in turn, so
-        // neighbours differ); a sheet that fills the whole opening stays clearer, so the way on shows through it
-        const jewel = JEWELS[(i + r.index) % JEWELS.length]
+      obstacles.forEach(o => {
+        // each obstacle a solid jewel against the blue tunnel: its family's this play (world/obstacles.ts), so the
+        // families read apart. Near-opaque, so a machine further on never seems to move inside the glass in front of
+        // it; a sheet that fills the whole opening stays a touch clearer, so the way on still shows through it
+        const jewel = o.tint
         for (const u of o.units) {
           u.material.uniforms.uTint.value.copy(jewel)
           u.material.uniforms.uRim.value.set('#F6FCFF')
-          u.material.uniforms.uAlpha.value = o.data?.full ? 0.62 : 0.9
+          u.material.uniforms.uAlpha.value = o.data?.full ? 0.86 : 0.95
           u.material.uniforms.uHex.value = 1
         }
       })
@@ -346,7 +348,7 @@ export class Game implements InputTarget {
       solid: (_box, at, _v, ball) => this.onSolid(at, ball),
     })
     // inside the tunnel: the floor, both walls and the roof turn a ball back
-    this.sim.walls = { halfW: TUNNEL_HALF_W, roof: TUNNEL_H, inside: z => -z > R.tunnelStartS && -z < R.tunnelEndS }
+    this.sim.walls = { halfW: TUNNEL_HALF_W, roof: ROOF_Y, inside: z => -z > R.tunnelStartS && -z < R.tunnelEndS }
     this.sim.onExpire = (p, v) => this.ballView.settle(p, v)
     scene.add(view.camera)
     this.shatter.setEnv(this.mats.env)
@@ -1722,7 +1724,7 @@ export class Game implements InputTarget {
       const ent = this.entrance
       const next = Math.min(this.flight.duration, this.flightT + h)
       this.flight.at(next, _p, _l)
-      if (ent.isOpen || -_p.z < R.entranceS - 2.5 || _p.y > TUNNEL_H + 1) this.flightT = next
+      if (ent.isOpen || -_p.z < R.entranceS - 2.5 || _p.y > ROOF_Y + 1) this.flightT = next
       this.cueFlight()
       if (this.flightT >= this.flight.duration) { this.move = { kind: 'hold' }; this.camS = -_p.z; m.res() }
     } else if (m.kind === 'glide') {
@@ -1884,9 +1886,10 @@ export class Game implements InputTarget {
     }
   }
 
-  /** first person: 1.7 m up, facing along the course; a bank into bends within the run's limit (4-9 degrees) and a
-   *  pitch of at most 2; in the run's chamber the authored climb, S and roll (comfort or reduced motion: level, the
-   *  chamber turns instead). No head bob; level and still at every gate */
+  /** first person: floating on the tunnel's centre line (eye height for what the player meets), facing along the
+   *  course; a bank into bends within the run's limit (4-9 degrees) and a pitch of at most 2; in the run's chamber the
+   *  authored rise, S and roll (comfort or reduced motion: level, the chamber turns instead). A slow float of a few
+   *  centimetres on the way; level and still at every gate */
   private placeCamera(): void {
     const cam = this.view.camera
     let x = 0, y = EYE, pitch = 0, roll = 0
@@ -1904,7 +1907,7 @@ export class Game implements InputTarget {
     // a breached wall: the drone threads its opening (eased in from the stop before it, back out over 6 m past it)
     const th = this.threadPose()
     x += th.x; y += th.y
-    // the run's chamber: the climb to the centre line, the S, and the roll (comfort: half the climb, no roll)
+    // the run's chamber: the gentle rise, the S, and the roll (comfort: half the rise, no roll)
     const fp = this.flightPose()
     const c = this.comfort ? 0.5 : 1
     x += fp.x * c; y += fp.lift * c
@@ -1916,6 +1919,12 @@ export class Game implements InputTarget {
       const e = this.exitPose
       y += e.lift; look = e.pitch
       if (!this.comfort) roll += e.roll
+    }
+    if (full) {
+      // floating on the tunnel's centre line: a slow bob and sway of a few centimetres, gone at every gate stop and
+      // behind a bonus panel (none with reduced motion)
+      const f = (1 - this.view.gateBlend) * (1 - smooth(this.level)), t = this.glowT
+      x += Math.sin(t * 0.71) * 0.035 * f; y += Math.sin(t * 1.13 + 0.8) * 0.055 * f; roll += Math.sin(t * 0.53 + 2.1) * 0.006 * f
     }
     cam.position.set(x, y, -this.camS)
     const amt = this.bendAmt * (1 - smooth(this.level))
@@ -2046,7 +2055,7 @@ export class Game implements InputTarget {
     // the facility is drawn only while the drone is outside; the tunnel only as far as the fog reaches (from the hall,
     // only the stretch its first straight wraps)
     const p = cam.position
-    const inTunnel = p.z < -3 && Math.abs(p.x) < TUNNEL_HALF_W + 1 && p.y < TUNNEL_H + 0.5
+    const inTunnel = p.z < -3 && Math.abs(p.x) < TUNNEL_HALF_W + 1 && p.y < ROOF_Y + 0.5
     const outside = (this.phase === 'title' || this.phase === 'intro') && !inTunnel
     this.facility.group.visible = outside
     if (outside) this.facility.update(dt, Motion.reduced)

@@ -6,7 +6,7 @@
 // new floor and fall back when it returns. No light lines: every part is crystal. In comfort mode the camera stays
 // level and the rings turn instead. Visual only: none of it collides.
 import * as THREE from 'three'
-import { EYE, TUNNEL_H, TUNNEL_K, type RouteLayout, type Chamber } from '../core/route.ts'
+import { EYE, TUNNEL_H, TUNNEL_K, FLOOR_Y, type RouteLayout, type Chamber } from '../core/route.ts'
 import { poseAt, smoother, motionSec, type FlightPose } from '../core/maneuvers.ts'
 import { paint, profile } from './tunnel.ts'
 import { solidCrystal, crystal } from './crystal.ts'
@@ -14,8 +14,8 @@ import type { Materials } from './materials.ts'
 import { Motion } from '../ui/motion.ts'
 import { ZONES } from './palette.ts'
 
-/** the axis the drone turns about: the tunnel's centre line (where the chambers lift it) */
-export const AXIS_Y = TUNNEL_H / 2
+/** the axis the drone turns about: the tunnel's centre line (the drone already floats on it) */
+export const AXIS_Y = FLOOR_Y + TUNNEL_H / 2
 /** the vacuum tube's inner radius: a round crystal tube lining the chamber, clear of the tunnel's floor and roof (it
  *  grows with the tunnel); its ribs sit flush in it */
 const TUBE_R = 2.3 * TUNNEL_K
@@ -61,7 +61,7 @@ export class Chambers {
       const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
       // the portals: the plate closing the square section down to the round mouth, and a crown of crystal points
       // growing out of the plate round the mouth (uneven, like a geode's lip), the opening left clear
-      const plateShape = new THREE.Shape(profile(-0.04, 0.02))
+      const plateShape = new THREE.Shape(profile(-0.04, 0.02).map(v => v.setY(v.y + FLOOR_Y)))
       plateShape.holes.push(new THREE.Path().absarc(0, AXIS_Y, TUBE_R, 0, Math.PI * 2, true))
       const plateGeo = new THREE.ExtrudeGeometry(plateShape, { depth: 0.5, bevelEnabled: false, curveSegments: 64 }).translate(0, 0, -0.25)
       // the portal rings: cut crystal lit from within in the run's light, each with a soft halo of light round it; the

@@ -4,10 +4,12 @@
 // central sightline stays dark), cyan rails run at waist height, and the glossy floor carries broad strokes of
 // reflected light that end beneath their sources. Supports have bevels and contact shadows.
 // Everything is instanced (about a dozen draw calls for the whole tunnel); colours come per module from its zone.
+// The shell is built about its own floor (y = 0 here) and the group stands it at FLOOR_Y, so the drone floats on the
+// section's centre line.
 import * as THREE from 'three'
 import { facetTextures } from './facets.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, type RouteLayout } from '../core/route.ts'
+import { TUNNEL_HALF_W, TUNNEL_H, TUNNEL_K, FLOOR_Y, type RouteLayout } from '../core/route.ts'
 import { ZONES, zoneAt } from './palette.ts'
 import type { Materials } from './materials.ts'
 
@@ -18,7 +20,8 @@ export const CHAMFER = 0.7 * TUNNEL_K
 const K = TUNNEL_K
 const RIB_D = 0.55
 
-/** the tunnel's cross-section grown by e (counter-clockwise, x/y); the floor edge sits a little lower */
+/** the tunnel's cross-section grown by e (counter-clockwise, x/y about the shell's own floor: add FLOOR_Y for the
+ *  world); the floor edge sits a little lower */
 export function profile(e: number, floorDrop = 0.05): THREE.Vector2[] {
   const W = TUNNEL_HALF_W + e, H = TUNNEL_H + e, c = CHAMFER + e * 0.4142, y0 = -e - floorDrop
   return [new THREE.Vector2(-W, y0), new THREE.Vector2(W, y0), new THREE.Vector2(W, H - c), new THREE.Vector2(W - c, H), new THREE.Vector2(-W + c, H), new THREE.Vector2(-W, H - c)]
@@ -212,6 +215,18 @@ function bayLightModule(d: number): THREE.BufferGeometry {
   return merge(parts)
 }
 
+/** where the ribs stand: one at every module seam after the entrance, left out within 1.8 m of each of `skip` (the
+ *  gates' bulkheads, and the machines that close the seam themselves: route.ts ribNear) */
+export function ribPositions(route: RouteLayout, skip: number[]): number[] {
+  const out: number[] = []
+  const s0 = route.tunnelStartS, s1 = route.tunnelEndS, n = Math.ceil((s1 - s0) / MODULE)
+  for (let i = 1; i <= n; i++) {
+    const s = s0 + i * MODULE
+    if (skip.every(g => Math.abs(g - s) > 1.8) && s < s1 - 0.5) out.push(s)
+  }
+  return out
+}
+
 export class Tunnel {
   readonly group = new THREE.Group()
   readonly ribS: number[] = []
@@ -226,13 +241,11 @@ export class Tunnel {
   private holo: { tex: THREE.Texture; mat: THREE.MeshBasicMaterial } | null = null
 
   constructor(route: RouteLayout, mats: Materials, skipRibs: number[]) {
+    this.group.position.y = FLOOR_Y
     const s0 = route.tunnelStartS, s1 = route.tunnelEndS
     const n = Math.ceil((s1 - s0) / MODULE)
     for (let i = 0; i < n; i++) this.moduleS.push(s0 + i * MODULE)
-    for (let i = 1; i <= n; i++) {
-      const s = s0 + i * MODULE
-      if (skipRibs.every(g => Math.abs(g - s) > 1.8) && s < s1 - 0.5) this.ribS.push(s)
-    }
+    this.ribS.push(...ribPositions(route, skipRibs))
     const colorAt = (s: number, key: 'rib' | 'light' | 'bay', out: THREE.Color) => {
       const z = zoneAt(route, s)
       return out.set(ZONES[z.a][key]).lerp(new THREE.Color(ZONES[z.b][key]), z.k)

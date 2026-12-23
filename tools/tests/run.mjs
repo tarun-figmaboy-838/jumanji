@@ -8,10 +8,11 @@ import * as THREE from 'three'
 import {
   buildRoute, runDistance, runSpeed, passSeconds, launchDistance, Glide, GATE_STOP, BRAKE_SEC, EYE, PLAYER_R,
   TUNNEL_HALF_W, TUNNEL_H, WALL_HALF_W, G, shutterX, pendulumPeriod, pendulumTheta, PEND, DROP, DROP_UP_Y, dropY,
-  dropRelease, hubAngle, HUB,
+  dropRelease, hubAngle, HUB, FLOOR_Y, ROOF_Y, SHELL_CHAMFER, SHELL_DIAG, WALL_TOP_Y, ENTRANCE_S, RIB_EVERY, RIB_CLEAR,
+  ribNear, machineRibs,
 } from '../../js/src/core/route.ts'
 import { fracture } from '../../js/src/game/fracture.ts'
-import { composeRuns, PLAN, FIRST, TAIL } from '../../js/src/core/runs.ts'
+import { composeRuns, PLAN, FIRST, TAIL, FAMILIES } from '../../js/src/core/runs.ts'
 import { axisBox, zBox, sweepBox, sweepSphere, sphereBox, sweepMoving } from '../../js/src/game/collide.ts'
 import { STEP, BALL_R, LAUNCH_SPEED, GRAVITY } from '../../js/src/game/sim.ts'
 import { Bend, MAX_BANK, MAX_PITCH, MAX_CREST, BANK_LIMITS, COMFORT_BANK } from '../../js/src/world/bend.ts'
@@ -19,8 +20,8 @@ import { MANEUVERS, poseAt, chamberSec, motionSec, gravityDir } from '../../js/s
 import { GateWall, profileAt } from '../../js/src/world/gateWall.ts'
 import { BONUS, BONUS_BANK, pickBonus, bonusGate } from '../../js/src/core/bonus.ts'
 import { startRun as startReserve, fresh as freshReserve } from '../../js/src/game/reserve.mjs'
-import { buildObstacle } from '../../js/src/world/obstacles.ts'
-import { MODULE } from '../../js/src/world/tunnel.ts'
+import { buildObstacle, Target, JEWEL_HUES } from '../../js/src/world/obstacles.ts'
+import { ribPositions, MODULE, CHAMFER } from '../../js/src/world/tunnel.ts'
 import { Ending, OUT_M, EXIT_V } from '../../js/src/core/ending.ts'
 const levels = JSON.parse(readFileSync(new URL('../../js/src/content/levels.json', import.meta.url)))
 const diagrams = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
@@ -69,10 +70,15 @@ test('one enclosed tunnel: no open-sky stretch, everything between the entrance 
   for (const s of [R.practicePaneS, R.demoGateS, ...R.warmS, ...R.gateS, R.finalRestS, R.prismS]) assert(inside(s), 'outside at ' + s)
   for (const r of R.runs) for (const x of [...r.obstacles, ...r.crystals, ...(r.boost ? [r.boost] : [])]) assert(inside(x.s), x.id + ' outside')
 })
+test('the drone floats at the centre of the section; the shell numbers here match the tunnel the game builds', () => {
+  near((FLOOR_Y + ROOF_Y) / 2, EYE); near(ROOF_Y - FLOOR_Y, TUNNEL_H)
+  assert.equal(SHELL_CHAMFER, CHAMFER); assert.equal(RIB_EVERY, MODULE); assert.equal(R.tunnelStartS, ENTRANCE_S)
+  near(SHELL_DIAG, TUNNEL_HALF_W + WALL_TOP_Y)
+})
 test('every crystal and boost sits inside the tunnel section, clear of the walls and the roof', () => {
   for (const r of R.runs) for (const c of [...r.crystals, ...(r.boost ? [r.boost] : [])]) {
     assert(Math.abs(c.xM) <= TUNNEL_HALF_W - 0.6, c.id + ' x')
-    assert(c.yM >= 0.6 && c.yM <= TUNNEL_H - 0.6, c.id + ' y')
+    assert(c.yM >= FLOOR_Y + 0.6 && c.yM <= ROOF_Y - 0.6, c.id + ' y')
   }
 })
 
@@ -124,9 +130,9 @@ test('the way out: a short last stretch lowers the top speed and still comes to 
 // the brief's run table: each run opens with exactly these letters at these speeds and gaps, then runs on (longer
 // journeys) with machines it has already met
 const BRIEF = [
-  [5.2, 2.6, 'CLSRCLSR', null], [5.5, 2.5, 'LRVLRSVLRV', null], [5.8, 2.4, 'SVPCSRPLSRV', 'focus'],
-  [6.1, 2.3, 'SSDCPVSLPVSRP', null], [6.4, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [6.7, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
-  [7.1, 2.15, 'VPCSHRPSHDPLVPHRS', null],
+  [6.2, 2.6, 'CLSRCLSR', null], [6.7, 2.5, 'LRVLRSVLRV', null], [7.2, 2.4, 'SVPCSRPLSRV', 'focus'],
+  [7.7, 2.3, 'SSDCPVSLPVSRP', null], [8.2, 2.25, 'PHVCPSHRDLVHPR', 'burst'], [8.7, 2.2, 'CSHVPRDSHLVPRVHP', 'flow'],
+  [9.2, 2.15, 'VPCSHRPSHDPLVPHRS', null],
 ]
 const COUNTS = [14, 16, 18, 20, 22, 24, 26]
 test("the brief's run table opens every run (speeds, gaps, letter order, boosts); the runs then go on, longer each time", () => {
@@ -145,6 +151,8 @@ test("the brief's run table opens every run (speeds, gaps, letter order, boosts)
 })
 test('deterministic teaching order (60 seeds): the same machines at the same times every play; levels.json is the default', () => {
   const base = composeRuns(levels, null)
+  // one source for the speeds: the plan, the composed runs and levels.json agree
+  base.runs.forEach((r, k) => { assert.equal(r.speedMps, PLAN[k].speed); assert.equal(levels.runs[k].speedMps, PLAN[k].speed) })
   assert.deepEqual(base.runs.map(r => r.obstacles.map(o => [o.code, o.crossingSec])), levels.runs.map(r => r.obstacles.map(o => [o.code, o.crossingSec])))
   for (let seed = 1; seed <= 60; seed++) {
     const L = composeRuns(levels, seed)
@@ -426,6 +434,99 @@ test('the aim leads moving glass with boxAt: it matches the collider update() bu
   assert.deepEqual([...kinds].sort(), ['drop', 'hub', 'pendulum', 'shutter', 'sweeper'])
 })
 
+test("seeded looks: each play deals every family its own jewel (blues, cyans, teals, violets, ice; never pink, red, amber or mint), and plays differ", () => {
+  for (const c of JEWEL_HUES) {
+    const hsl = new THREE.Color(c).getHSL({}), h = hsl.h * 360
+    assert(h >= 180 && h <= 275, c + ' hue ' + h.toFixed(0))
+  }
+  const deals = new Set()
+  for (let seed = 1; seed <= 40; seed++) {
+    const L = composeRuns(levels, seed)
+    const hue = {}
+    for (const r of L.runs) for (const o of r.obstacles) {
+      assert(Number.isInteger(o.hue) && o.hue >= 0 && o.hue < JEWEL_HUES.length, seed + ' ' + o.kind + ' hue')
+      if (o.kind in hue) assert.equal(hue[o.kind], o.hue, seed + ' one jewel per family')
+      hue[o.kind] = o.hue
+    }
+    const jewels = FAMILIES.map(f => hue[f] >> 1)
+    assert.equal(new Set(jewels).size, FAMILIES.length, seed + ' families share a jewel')
+    deals.add(FAMILIES.map(f => hue[f]).join())
+  }
+  assert(deals.size >= 30, 'plays should look different: ' + deals.size + ' deals in 40 seeds')
+})
+
+// ---------------------------------------------------------------- machines in their space
+// Every machine (and the practice pane and warm-up targets) is built and run through its motion: every vertex of every
+// part stays inside the shell's outline (walls, floor, roof, chamfers) at every sample, no rib stands within reach of
+// a machine (it replaces the rib with its own seam), no two machines share space, none reaches a gate's bulkhead, a
+// chamber or a crystal, and no solid part ever touches the drone's path.
+const SKIP = [R.entranceS, R.demoGateS, ...R.gateS, ...machineRibs(R)]
+const RIBS = ribPositions(R, SKIP)
+const machineMats = { ...mats, glass: () => new THREE.ShaderMaterial({ uniforms: { uAlpha: { value: 1 }, uEdge: { value: null }, uPattern: { value: 0 } } }) }
+const _v = new THREE.Vector3()
+/** walk a machine through times ts: check every vertex against the shell, return its world bounds (s along the course) */
+function sweepMachine(ob, ts, label) {
+  const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, s0: Infinity, s1: -Infinity }
+  const e = 0.006
+  for (const t of ts) {
+    ob.update(t)
+    ob.group.updateMatrixWorld(true)
+    ob.group.traverse(m => {
+      if (!m.isMesh) return
+      const pos = m.geometry.getAttribute('position')
+      for (let i = 0; i < pos.count; i++) {
+        _v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)
+        const s = -_v.z
+        b.x0 = Math.min(b.x0, _v.x); b.x1 = Math.max(b.x1, _v.x); b.y0 = Math.min(b.y0, _v.y); b.y1 = Math.max(b.y1, _v.y)
+        b.s0 = Math.min(b.s0, s); b.s1 = Math.max(b.s1, s)
+        if (m.userData.seam) continue // the seam band is part of the shell
+        const ok = Math.abs(_v.x) <= TUNNEL_HALF_W + e && _v.y >= FLOOR_Y - e && _v.y <= ROOF_Y + e && Math.abs(_v.x) + _v.y <= SHELL_DIAG + e
+        assert(ok, `${label} pokes out of the shell at t=${t.toFixed(2)}: (${_v.x.toFixed(3)}, ${_v.y.toFixed(3)})`)
+      }
+    })
+  }
+  return b
+}
+test('machines: inside the shell through their whole motion, clear of every rib, the gates, the chambers, the crystals, each other and the drone', () => {
+  const all = []
+  const span = (c) => Array.from({ length: 101 }, (_, i) => c - 5 + i * 0.1)
+  for (const run of R.runs) {
+    run.obstacles.forEach((o, k) => {
+      const pair = o.kind === 'shutter' && run.index === 3 ? run.obstacles.slice(0, k).filter(p => p.kind === 'shutter').length % 2 : 0
+      const ob = buildObstacle(o, machineMats, pair)
+      const b = sweepMachine(ob, span(o.crossingSec), o.id)
+      all.push({ id: o.id, b, run })
+      // the drone's path: no solid part within its volume (with a margin for the float) as it passes
+      for (let t = o.crossingSec - 0.4; t <= o.crossingSec + 0.4; t += 0.01) {
+        ob.update(t)
+        const sd = run.gateS + runDistance(t, run.v, run.T)
+        for (const sb of ob.solids) assert(!sphereBox(0, EYE, -sd, PLAYER_R + 0.06, sb), o.id + ' solid in the drone path at t=' + t.toFixed(2))
+      }
+      if (o.ribS !== undefined) assert(Math.abs(o.ribS - o.s) < RIB_CLEAR && !RIBS.includes(o.ribS), o.id + ' replaces its rib')
+    })
+  }
+  const targets = [new Target('PRACTICE', R.practicePaneS, machineMats, 'practice'), ...R.warmS.map((s, i) => new Target('WARM' + i, s, machineMats, 'warm', [0, -0.7, 0.7, 0][i]))]
+  for (const tg of targets) all.push({ id: tg.id, b: sweepMachine(tg, [0], tg.id), run: null })
+  all.sort((a, b) => a.b.s0 - b.b.s0)
+  for (let i = 0; i < all.length; i++) {
+    const { id, b, run } = all[i]
+    // no two machines (or their moving parts at any time) share a stretch of tunnel
+    if (i > 0) assert(all[i - 1].b.s1 < b.s0 - 1, `${all[i - 1].id} and ${id} overlap`)
+    // a rib's glass reaches 0.3 m and its feet 0.45 m either side of its seam: none within a machine's reach
+    for (const rs of RIBS) assert(rs + 0.45 < b.s0 || rs - 0.45 > b.s1, `${id} meets the rib at ${rs}`)
+    for (const g of R.gateS) assert(g + 1.5 < b.s0 || g - 1.5 > b.s1, `${id} reaches Gate at ${g}`)
+    if (!run) continue
+    if (run.chamber) assert(run.chamber.s0 - 0.5 > b.s1 || run.chamber.s1 + 0.5 < b.s0, id + ' reaches the chamber')
+    for (const c of [...run.crystals, ...(run.boost ? [run.boost] : [])]) assert(c.s + 0.6 < b.s0 || c.s - 0.6 > b.s1, `${id} meets ${c.id}`)
+  }
+  assert.equal(all.length, R.runs.reduce((n, r) => n + r.obstacles.length, 0) + 5)
+})
+test('a machine within reach of a rib replaces it (and only then): ribNear', () => {
+  near(ribNear(ENTRANCE_S + 7 * 20 + 1.0), ENTRANCE_S + 7 * 20)
+  assert.equal(ribNear(ENTRANCE_S + 7 * 20 + 1.2), undefined)
+  for (const s of machineRibs(R)) assert(!RIBS.includes(s))
+})
+
 test('bonus bank: three different options, one right answer checked by arithmetic, every word and drawing present', () => {
   const en = JSON.parse(readFileSync(new URL('../../locales/locales.json', import.meta.url))).en
   const figs = JSON.parse(readFileSync(new URL('../../js/src/content/diagrams.json', import.meta.url)))
@@ -493,4 +594,4 @@ test('bonus grant: exactly +10 or +15 in the run reserve, and a zero stock is no
   assert(BONUS.lowMin === 1 && BONUS.lowMax === 5 && BONUS.wrongBeforeReveal === 2)
 })
 
-console.log(`PASS • ${n} engine tests (route, enclosure, the way out, teaching order x60 seeds, hazards, fracture, moving colliders, gate walls, bend, diagrams, chambers, bonus walls)`)
+console.log(`PASS • ${n} engine tests (route, enclosure, the way out, teaching order x60 seeds, seeded looks, hazards, machines in their space, fracture, moving colliders, gate walls, bend, diagrams, chambers, bonus walls)`)

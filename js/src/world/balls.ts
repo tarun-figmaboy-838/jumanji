@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'
 import { BALL_R, TRAIL_N, type Ball } from '../game/sim.ts'
+import { FLOOR_Y, TUNNEL_HALF_W } from '../core/route.ts'
 
 export const MAX_BALLS = 72
 /** drawn radius (m): the simulation's sphere */
@@ -13,7 +14,7 @@ export const BALL_VIS_R = BALL_R
 const SEGS = TRAIL_N - 1
 const TAPER = 0.7
 const MAX_REST = 40
-const DECK_HALF = 3.5
+const DECK_HALF = TUNNEL_HALF_W - 0.2
 
 interface Rest { p: THREE.Vector3; v: THREE.Vector3; alive: boolean }
 
@@ -49,10 +50,10 @@ export class BallView {
 
   /** a ball left the simulation on the deck: let it roll on as scenery */
   settle(p: THREE.Vector3, v: THREE.Vector3): void {
-    if (Math.abs(p.x) > DECK_HALF - BALL_VIS_R || p.y > 0.6 || p.y < -0.3 || !this.deck(p.x, p.z)) return
+    if (Math.abs(p.x) > DECK_HALF - BALL_VIS_R || p.y > FLOOR_Y + 0.6 || p.y < FLOOR_Y - 0.3 || !this.deck(p.x, p.z)) return
     const r = this.rest[this.restNext]
     this.restNext = (this.restNext + 1) % MAX_REST
-    r.p.set(p.x, BALL_VIS_R, p.z)
+    r.p.set(p.x, FLOOR_Y + BALL_VIS_R, p.z)
     r.v.set(v.x, 0, v.z)
     r.alive = true
   }
@@ -69,7 +70,7 @@ export class BallView {
     const has = b.nTrail > 0
     _p.set(has ? t[0] + (b.p.x - t[0]) * alpha : b.p.x, has ? t[1] + (b.p.y - t[1]) * alpha : b.p.y, has ? t[2] + (b.p.z - t[2]) * alpha : b.p.z)
     // never drawn sunk into the deck
-    if (_p.y < BALL_VIS_R && _p.y > -0.2) _p.y = BALL_VIS_R
+    if (_p.y < FLOOR_Y + BALL_VIS_R && _p.y > FLOOR_Y - 0.2) _p.y = FLOOR_Y + BALL_VIS_R
     this.m.makeTranslation(_p.x, _p.y, _p.z)
     if (pulse) this.m.scale(this.sc.setScalar(1.3))
     im.setMatrixAt(i, this.m)
