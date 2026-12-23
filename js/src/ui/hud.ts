@@ -172,8 +172,8 @@ export class Hud {
   plus(n: number, x: number, y: number, kind: string): void { floatLabel(this.fx, T('rewardPlus', { n }), x, y, 'fx-plus--' + kind) }
   /**
    * A flash at the impact point, small glass chips flying out of it, and the cost popping there (scales past full
-   * size and settles, then rises and fades). A crash (`crash`) flashes red, cracks the screen there and pops the cost
-   * in red. Reduced motion keeps the flash, the crack and the number, still.
+   * size and settles, then rises and fades). A crash (`crash`) flashes red, bursts into red and white shards and pops
+   * the cost in red. Reduced motion keeps the flash and the number, still.
    */
   impact(n: number, x: number, y: number, tint: string, crash = false): void {
     const f = this.flash
@@ -182,20 +182,21 @@ export class Hud {
     f.style.setProperty('--fx', Math.round(x) + 'px')
     f.style.setProperty('--fy', Math.round(y) + 'px')
     gsap.timeline().set(f, { opacity: 0 }).to(f, { opacity: Motion.reduced ? 0.4 : crash ? 1 : 0.7, duration: 0.04, ease: 'none' }).to(f, { opacity: 0, duration: crash ? 0.42 : 0.26, ease: EASE.IN })
-    if (crash) this.crack(x, y)
     if (!Motion.reduced) {
-      for (let i = 0; i < 14; i++) {
+      // a crash bursts into more, larger shards, red and white (a gate's break in the glass's own tint)
+      const N = crash ? 22 : 14
+      for (let i = 0; i < N; i++) {
         const c = document.createElement('div')
         c.className = 'fx-chip'
-        c.style.setProperty('--chip', tint)
+        c.style.setProperty('--chip', crash ? (i % 3 === 0 ? '#FFE3E8' : '#FF2E4D') : tint)
         this.fx.appendChild(c)
-        const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4, dist = 90 + Math.random() * 120, s = 0.6 + Math.random() * 0.9
+        const a = (i / N) * Math.PI * 2 + Math.random() * 0.4, dist = (crash ? 130 : 90) + Math.random() * (crash ? 170 : 120), s = (crash ? 0.9 : 0.6) + Math.random() * (crash ? 1.3 : 0.9)
         gsap.set(c, { x: x - 8, y: y - 7, rotation: Math.random() * 360, scale: s, opacity: 1 })
         gsap.to(c, { x: x - 8 + Math.cos(a) * dist, y: y - 7 + Math.sin(a) * dist + 30, rotation: '+=' + (Math.random() * 540 - 270), scale: s * 0.4, opacity: 0, duration: 0.5 + Math.random() * 0.2, ease: 'power3.out', onComplete: () => c.remove() })
       }
     }
-    // a crash's cost sits still in the clear middle of the crack, and rises only as the crack fades
-    if (n > 0) this.pop('−' + n, x, y, 'fx-impact', crash ? 0.9 : 0.66, crash ? 0.5 : 0.2)
+    // a crash's cost holds a beat where it hit before it rises
+    if (n > 0) this.pop('−' + n, x, y, 'fx-impact', crash ? 0.85 : 0.66, crash ? 0.35 : 0.2)
   }
   /** a number that pops (past full size, settles), rises and fades; reduced motion: it only appears and fades */
   private pop(text: string, x: number, y: number, cls: string, hold: number, riseAt = 0.2): void {
@@ -216,40 +217,6 @@ export class Hud {
     gsap.timeline().set(this.edge, { opacity: 0 }).to(this.edge, { opacity: 1, duration: 0.03, ease: 'none' })
       .to(this.edge, { opacity: 0.85, duration: 0.12, ease: 'none' }).to(this.edge, { opacity: 0, duration: 0.4, ease: EASE.IN })
   }
-  /** a crack in the screen round (x, y): jagged white rays edged in red that snap out, hold a moment and fade; the
-   *  middle stays clear for the cost */
-  private crack(x: number, y: number): void {
-    const NS = 'http://www.w3.org/2000/svg', R = 150
-    const svg = document.createElementNS(NS, 'svg')
-    svg.setAttribute('class', 'fx-crack')
-    svg.setAttribute('viewBox', `${-R} ${-R} ${R * 2} ${R * 2}`)
-    const rays = 9, a0 = Math.random() * Math.PI * 2, lines: string[] = [], ring: [number, number][] = []
-    for (let i = 0; i < rays; i++) {
-      const a = a0 + (i / rays) * Math.PI * 2 + (Math.random() - 0.5) * 0.5, len = R * (0.7 + Math.random() * 0.3), r0 = 56
-      const pts: [number, number][] = [[Math.cos(a) * r0, Math.sin(a) * r0]]
-      for (let k = 1; k <= 4; k++) {
-        const t = k / 4, j = (Math.random() - 0.5) * 18 * t, d = r0 + (len - r0) * t
-        pts.push([Math.cos(a) * d - Math.sin(a) * j, Math.sin(a) * d + Math.cos(a) * j])
-      }
-      ring.push(pts[1])
-      lines.push(pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '))
-    }
-    // a ring of the crack joins the rays a little way out
-    lines.push(ring.concat([ring[0]]).map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '))
-    for (const cls of ['fx-crack__edge', 'fx-crack__core']) for (const d of lines) {
-      const pl = document.createElementNS(NS, 'polyline')
-      pl.setAttribute('points', d); pl.setAttribute('class', cls)
-      svg.appendChild(pl)
-    }
-    this.fx.appendChild(svg)
-    // full size on a laptop, smaller on a phone so the crack never fills the screen
-    const k = Math.max(0.62, Math.min(1, Math.min(innerWidth, innerHeight) / 640))
-    gsap.set(svg, { x: x - R, y: y - R, scale: Motion.reduced ? k : 0.35 * k, opacity: 1, rotation: 0, transformOrigin: '50% 50%' })
-    const tl = gsap.timeline({ onComplete: () => svg.remove() })
-    if (!Motion.reduced) tl.to(svg, { scale: k, duration: 0.09, ease: 'power3.out' })
-    tl.to(svg, { opacity: 0, duration: 0.4, ease: EASE.IN }, 0.42)
-  }
-
   /** the banked or running boost: one thumb-sized control bottom left */
   setBoost(bank: BoostKind | null, active: BoostKind | null, remaining: number, total: number, usable: boolean): void {
     const kind = active ?? bank

@@ -207,9 +207,9 @@ export class Materials {
       uSun: { value: new THREE.Color('#FFF4E0') },
       uTime: { value: 0 },
     }
-    // the balls glow neon (a white-hot core in electric cyan; the pulse ball in violet), clear against any glass
-    this.ball = new THREE.MeshStandardMaterial({ color: '#E8FFFF', metalness: 0.15, roughness: 0.2, emissive: new THREE.Color('#38E8FF'), emissiveIntensity: 1.25, envMapIntensity: 0.8 })
-    this.ballPulse = new THREE.MeshStandardMaterial({ color: '#F0ECFF', metalness: 0.15, roughness: 0.2, emissive: new THREE.Color('#9C8CFF'), emissiveIntensity: 1.3, envMapIntensity: 0.8 })
+    // the balls are polished steel (electricity crawls over them: js/src/world/balls.ts); the pulse ball a violet steel
+    this.ball = new THREE.MeshStandardMaterial({ color: '#E6EDF4', metalness: 1, roughness: 0.1, emissive: new THREE.Color('#5A7CA4'), emissiveIntensity: 0.5, envMapIntensity: 2.1 })
+    this.ballPulse = new THREE.MeshStandardMaterial({ color: '#D8D2FF', metalness: 0.9, roughness: 0.12, emissive: new THREE.Color('#8C7CFF'), emissiveIntensity: 0.6, envMapIntensity: 1.4 })
     this.shard = new THREE.MeshStandardMaterial({ color: '#B4F0F6', metalness: 0.28, roughness: 0.04, envMapIntensity: 1.5, transparent: true, opacity: 1, vertexColors: true, depthWrite: false, side: THREE.DoubleSide })
     this.disk = new THREE.MeshStandardMaterial({ color: '#0F2C52', metalness: 0.35, roughness: 0.32 })
     this.diskRing = new THREE.MeshStandardMaterial({ color: '#5FE3F0', metalness: 0.2, roughness: 0.25, emissive: new THREE.Color('#2FB8CC'), emissiveIntensity: 0.55 })

@@ -1656,7 +1656,7 @@ export class Game implements InputTarget {
     this.syncHud(true)
   }
   /** the crash feedback: a hard jolt (nose kicked up, a firm shake), the edges flash red, and at the impact point a
-   *  crack in the screen, chips and the cost in red */
+   *  burst of red and white shards and the cost in red */
   private impact(u: GlassUnit, loss: number): void {
     this.hud.edgeHit()
     if (!Motion.reduced) { this.kick = KICK; this.jolt = JOLT }
@@ -2170,6 +2170,7 @@ export class Game implements InputTarget {
     this.ballView.begin()
     for (const b of this.sim.balls) this.ballView.add(b, this.alpha)
     this.ballView.end(dt, cam.position.z)
+    this.ballView.electric(cam, this.glowT, Motion.reduced)
     this.updateOffer(dt)
     if (this.rules && this.phase === 'run') {
       const run = this.route.runs[this.runIdx]
