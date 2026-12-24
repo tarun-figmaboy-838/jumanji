@@ -1,13 +1,15 @@
 // The crystal city's floating districts: the title's city round the facility (facility.ts) and the city the drone
 // flies out over at the end (exitCity.ts) are built by the same hand. Each district stands on a faceted rock coming to
-// a point below, flat on top with a lit rim, and is a real city in one hue, built of crystal and trimmed in the
-// citadel gate's gold: a landmark at its heart (a setback skyscraper on a podium, or a sky-deck needle), a ring of
-// buildings round it (square setback towers with flat roofs and masts, domed halls, twin slab towers joined by sky
-// bridges, sky-deck needles, terraced halls, round towers with a cut crystal crown), sky bridges from the landmark,
-// low blocks filling the streets between them, a lit ring road and avenues on the ground, and a few small crystals
-// growing at the rim. Every building has lit floors (each lit a little differently, so the floors read as windows),
-// its edges cut in fine light, gold cornices at its setbacks, beacons on the tallest tips. Everything merges into five
-// draw calls (rocks, crystal bodies, gold, light, edge lines); the bodies are realistic polished solid crystal
+// a point below, held up by the levitation crystal glowing at that point, flat on top with a lit rim, and is a real
+// city in one hue, built of crystal and trimmed in the citadel gate's gold: a landmark at its heart (a setback
+// skyscraper on a podium, or a sky-deck needle), a ring of buildings round it (square setback towers with flat roofs
+// and masts, domed halls, twin slab towers joined by sky bridges, sky-deck needles, terraced halls, round towers with a
+// cut crystal crown), sky bridges from the landmark, low blocks filling the streets between them, a lit ring road and
+// avenues on the ground, and a few small crystals growing at the rim. Every building has lit floors (each lit a little
+// differently, so the floors read as windows), its edges cut in fine light, gold cornices at its setbacks, beacons on
+// the tallest tips. Sky bridges join each district to its neighbours (slim crystal decks at street level, lit rails, a
+// gold arch under a long span) and the city's traffic runs along them, a lane each way. Everything merges into six
+// draw calls (rocks, crystal bodies, gold, light, edge lines, traffic); the bodies are realistic polished solid crystal
 // (crystal.ts realCrystal), never see-through.
 import * as THREE from 'three'
 import { COL } from './palette.ts'
@@ -30,6 +32,8 @@ export class CityBuilder {
   private goldGeo: THREE.BufferGeometry[] = []
   private bandGeo: THREE.BufferGeometry[] = []
   private edgePos: number[] = []
+  /** the traffic's lanes: [ax, ay, az, bx, by, bz] each, one way */
+  private lanes: number[][] = []
 
   /** every random draw comes from rnd, in a fixed order (the same seed builds the same city) */
   constructor(private rnd: () => number) {}
@@ -177,6 +181,10 @@ export class CityBuilder {
     this.rockGeo.push(paint(new THREE.CylinderGeometry(R, R * 0.55, 3, 10).rotateY(spin).translate(cx, top - 2.7, cz), '#203F78'))
     this.rockGeo.push(paint(new THREE.CylinderGeometry(R * 0.55, 0, R * 1.5, 10).rotateY(spin).translate(cx, top - 4.2 - R * 0.75, cz), '#24346E'))
     this.bandGeo.push(paint(new THREE.CylinderGeometry(R + 0.08, R + 0.08, 0.3, 10, 1, true).rotateY(spin).translate(cx, top - 0.35, cz), look[2]))
+    // what holds it up: a levitation crystal glowing at the rock's point (the light under every island)
+    const tip = top - 4.2 - R * 1.5
+    this.bandGeo.push(paint(new THREE.OctahedronGeometry(1, 0).scale(R * 0.12, R * 0.42, R * 0.12).rotateY(spin).translate(cx, tip + R * 0.12, cz), look[1]))
+    this.bandGeo.push(paint(new THREE.CylinderGeometry(R * 0.2, R * 0.2, 0.3, 10, 1, true).rotateY(spin).translate(cx, tip + R * 0.42, cz), look[2], 0.8))
     const y0 = top - 0.3
     const bld = (x: number, z: number, H: number): Bld => ({ x, z, y: y0, H, look, shade: 0.82 + 0.3 * rnd(), step: Math.min(5, Math.max(2.8, H / 18)) * (far ? 1.6 : 1) })
     const used: { x: number; z: number; r: number }[] = []
@@ -238,18 +246,95 @@ export class CityBuilder {
     }
   }
 
-  /** the city in five draw calls: the rocks, the crystal bodies, the gold, the lights in `lightMat`, the edges in fine
-   *  light. Returns them with everything to dispose */
-  build(lightMat: THREE.Material): { meshes: THREE.Object3D[]; disposables: { dispose(): void }[] } {
+  /** sky bridges joining the districts into one city: each district to its nearest neighbours (at most `per`, within
+   *  `maxD` m, rock tops within `maxDy` m), never across another district. Each is a slim crystal deck from rim to rim at
+   *  street level, lit rails along both edges, a gold arch under a long span, and a lane each way for the traffic */
+  links(isles: Isle[], per = 2, maxD = 120, maxDy = 14): void {
+    const done = new Set<string>()
+    isles.forEach((a, i) => {
+      const near = isles.map((b, j) => ({ j, d: Math.hypot(b.x - a.x, b.z - a.z) - a.R - b.R }))
+        .filter(o => o.j !== i && o.d < maxD && Math.abs(isles[o.j].top - a.top) < maxDy).sort((p, q) => p.d - q.d).slice(0, per)
+      for (const { j } of near) {
+        const key = Math.min(i, j) + ':' + Math.max(i, j)
+        if (done.has(key)) continue
+        const b = isles[j], dx = b.x - a.x, dz = b.z - a.z, L0 = Math.hypot(dx, dz), ux = dx / L0, uz = dz / L0
+        // never through a third district
+        const blocked = isles.some((c, k) => {
+          if (k === i || k === j) return false
+          const t = Math.max(0, Math.min(L0, (c.x - a.x) * ux + (c.z - a.z) * uz))
+          return Math.hypot(a.x + ux * t - c.x, a.z + uz * t - c.z) < c.R + 6
+        })
+        if (blocked) continue
+        done.add(key)
+        this.bridge(a, b, HUES[(i + j) % 3])
+      }
+    })
+  }
+  private bridge(a: Isle, b: Isle, look: string[]): void {
+    const dx = b.x - a.x, dz = b.z - a.z, D = Math.hypot(dx, dz), ux = dx / D, uz = dz / D
+    const A = new THREE.Vector3(a.x + ux * a.R * 0.97, a.top - 0.2, a.z + uz * a.R * 0.97), B = new THREE.Vector3(b.x - ux * b.R * 0.97, b.top - 0.2, b.z - uz * b.R * 0.97)
+    const L = A.distanceTo(B), mid = A.clone().add(B).multiplyScalar(0.5)
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), B.clone().sub(A).normalize())
+    const lay = (g: THREE.BufferGeometry, off: THREE.Vector3) => g.applyQuaternion(q).translate(mid.x + off.x, mid.y + off.y, mid.z + off.z)
+    const bl: Bld = { x: mid.x, z: mid.z, y: Math.min(A.y, B.y) - 1, H: 2, look, shade: 0.9, step: 0 }
+    this.body(lay(new THREE.BoxGeometry(3.4, 0.7, L), new THREE.Vector3(0, -0.35, 0)), bl)
+    const side = new THREE.Vector3(uz, 0, -ux)
+    for (const k of [-1, 1]) this.bandGeo.push(paint(lay(new THREE.BoxGeometry(0.16, 0.22, L), side.clone().multiplyScalar(k * 1.62).setY(0.1)), look[2], 0.85))
+    // a gold arch under a long span: a shallow curve from end to end, dipping a tenth of the span
+    if (L > 26) {
+      const N = 10, sag = L * 0.1
+      for (let n = 0; n < N; n++) {
+        const t0 = n / N, t1 = (n + 1) / N, p0 = A.clone().lerp(B, t0), p1 = A.clone().lerp(B, t1)
+        p0.y -= 1.2 + sag * Math.sin(Math.PI * t0); p1.y -= 1.2 + sag * Math.sin(Math.PI * t1)
+        const seg = p1.clone().sub(p0), m = p0.clone().add(p1).multiplyScalar(0.5)
+        this.goldGeo.push(new THREE.BoxGeometry(0.5, 0.5, seg.length() + 0.1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), seg.normalize())).translate(m.x, m.y, m.z))
+        // hangers up to the deck at every other joint
+        if (n % 2 === 1) { const h = 1.2 + sag * Math.sin(Math.PI * t1) - 0.7; this.goldGeo.push(new THREE.BoxGeometry(0.18, h, 0.18).translate(p1.x, p1.y + h / 2, p1.z)) }
+      }
+    }
+    // the traffic: a lane each way, just over the deck
+    for (const k of [-1, 1]) {
+      const o = side.clone().multiplyScalar(k * 0.8).setY(0.45), p = A.clone().add(o), r = B.clone().add(o)
+      this.lanes.push(k < 0 ? [p.x, p.y, p.z, r.x, r.y, r.z] : [r.x, r.y, r.z, p.x, p.y, p.z])
+    }
+  }
+
+  /** the city in six draw calls: the rocks, the crystal bodies, the gold, the lights in `lightMat`, the edges in fine
+   *  light and the bridges' traffic. Returns them with everything to dispose, and `traffic(t)` to move the traffic to
+   *  time t (s) */
+  build(lightMat: THREE.Material): { meshes: THREE.Object3D[]; disposables: { dispose(): void }[]; traffic: (t: number) => void } {
     const rockMat = solidCrystal('#FFFFFF', 0.55, true), cityMat = realCrystal(undefined, true), goldMat = realGold()
     const cityEdges = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(this.edgePos, 3))
     const edgeMat = new THREE.LineBasicMaterial({ color: '#CFF4FF', transparent: true, opacity: 0.4, fog: true })
     const rocks = new THREE.Mesh(merge(this.rockGeo), rockMat), towers = new THREE.Mesh(merge(this.bodyGeo), cityMat)
     const gold = new THREE.Mesh(merge(this.goldGeo.map(g => paint(g, '#FFFFFF'))), goldMat), bands = new THREE.Mesh(merge(this.bandGeo), lightMat)
-    this.rockGeo = []; this.bodyGeo = []; this.goldGeo = []; this.bandGeo = []; this.edgePos = []
+    // the traffic on the bridges: lights spaced along every lane, all moving on at their lane's pace (one draw call)
+    const cars: { a: number[]; L: number; v: number; f0: number }[] = []
+    for (const ln of this.lanes) {
+      const L = Math.hypot(ln[3] - ln[0], ln[4] - ln[1], ln[5] - ln[2]), n = Math.max(1, Math.round(L / 16)), v = 8 + this.rnd() * 4
+      for (let k = 0; k < n; k++) cars.push({ a: ln, L, v, f0: (k + this.rnd() * 0.5) / n })
+    }
+    const carGeo = new THREE.BoxGeometry(0.5, 0.35, 2.6), carMat = new THREE.MeshBasicMaterial({ color: '#E8FBFF', fog: true })
+    const traffic = new THREE.InstancedMesh(carGeo, carMat, Math.max(1, cars.length))
+    traffic.count = cars.length
+    traffic.frustumCulled = false
+    const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), Z = new THREE.Vector3(0, 0, 1), D = new THREE.Vector3()
+    const place = (t: number) => {
+      cars.forEach((c, i) => {
+        const f = (c.f0 + (t * c.v) / c.L) % 1, a = c.a
+        D.set(a[3] - a[0], a[4] - a[1], a[5] - a[2])
+        P.set(a[0] + D.x * f, a[1] + D.y * f, a[2] + D.z * f)
+        Q.setFromUnitVectors(Z, D.normalize())
+        traffic.setMatrixAt(i, M.compose(P, Q, S))
+      })
+      traffic.instanceMatrix.needsUpdate = true
+    }
+    place(0)
+    this.rockGeo = []; this.bodyGeo = []; this.goldGeo = []; this.bandGeo = []; this.edgePos = []; this.lanes = []
     return {
-      meshes: [rocks, towers, gold, bands, new THREE.LineSegments(cityEdges, edgeMat)],
-      disposables: [rockMat, cityMat, goldMat, edgeMat, cityEdges, rocks.geometry, towers.geometry, gold.geometry, bands.geometry],
+      meshes: [rocks, towers, gold, bands, new THREE.LineSegments(cityEdges, edgeMat), traffic],
+      disposables: [rockMat, cityMat, goldMat, edgeMat, cityEdges, rocks.geometry, towers.geometry, gold.geometry, bands.geometry, carGeo, carMat],
+      traffic: place,
     }
   }
 }

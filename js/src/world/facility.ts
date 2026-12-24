@@ -211,6 +211,8 @@ export class Facility {
   private beacons: THREE.Mesh[] = []
   private disposables: { dispose(): void }[] = []
   private time = 0
+  /** move the city's bridge traffic to a time (s) */
+  private moveTraffic: (t: number) => void = () => {}
   /** the sky and the crystal plain far below (lent to the ending while the drone is out over the city) */
   readonly world: CrystalWorld
 
@@ -464,7 +466,8 @@ export class Facility {
     this.disposables.push(domeMat, dome.geometry, base.geometry, beamTex, beam.geometry, beam.material as THREE.Material)
 
     // ---- the city round the structure: floating districts (never through it, never between it and the lens), built
-    // by the city's own hand (js/src/world/city.ts): a skyline in one hue on each faceted rock, and traffic circling it
+    // by the city's own hand (js/src/world/city.ts): a city in one hue on each faceted rock, sky bridges joining them
+    // with traffic running along them
     const clear = (x: number, z: number, r: number) => S.every(q => Math.hypot(q.p.x - x, q.p.z - z) > r + W + 6) && !onSlab(x, z) && Math.hypot(x - SPIRAL.x, z - SPIRAL.z) > r + 34 && Math.hypot(x - ex.x, z - ex.z) > r + 36
     const city = new CityBuilder(rnd)
     const isles: Isle[] = []
@@ -482,9 +485,12 @@ export class Facility {
       isles.push({ x: cx, z: cz, R, top, H0 })
       city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length)
     }
+    // the sky bridges joining the districts (the city's traffic runs along them)
+    city.links(isles, 2, 110, 16)
     const built = city.build(lightMat)
     g.add(...built.meshes)
     this.disposables.push(...built.disposables)
+    this.moveTraffic = built.traffic
 
     // ---- light pulses running along the deck inside the glass, and along the plaza's approach lines
     const pulseGeo = new THREE.BoxGeometry(0.45, 0.08, 2.8)
@@ -499,30 +505,6 @@ export class Facility {
     addPulses(S, 22, 14, 0.05)
     const straightLine = (x: number): RouteSample[] => [110, -66].map((z, i) => ({ p: new THREE.Vector3(x, FLOOR_Y + 0.1, z), t: new THREE.Vector3(0, 0, -1), r: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 1, 0), s: i * 176 }))
     for (const sd of [-1, 1]) addPulses(straightLine(sd * 9), 4, 6, 0)
-    // the city's traffic: lights circling each district at two heights, the two streams going opposite ways
-    const trafficGeo = new THREE.BoxGeometry(0.5, 0.35, 2.6)
-    const laneMat = new THREE.LineBasicMaterial({ color: '#9FEFFF', transparent: true, opacity: 0.4, fog: true })
-    this.disposables.push(trafficGeo, laneMat)
-    const loop = (o: { x: number; z: number; R: number }, y: number, rad: number, dir: number): RouteSample[] => {
-      const N = 48, out: RouteSample[] = []
-      for (let i = 0; i <= N; i++) {
-        const a = dir * (i / N) * Math.PI * 2
-        const t = new THREE.Vector3(-Math.sin(a) * dir, 0, Math.cos(a) * dir)
-        out.push({ p: new THREE.Vector3(o.x + Math.cos(a) * rad, y, o.z + Math.sin(a) * rad), t, r: new THREE.Vector3().crossVectors(t, new THREE.Vector3(0, 1, 0)), n: new THREE.Vector3(0, 1, 0), s: (i / N) * Math.PI * 2 * rad })
-      }
-      return out
-    }
-    isles.forEach((o, i) => {
-      // each stream flies a faint lit lane (so the lights read as traffic on its way, never as loose sparks)
-      for (const [y, rad, dir, n, v] of [[o.top + o.H0 * 0.38, o.R + 4.5, 1, 8, 9 + (i % 3)], [o.top + o.H0 * 0.62, o.R + 2.5, -1, 6, 7 + (i % 2)]]) {
-        const path = loop(o, y, rad, dir)
-        addPulses(path, n, v, 0, trafficGeo)
-        const lane = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(path.slice(0, -1).map(q => q.p)), laneMat)
-        g.add(lane)
-        this.disposables.push(lane.geometry)
-      }
-    })
-
     // ---- the approach plaza: crystal clusters either side (a tall hexagonal crystal with a cut point and two lower ones
     // leaning out from the same root, on a stepped base), the lit approach lines
     const plaza: THREE.BufferGeometry[] = [], plazaLight: THREE.BufferGeometry[] = [], mono: THREE.BufferGeometry[] = [], gold: THREE.BufferGeometry[] = []
@@ -689,6 +671,7 @@ export class Facility {
   update(dt: number, reduced = false): void {
     this.time += dt
     this.world.update(dt, reduced)
+    if (!reduced) this.moveTraffic(this.time)
     const M = new THREE.Matrix4(), p = new THREE.Vector3()
     for (const P of this.pulses) {
       const s0 = P.S[0].s

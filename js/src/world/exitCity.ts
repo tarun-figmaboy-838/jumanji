@@ -5,7 +5,8 @@
 // open air, on an avenue of floating districts lining the way ahead on both sides (their towers rising high over its
 // eye, converging on the capital at its end), more out to the sides, a skyline ring, the far city spread to the haze
 // and lower districts under it (built by the same hand as the title's
-// city, js/src/world/city.ts), traffic circling them (the nearest streams at the drone's own height), and deep under it all the title's own crystal world (sky, sun, aurora,
+// city, js/src/world/city.ts), sky bridges joining them with the city's traffic running along them, and deep under it
+// all the title's own crystal world (sky, sun, aurora, clouds,
 // the faceted plain with its spires, js/src/world/crystalWorld.ts), lent by the facility while the drone is out here
 // and handed back after, centred under the mouth. Drawn only for the ending.
 import * as THREE from 'three'
@@ -13,8 +14,7 @@ import { mulberry32 } from '../game/fracture.ts'
 import { CityBuilder, HUES, type Isle } from './city.ts'
 import { PLAIN_CENTRE, endingSun, type CrystalWorld } from './crystalWorld.ts'
 import { solidCrystal } from './crystal.ts'
-import { EYE, FLOOR_Y } from '../core/route.ts'
-import { OUT_M, RISE_M } from '../core/ending.ts'
+import { FLOOR_Y } from '../core/route.ts'
 import { merge, paint, profile, ring } from './tunnel.ts'
 
 /** where the districts stand, as seen from the mouth: each slot an arc (rad, either side of straight ahead), a reach
@@ -39,9 +39,6 @@ const SLOTS: [number, number, number, number, number, number, number, number, nu
   // the city under the drone
   [8, -0.9, 0.9, 60, 240, -86, -62, 30, 46, 9, 13],
 ]
-/** the band round the drone's eye the traffic keeps out of (m), and how near its rest a stream may pass (m): a stream
- *  at eye height or close by shows as loose bars of light */
-const EYE_BAND = 7, TRAFFIC_CLEAR = 48
 /** the plain: its centre this far ahead of the mouth (m), so its far rim lies past the haze's end in every direction
  *  seen, and this much deeper than over the facility (m), so the city floats high over it */
 const PLAIN_AHEAD = 120, PLAIN_DROP = 150
@@ -55,8 +52,8 @@ export class ExitCity {
   private world: CrystalWorld | null = null
   private worldHome: THREE.Object3D | null = null
   private disposables: { dispose(): void }[] = []
-  private traffic: THREE.InstancedMesh
-  private cars: { x: number; z: number; y: number; rad: number; dir: number; w: number; a0: number }[] = []
+  /** move the bridges' traffic to a time (s) */
+  private moveTraffic: (t: number) => void = () => {}
   private time = 0
   private readonly mouthS: number
   private veil: THREE.ShaderMaterial
@@ -131,34 +128,13 @@ export class ExitCity {
         placed++
       }
     }
+    // the sky bridges joining the districts, and the city's traffic running along them
+    city.links(isles, 2, 120, 14)
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
     const built = city.build(lightMat)
     g.add(...built.meshes)
     this.disposables.push(lightMat, ...built.disposables)
-
-    // ---- the city's traffic: lights circling each district at two heights, the two streams going opposite ways,
-    // each on a faint lit lane (one draw call for all the lights, one for all the lanes)
-    const lanes: number[] = [], eye = EYE + RISE_M
-    isles.forEach((o, i) => {
-      for (const [y0, rad, dir, n, v] of [[o.top + o.H0 * 0.38, o.R + 4.5, 1, 8, 9 + (i % 3)], [o.top + o.H0 * 0.62, o.R + 2.5, -1, 6, 7 + (i % 2)]]) {
-        const y = Math.abs(y0 - eye) < EYE_BAND ? eye + (y0 < eye ? -EYE_BAND : EYE_BAND) : y0
-        if (Math.hypot(Math.hypot(o.x, o.z + mouthS + OUT_M) - rad, y - eye) < TRAFFIC_CLEAR) continue
-        for (let k = 0; k < n; k++) this.cars.push({ x: o.x, z: o.z, y, rad, dir, w: v / rad, a0: (k / n) * Math.PI * 2 })
-        const N = 48
-        for (let k = 0; k < N; k++) {
-          const a0 = (k / N) * Math.PI * 2, a1 = ((k + 1) / N) * Math.PI * 2
-          lanes.push(o.x + Math.cos(a0) * rad, y, o.z + Math.sin(a0) * rad, o.x + Math.cos(a1) * rad, y, o.z + Math.sin(a1) * rad)
-        }
-      }
-    })
-    const carGeo = new THREE.BoxGeometry(0.5, 0.35, 2.6), carMat = new THREE.MeshBasicMaterial({ color: '#E8FBFF', fog: true })
-    this.traffic = new THREE.InstancedMesh(carGeo, carMat, this.cars.length)
-    this.traffic.frustumCulled = false
-    const laneGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lanes, 3))
-    const laneMat = new THREE.LineBasicMaterial({ color: '#9FEFFF', transparent: true, opacity: 0.4, fog: true })
-    g.add(this.traffic, new THREE.LineSegments(laneGeo, laneMat))
-    this.disposables.push(carGeo, carMat, laneGeo, laneMat)
-    this.placeCars()
+    this.moveTraffic = built.traffic
   }
 
   /** the city is on: borrow the crystal world (sky, plain, spires) and centre its plain under the mouth */
@@ -200,17 +176,7 @@ export class ExitCity {
     this.pool.opacity = air * 0.6
     if (reduced) return
     this.time += dt
-    this.placeCars()
-  }
-  private placeCars(): void {
-    const M = _m, t = this.time
-    this.cars.forEach((c, i) => {
-      const a = c.a0 + c.dir * c.w * t
-      _p.set(c.x + Math.cos(a) * c.rad, c.y, c.z + Math.sin(a) * c.rad)
-      _q.setFromAxisAngle(_up, Math.atan2(-Math.sin(a) * c.dir, Math.cos(a) * c.dir))
-      this.traffic.setMatrixAt(i, M.compose(_p, _q, _one))
-    })
-    this.traffic.instanceMatrix.needsUpdate = true
+    this.moveTraffic(this.time)
   }
   dispose(): void { this.close(); for (const d of this.disposables) d.dispose() }
 }
@@ -233,4 +199,3 @@ function poolTexture(): THREE.CanvasTexture {
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _one = new THREE.Vector3(1, 1, 1)

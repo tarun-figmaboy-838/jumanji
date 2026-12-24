@@ -7,7 +7,11 @@
 //   ground  a faceted crystal plain far below the islands (flat-cut facets in sapphire, indigo, violet and teal, glossy:
 //           each facet reflects the sky and catches the sun), with scattered clusters of solid crystal spires rising
 //           from it. It fades into the sky's own horizon colour with distance, so there is no edge.
-// One draw call each (the spires are merged into the plain); no textures (all procedural); solid, never see-through.
+//   clouds  a deck of soft clouds drifting slowly between the floating city and the plain (two layers, a little apart,
+//           so they part over the plain as the lens moves): lit on the side toward the sun, shaded under it, fading
+//           into the same haze, so the drop under the islands reads as real air with real scale.
+// One draw call each (the spires are merged into the plain); all procedural (the clouds' density is a small tiling
+// noise texture made at start-up); the plain and spires solid, never see-through.
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
 
@@ -132,6 +136,70 @@ void main() {
 }
 `
 
+/** the cloud deck: its two layers' heights over the plain (m), the size of one cloud cell (m) */
+const CLOUD_UP = [70, 92], CLOUD_CELL = 340
+const CLOUD_VERT = /* glsl */ `
+varying vec3 vW;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`
+const CLOUD_FRAG = /* glsl */ `
+varying vec3 vW;
+uniform sampler2D uNoise;
+uniform float uNear, uFar, uLayer, uCell;
+${SKY_GLSL}
+float dens(vec2 p) {
+  // two samples at unrelated scales and turns, so the tiling never shows
+  float a = texture2D(uNoise, p).r, b = texture2D(uNoise, mat2(0.8, -0.6, 0.6, 0.8) * p * 2.3 + 0.37).r;
+  return a * 0.68 + b * 0.32;
+}
+void main() {
+  vec2 drift = vec2(uTime * 0.0016, uTime * 0.0007) * (1.0 + uLayer * 0.4);
+  vec2 p = vW.xz / uCell + drift + uLayer * vec2(0.31, 0.53);
+  float d = dens(p);
+  float cover = smoothstep(0.52 - uLayer * 0.04, 0.66, d);
+  if (cover < 0.004) discard;
+  // the light: thinner toward the sun means lit on this side, thicker means shaded under the cloud's own body
+  vec2 toSun = normalize(uSun.xz + vec2(1e-4)) * 0.035;
+  float lit = clamp(0.6 + (d - dens(p + toSun)) * 5.0 + (d - 0.6) * 0.6, 0.18, 1.0);
+  vec3 col = mix(vec3(0.22, 0.27, 0.64), vec3(0.70, 0.77, 0.97), lit);
+  col += uSunCol * 0.08 * lit * lit;
+  // into the sky's own haze with distance, and gone at the deck's far rim
+  vec3 toP = vW - cameraPosition;
+  float k = smoothstep(uNear * 0.7, uFar, length(toP));
+  col = mix(col, skyCol(normalize(toP), 0.0), k * k * (3.0 - 2.0 * k));
+  gl_FragColor = vec4(col, cover * (0.82 - uLayer * 0.16) * (1.0 - k * 0.6));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+/** the clouds' density: tiling value noise in a few octaves (256 px, made once at start-up) */
+function cloudNoise(): THREE.DataTexture {
+  const S = 256, data = new Uint8Array(S * S * 4), rnd = mulberry32(7)
+  const lattice = (P: number) => { const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = rnd(); return g }
+  const octs = [4, 8, 16, 32, 64].map(P => ({ P, g: lattice(P) }))
+  const sm = (t: number) => t * t * (3 - 2 * t)
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0, amp = 0.5, tot = 0
+    for (const { P, g } of octs) {
+      const fx = (x / S) * P, fy = (y / S) * P, ix = Math.floor(fx), iy = Math.floor(fy), tx = sm(fx - ix), ty = sm(fy - iy)
+      const at = (i: number, j: number) => g[((j % P) * P) + (i % P)]
+      const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx, bot = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx
+      v += (top + (bot - top) * ty) * amp; tot += amp; amp *= 0.5
+    }
+    const i = (y * S + x) * 4
+    data[i] = data[i + 1] = data[i + 2] = Math.round((v / tot) * 255); data[i + 3] = 255
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true
+  t.needsUpdate = true
+  return t
+}
+
 export class CrystalWorld {
   readonly group = new THREE.Group()
   private uniforms: Record<string, THREE.IUniform>
@@ -227,6 +295,21 @@ export class CrystalWorld {
     ground.renderOrder = -9
     this.group.add(ground)
     this.disposables.push(skyGeo, skyMat, groundGeo, groundMat)
+
+    // ---- the cloud deck: two layers of soft cloud between the islands and the plain
+    const noise = cloudNoise(), cloudGeo = new THREE.CircleGeometry(REACH, 48).rotateX(-Math.PI / 2)
+    this.disposables.push(noise, cloudGeo)
+    CLOUD_UP.forEach((up, i) => {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { ...this.uniforms, uNoise: { value: noise }, uLayer: { value: i }, uCell: { value: CLOUD_CELL * (1 + i * 0.35) } },
+        vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG, transparent: true, depthWrite: false, fog: false,
+      })
+      const deck = new THREE.Mesh(cloudGeo, mat)
+      deck.position.set(CX, GROUND_Y + up, CZ)
+      deck.renderOrder = -8 + i
+      this.group.add(deck)
+      this.disposables.push(mat)
+    })
   }
 
   /** the title's look, or the ending's (the drone level with the horizon, high over the city): there the aurora rides
