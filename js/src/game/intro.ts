@@ -2,10 +2,10 @@
 //   Play    the title dips to black (0.45 s, on the game clock) and the story opens in deep space
 //   1.6-12  deep space: the planet, the stars, a beat of quiet; Pip zooms in past the lens; tracked beside it at
 //           lens height, the scan beam out of its lens reads a lopsided rock ("Scanning for Crystal World..." / "That's a rock.")
-//   12-19   the scan crosses empty space, three far points answer; Pip brakes, overshoots, backs off; the points
-//           join into the practice pane's triangle, three pink crystal edges fly in and lock into a frame round it,
-//           a black hole opens inside (lensed stars, a photon ring, a tilted accretion disk and its far side arching over
-//           the shadow), starlight bends in
+//   12-19   flying on, still scanning, Pip's beam sweeps across a portal that has always been out here, whole and dim
+//           in the dark: a pink cut-crystal triangle with a black hole inside (traced light: the disk across the
+//           shadow, its far side arching over it, the photon ring, starlight bent round it); found, its light wakes in
+//           three steps; Pip brakes, overshoots, backs off
 //   19-25.4 the rock is pulled in first, spun down and swallowed by the shadow (a flash on the photon ring); Pip,
 //           proud, then pulled too: thrusters swivelled back, a held beat, a slide ("I found the portal!" / "Oh. It
 //           found me!"); followed across the rim and down into the shadow, which grows to fill the screen
@@ -351,11 +351,10 @@ export class Story {
     c(8.25, () => m.blip(0))
     c(9.2, () => m.blip(1))
     c(9.2, () => pip.cue('focus'), false)
-    // 12-19: the scan over empty space, three replies, the lines joining, the last facet seating, the pull
+    // 12-19: the scan sweeps on, catches the portal and it answers (its light waking in three steps); the pull
     c(12.6, () => m.scanSweep(1.6, 0.6))
     ;[13.3, 13.75, 14.2].forEach((t, i) => c(t, () => m.reply(i)))
-    for (const t of [15.4, 15.7, 16.0]) c(t, () => m.mech('trace', 0, true, 0.35))
-    c(18.4, () => { m.seat(); this.pull = m.pullBed(); this.pull?.set(0.25, 0.25) })
+    c(18.4, () => { this.pull = m.pullBed(); this.pull?.set(0.25, 0.25) })
     // 25-29: the facet across the lens; the rumble narrows to near silence; then air and one glass shimmer
     c(INTO[0], () => m.whoosh(0.35))
     c(OUTOF[0], () => m.whoosh(-0.3))
@@ -471,13 +470,12 @@ export class Story {
     sets.setRiftExit(world === 'rift' ? ramp(t, 25.9, 28.0) : 0)
     // ---- the portal, the lensing, the pull
     if (world === 'space') {
-      const pts = [13.3, 13.75, 14.2].map(a => clamp01((t - a) / 0.5))
-      const lines = [15.4, 15.7, 16.0].map(a => sm((t - a) / 0.55))
-      sets.setPortal({ points: pts, lines, shards: clamp01((t - 15.8) / 2.6), core: sm((t - 16.6) / 1.4), light: ramp(t, 17.0, 18.4), pull: ramp(t, 18.4, 19.4), t })
+      // the portal has always been out here, whole, dim in the dark; Pip's scan finds it and its light wakes
+      sets.setPortal({ points: [0, 0, 0], lines: [0, 0, 0], shards: 1, core: 1, light: 0.3 + 0.7 * ramp(t, 13.3, 14.6), pull: ramp(t, 18.4, 19.4), t })
       const pw = sets.portal.getWorldPosition(_v)
       const dist = Math.max(0.5, pw.distanceTo(cam.position))
       const su = sets.skyMat.uniforms
-      su.uLens.value = ramp(t, 16.0, 18.4)
+      su.uLens.value = 1
       su.uHole.value.copy(pw).sub(cam.position).normalize()
       su.uLensR.value = Math.atan((1.55 * 1.5 * 1.6) / dist)
       pip.tint(sets.portalColor, sets.portalGlow * clamp01(1 - (pw.distanceTo(pip.pos) - 6) / 12))
