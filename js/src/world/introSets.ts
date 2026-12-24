@@ -18,7 +18,8 @@
 //     route lighting along the floor to the real entrance, eight small closed facets on the entrance arch that catch the
 //     light in turn and stay locked, and, far off, a lightweight copy of the capital the finale ends on (its crown spire
 //     is the landmark, built by the same hand: js/src/world/city.ts).
-//   - the occluder: a near crystal facet that sweeps across the lens to hide each change of world.
+//   - the changes of world over the whole screen: into the black hole's shadow and out through a ring of light, and
+//     the light at the end of the crossing swelling over everything and receding into the prism's facet.
 // Nothing here touches the gameplay world: the real entrance, the tunnel and the exit city are only looked at.
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
@@ -213,7 +214,7 @@ void main() {
 // gravity into an arch over the shadow and a thinner one under it, and a faint inflow spiralling in from farther out.
 // uOn opens it (the shadow grows from a point), uDisk lights it, uPull speeds the orbit.
 const BH_VERT = `varying vec3 vW; varying vec2 vL; void main() { vL = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
-const BH_FRAG = `uniform vec3 uCenter, uN; uniform float uR, uTime, uOn, uDisk, uPull, uFade;
+const BH_FRAG = `uniform vec3 uCenter, uN; uniform float uR, uTime, uOn, uDisk, uPull, uFade, uFlash;
 varying vec3 vW; varying vec2 vL;
 ${VALUE3}
 float gauss(float x) { return exp(-x * x); }
@@ -241,13 +242,13 @@ vec3 farSide(vec3 d) {
 // hot gas at disk radius r (shadow radii) and azimuth phi: the inner edge hugs the shadow
 vec3 diskColor(float r, float phi, out float a) {
   float spin = phi + uTime * (1.1 + 2.4 * uPull) / (r * sqrt(r));
-  vec3 q = vec3(cos(spin) * 3.0, sin(spin) * 3.0, r * 3.2);
-  float n = fbm3(q) * 0.7 + vnoise(q * vec3(4.0, 4.0, 9.0)) * 0.3;
+  vec3 q = vec3(cos(spin) * 2.6, sin(spin) * 2.6, r * 1.3);
+  float n = fbm3(q + fbm3(q * 0.7 + 4.0) * 1.2) * 0.8 + vnoise(q * vec3(2.4, 2.4, 2.0)) * 0.2;
   float temp = clamp((r - 1.25) / 2.4, 0.0, 1.0);
   vec3 col = mix(vec3(1.0, 0.95, 0.99), vec3(1.0, 0.5, 0.88), smoothstep(0.0, 0.32, temp));
   col = mix(col, vec3(0.52, 0.3, 1.0), smoothstep(0.32, 1.0, temp));
   a = smoothstep(1.18, 1.36, r) * (1.0 - smoothstep(3.0, 4.1, r));
-  return col * (0.7 + 0.6 * n) * (2.6 / pow(r, 1.35));
+  return col * (0.55 + 0.9 * n) * (2.6 / pow(r, 1.35)) * (1.0 + 0.8 * uFlash);
 }
 void main() {
   float R = uR * max(uOn, 0.002);
@@ -263,8 +264,8 @@ void main() {
   float angR = asin(min(R / D, 0.999));
   float x = th / angR;
   // the far side, bent round the hole (the bend fades out by four shadow radii)
-  float thE = angR * 2.3;
-  float beta = th - thE * thE / max(th, 1e-5) * (1.0 - smoothstep(2.2, 4.2, x));
+  float thE = angR * 1.6;
+  float beta = th - thE * thE / max(th, 1e-5) * (1.0 - smoothstep(1.7, 3.0, x));
   vec3 col = farSide(normalize(c * cos(beta) + perp * sin(beta)));
   vec3 N = uN;
   vec3 U = normalize(cross(N, vec3(0.0, 0.0, 1.0)));
@@ -279,11 +280,12 @@ void main() {
   if (band > 0.0) {
     float a2;
     vec3 arc = diskColor(1.3 + (x - 1.04) * 2.9, atan(spinSide, side) * 1.1 + 3.14159, a2);
-    col += arc * band * a2 * (0.55 + 0.9 * smoothstep(-0.9, 0.9, spinSide)) * (0.45 + 0.75 * over_ + 0.3 * under) * uDisk;
+    col += arc * band * a2 * (0.55 + 0.9 * smoothstep(-0.9, 0.9, spinSide)) * (0.45 + 0.75 * over_ + 0.55 * under) * uDisk;
   }
   // the photon ring hugging the shadow, then the shadow itself (the near disk below passes in front of it)
-  col += vec3(1.0, 0.92, 0.98) * gauss((x - 1.03) * 30.0) * 2.6 * uDisk;
-  col += vec3(1.0, 0.6, 0.92) * gauss((x - 1.08) * 9.0) * 0.45 * uDisk;
+  col += vec3(1.0, 0.92, 0.98) * gauss((x - 1.025) * 42.0) * 1.6 * uDisk;
+  col += vec3(1.0, 0.6, 0.92) * gauss((x - 1.07) * 10.0) * 0.38 * uDisk;
+  col += vec3(1.0, 0.7, 0.95) * gauss((x - 1.06) * 5.0) * 1.3 * uFlash;
   col *= smoothstep(0.97, 1.005, x);
   // the near disk (ray and plane) where the hole does not hide it, and the inflow farther out
   vec3 O = -oc;
@@ -391,13 +393,34 @@ void main() {
   vec3 c = vec3(0.36, 0.92, 1.0) * (line * 1.2 + grid * 0.05 * line + fres * 0.12 * (0.3 + line));
   gl_FragColor = vec4(c * uOn, 1.0);
 }`
-const OCC_FRAG = `uniform vec3 uA, uB, uEdge; varying vec2 vUv;
+// the changes of world, drawn over the whole screen (uC: where it happens, in the screen's -1..1, uAsp its aspect):
+//   0  the black hole's shadow swallowing the view: a dark disc growing from its own edge (uR0) past the corners, its
+//      photon ring riding the edge
+//   1  the other side opening: the dark parting from the middle in a ring of light
+//   2  the light at the end of the tunnel swelling over everything (uK 0..1), or receding into the facet it came from
+const TRANS_FRAG = `uniform float uMode, uK, uAsp, uR0; uniform vec2 uC; varying vec2 vS;
 void main() {
-  float e = min(vUv.x, 1.0 - vUv.x);
-  float facet = step(0.5, fract((vUv.x * 1.6 + vUv.y * 0.7) * 1.0)) * 0.08 + step(0.62, fract(vUv.x * 2.3 - vUv.y * 1.1)) * 0.06;
-  vec3 c = mix(uA, uB, vUv.y * 0.7 + vUv.x * 0.3) * (1.0 + facet);
-  c += uEdge * (exp(-e * 60.0) * 1.2 + exp(-e * 12.0) * 0.25);
-  gl_FragColor = vec4(c, 1.0);
+  vec2 p = (vS - uC) * vec2(uAsp, 1.0);
+  float d = length(p);
+  float far = length(vec2(uAsp, 1.0)) + length(uC * vec2(uAsp, 1.0)) + 0.2;
+  vec3 dark = vec3(0.012, 0.005, 0.03), ringC = vec3(1.0, 0.8, 0.96), light = vec3(1.0, 0.93, 0.98);
+  vec3 col; float a;
+  if (uMode < 0.5) {
+    float R = mix(uR0, far, uK * uK);
+    float w = 0.012 + 0.03 * uK;
+    float ring = exp(-pow((d - R) / w, 2.0)) * (1.0 - uK * uK);
+    float inside = 1.0 - smoothstep(R - w, R, d);
+    col = mix(ringC, dark, inside); a = max(inside, ring);
+  } else if (uMode < 1.5) {
+    float R = far * uK * (2.0 - uK);
+    float w = 0.02 + 0.06 * uK;
+    float ring = exp(-pow((d - R) / w, 2.0)) * (1.0 - uK);
+    float outside = smoothstep(R - w, R + w * 0.5, d);
+    col = mix(ringC, dark, outside * (1.0 - ring)); a = max(outside, ring);
+  } else {
+    col = light; a = clamp(uK * (1.15 - 0.35 * smoothstep(0.0, 1.8, d)) + uK * uK * 0.35, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(col, a);
 }`
 
 /** one edge of the portal's frame: where it seats, where it flies in from (outward and back), its turn on the way */
@@ -424,6 +447,7 @@ export class IntroSets {
   private lines: THREE.Mesh[] = []
   private points: THREE.Sprite[] = []
   private bars: Bar[] = []
+  private frame!: THREE.Mesh
   /** the portal's light, travelling round its rim (pink to violet) and how strong it is: Pip wears it */
   readonly portalColor = new THREE.Color('#D27BFF')
   portalGlow = 0
@@ -554,7 +578,7 @@ export class IntroSets {
     // inscribed circle, its disk tilted toward where Pip first sees it, about four shadow radii out to the frame
     const coreShape = new THREE.Shape(tri(K * (IN + 0.03)).map(([x, y]) => new THREE.Vector2(x, y)))
     this.coreMat = keep(new THREE.ShaderMaterial({
-      uniforms: { uCenter: { value: new THREE.Vector3() }, uN: { value: new THREE.Vector3(0, 1, 0) }, uR: { value: INC.r / 3.3 }, uTime: { value: 0 }, uOn: { value: 0 }, uDisk: { value: 0 }, uPull: { value: 0 }, uFade: { value: 0 } },
+      uniforms: { uCenter: { value: new THREE.Vector3() }, uN: { value: new THREE.Vector3(0, 1, 0) }, uR: { value: INC.r / 3.3 }, uTime: { value: 0 }, uOn: { value: 0 }, uDisk: { value: 0 }, uPull: { value: 0 }, uFade: { value: 0 }, uFlash: { value: 0 } },
       vertexShader: BH_VERT, fragmentShader: BH_FRAG, transparent: true, depthWrite: false, fog: false,
     }))
     this.core = new THREE.Mesh(keep(new THREE.ShapeGeometry(coreShape)), this.coreMat)
@@ -584,6 +608,14 @@ export class IntroSets {
         this.portal.add(m)
         this.bars.push({ m, to, from, q0 })
       }
+      const ring = new THREE.Shape(O.map(([x, y]) => new THREE.Vector2(x, y)))
+      ring.holes.push(new THREE.Path(I.map(([x, y]) => new THREE.Vector2(x, y)).reverse()))
+      const b = 0.11, depth = 0.62
+      const rg = keep(new THREE.ExtrudeGeometry(ring, { depth: depth - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, steps: 1, curveSegments: 1 }))
+      rg.translate(0, 0, -(depth - 2 * b) / 2)
+      this.frame = new THREE.Mesh(rg, mat)
+      this.frame.visible = false
+      this.portal.add(this.frame)
     }
     // dust drawn into the opening in shallow arcs
     {
@@ -650,8 +682,9 @@ export class IntroSets {
       g.position.set(0.3, 0.6, -31)
       this.rift.add(g)
     }
-    // the flare on the prism's facet (prism units: the facet spans ~10)
-    this.exitGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: keep(glowTex()), color: '#FFC8F0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })))
+    // the flare on the prism's facet (prism units: the facet spans ~10): light, so it is not depth tested (a
+    // camera-facing card in front of a tilted facet would cross into it and be cut off along a hard line)
+    this.exitGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: keep(glowTex()), color: '#FFC8F0', transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false })))
     this.exitGlow.position.set(0, 0, 5.2)
     this.exitGlow.renderOrder = 6
     this.exitGlow.visible = false
@@ -733,16 +766,12 @@ export class IntroSets {
       this.disposables.push(...built.disposables)
     }
 
-    // ---- the occluder: a near crystal facet sweeping across the lens (a child of the camera while it is used); in the
-    // transparent pass and last of all (renderOrder 999), so nothing see-through shows over it
-    this.occMat = keep(new THREE.ShaderMaterial({ uniforms: { uA: { value: new THREE.Color('#120B36') }, uB: { value: new THREE.Color('#3A2A8E') }, uEdge: { value: new THREE.Color('#7FF3FF') } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: OCC_FRAG, depthTest: false, depthWrite: false, fog: false, transparent: true }))
-    const og = keep(new THREE.BufferGeometry())
-    // a slanted facet 1.6 wide (its leading and trailing edges cut on a slant)
-    og.setAttribute('position', new THREE.Float32BufferAttribute([-0.8, -0.7, 0, 0.6, -0.7, 0, 0.8, 0.7, 0, -0.6, 0.7, 0], 3))
-    og.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2))
-    og.setIndex([0, 1, 2, 0, 2, 3])
-    this.occluder = new THREE.Mesh(og, this.occMat)
+    // ---- the changes of world: one quad over the whole screen (kept with the camera); in the transparent pass and last
+    // of all (renderOrder 999), so nothing see-through shows over it
+    this.occMat = keep(new THREE.ShaderMaterial({ uniforms: { uMode: { value: 0 }, uK: { value: 0 }, uAsp: { value: 16 / 9 }, uR0: { value: 0 }, uC: { value: new THREE.Vector2() } },
+      vertexShader: 'varying vec2 vS; void main() { vS = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: TRANS_FRAG, depthTest: false, depthWrite: false, fog: false, transparent: true }))
+    // the whole screen, whatever the camera
+    this.occluder = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 2)), this.occMat)
     this.occluder.renderOrder = 999
     this.occluder.frustumCulled = false
     this.occluder.visible = false
@@ -768,9 +797,11 @@ export class IntroSets {
     this.lines.forEach((l, i) => { const k = o.lines[i]; l.scale.x = Math.max(1e-4, k * l.userData.len); l.visible = k > 0.001 && o.shards < 0.98 })
     ;(this.lines[0].material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - smooth01(o.shards * 1.2))
     // each edge: in over 0.55 of the formation, one after another, a decisive ease out with a small settle
+    const locked = o.shards >= 0.999
+    this.frame.visible = locked
     this.bars.forEach((b, i) => {
       const u = Math.max(0, Math.min(1, (o.shards - i * 0.2) / 0.55))
-      b.m.visible = u > 0
+      b.m.visible = u > 0 && !locked
       if (u <= 0) return
       const c1 = 1.25, c3 = c1 + 1, e = 1 + c3 * (u - 1) ** 3 + c1 * (u - 1) ** 2
       b.m.position.lerpVectors(b.from, b.to, e)
@@ -828,14 +859,21 @@ export class IntroSets {
     const off = new THREE.Color('#244A7A'), on = new THREE.Color('#8BF5FF')
     this.facets.forEach((f, i) => { const k = facets[i] ?? 0; f.line.color.copy(off).lerp(on, k); f.glow.opacity = k * 0.55 })
   }
-  /** the occluder across the lens: x from +1 (off to the right) through 0 (covering) to -1 (off to the left) */
-  setOccluder(x: number | null, exit = false): void {
-    this.occluder.visible = x !== null
-    if (x === null) return
-    this.occluder.position.set(x * 1.75, 0, -0.2)
-    this.occMat.uniforms.uA.value.set(exit ? '#1B3C8F' : '#120B36')
-    this.occMat.uniforms.uB.value.set(exit ? '#5E8EE8' : '#3A2A8E')
+  /** a change of world over the whole screen (see TRANS_FRAG), or null: none */
+  setTransition(mode: 0 | 1 | 2 | null, k = 0, cx = 0, cy = 0, aspect = 16 / 9, r0 = 0): void {
+    this.occluder.visible = mode !== null
+    if (mode === null) return
+    const u = this.occMat.uniforms
+    u.uMode.value = mode; u.uK.value = k; u.uAsp.value = aspect; u.uR0.value = r0; u.uC.value.set(cx, cy)
   }
+  /** the black hole's heart (world), just in front of the opening, where what falls in is aimed; and its real centre */
+  holeAt(out: THREE.Vector3, front = 0.05): THREE.Vector3 { this.portal.updateWorldMatrix(true, false); return out.set(0, INC.y, front).applyMatrix4(this.portal.matrixWorld) }
+  /** the black hole's shadow radius (m) */
+  get holeR(): number { return this.coreMat.uniforms.uR.value }
+  /** a flash round the shadow as something falls in (0..1) */
+  setHoleFlash(k: number): void { this.coreMat.uniforms.uFlash.value = k }
+  /** the way out at the end of the crossing (world) */
+  riftExitAt(out: THREE.Vector3): THREE.Vector3 { this.rift.updateWorldMatrix(true, false); return out.set(0.3, 0.6, -31).applyMatrix4(this.rift.matrixWorld) }
   dispose(): void {
     this.window.removeFromParent()
     this.exitGlow.removeFromParent()

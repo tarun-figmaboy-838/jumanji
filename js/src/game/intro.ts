@@ -6,10 +6,11 @@
 //           join into the practice pane's triangle, three pink crystal edges fly in and lock into a frame round it,
 //           a black hole opens inside (lensed stars, a photon ring, a tilted accretion disk and its far side arching over
 //           the shadow), starlight bends in
-//   19-25.4 the rock is pulled in first; Pip, proud, then pulled too: thrusters swivelled back, a held beat, a slide
-//           ("I found the portal!" / "Oh. It found me!"); followed across the rim on a smooth arc
-//   25.4-28.6 a near crystal facet hides each change of world; the crossing: down a wormhole to the way out, a pink
-//           triangle with the light of the far side at its heart
+//   19-25.4 the rock is pulled in first, spun down and swallowed by the shadow (a flash on the photon ring); Pip,
+//           proud, then pulled too: thrusters swivelled back, a held beat, a slide ("I found the portal!" / "Oh. It
+//           found me!"); followed across the rim and down into the shadow, which grows to fill the screen
+//   25.4-28.6 the crossing: the dark parts in a ring of light down a wormhole to the way out, a pink triangle with the
+//           light of the far side at its heart; its light swells to white, then recedes into the prism's facet
 //   28.6-36 Crystal World: the title's pink prism hangs over the approach, the portal's swirl open in its facet; the rock
 //           pops out of it, then Pip, whooshing past the lens; the camera swings round after it to the skyline and
 //           the capital far off; Pip brakes, wobbles once and hovers ("Crystal World.", whispered)
@@ -51,7 +52,8 @@ const EXIT = (() => {
   const n = new THREE.Vector3(15.25, 44.3, 94.0).sub(E).normalize()
   return { E, n, scale, F: E.clone().addScaledVector(n, 4.52 * scale) }
 })()
-const OCC_IN = [25.25, 25.65], OCC_OUT = [28.45, 28.85]
+/** the changes of world: into the shadow, out through a ring of light; the light at the end swelling, then receding */
+const INTO = [24.95, CUT.rift, 26.05], OUTOF = [28.15, CUT.city, 29.1]
 /** the camera passes the entrance's shutter after this; it holds here until the shutter is open */
 const DOOR_AT = 51.4
 
@@ -86,7 +88,7 @@ const CAM = {
     [START, 0.2, 0.08, 22.4], [3.0, 0, 0, 19.0], [3.6, 0, 0, 16.0], [4.4, 0.05, 0.02, 14.6], [5.4, 0.3, 0.04, 13.2], [6.6, 0.75, 0.05, 11.0],
     [9.0, 1.14, 0.05, 8.17], [11.4, 1.22, 0.06, 7.75], [12.3, 1.15, 0.08, 7.9], [13.3, 0.35, 0.2, 9.05], [14.6, -0.84, 0.29, 8.93],
     [16.5, -0.88, 0.3, 9.0], [19.2, -0.9, 0.3, 9.05], [20.4, -0.86, 0.3, 9.0], [22.1, -0.7, 0.3, 8.8], [23.3, 0.5, 0.36, 7.9],
-    [24.4, 4.4, 0.55, 6.3], [25.45, 11.6, 0.78, 3.6],
+    [24.4, 4.6, 0.45, 6.2], [25.45, 12.6, 0.26, 3.25],
   ])),
   rift: new Path(R([[25.0, 0.4, 0.2, 6.4], [25.45, 0.45, 0.22, 2.4], [26.5, 0.55, 0.25, -8.6], [27.6, 0.7, 0.28, -17.6], [28.6, 0.8, 0.3, -23.6]])),
   city: new Path(W([
@@ -101,7 +103,7 @@ const LOOK = {
   space: new Point3(SV([
     [START, -40, 13, -80], [2.2, -36, 11.5, -80], [3.6, 0, 0, -80], [4.8, -1.5, -0.4, -20], [6.0, -1.6, -0.2, 4.0], [7.4, -0.9, 0.02, 5.4], [9.0, -0.69, 0.05, 5.8],
     [11.6, -0.45, 0.06, 5.5], [12.4, -0.6, 0.06, 5.4], [13.2, 0.6, 0.2, 5.5], [14.0, 5.0, 0.42, 3.9], [14.6, 8.0, 0.5, 2.7], [19.2, 8.4, 0.5, 2.8],
-    [22.1, 8.6, 0.5, 3.0], [23.3, 8.8, 0.6, 3.6], [24.4, 13.0, 0.75, 2.9], [25.45, 16, 0.85, 2.0],
+    [22.1, 8.6, 0.5, 3.0], [23.3, 8.8, 0.55, 3.6], [24.4, 13.0, 0.4, 2.9], [25.45, 16, 0.15, 1.9],
   ])),
   rift: new Point3(RV([[25.45, 0.1, 0.05, -8], [28.6, 0.35, 0.12, -34]])),
   city: new Point3(WV([
@@ -124,7 +126,7 @@ const PIP = {
     [6.0, -1.6, -0.5, 9.3], [7.2, -1.1, -0.1, 8.0], [9.0, -0.9, 0, 7.2], [10.8, -0.75, 0.02, 6.9], [12.2, -0.6, 0.04, 6.6],
     [13.4, -0.45, 0.06, 6.62], [14.4, 0.42, 0.1, 6.85], [14.6, 0.5, 0.11, 6.88], [14.65, 0.5, 0.11, 6.88], [15.2, 0.44, 0.11, 6.87],
     [15.25, 0.44, 0.11, 6.87], [19.3, 0.42, 0.12, 6.88], [20.2, 0.44, 0.12, 6.86], [20.8, 0.6, 0.13, 6.82], [21.2, 0.78, 0.14, 6.76],
-    [22.15, 0.8, 0.14, 6.75], [23.3, 2.6, 0.24, 6.2], [24.4, 7.0, 0.48, 4.8], [25.45, 14.8, 0.82, 2.25],
+    [22.15, 0.8, 0.14, 6.75], [23.3, 2.6, 0.22, 6.2], [24.4, 7.0, 0.32, 4.8], [25.45, 14.6, 0.2, 2.4],
   ])),
   rift: new Path(R([[25.0, 0, 0, 4], [25.45, 0, 0, 0], [26.5, 0.1, 0.05, -11], [27.6, 0.2, 0.08, -20], [28.6, 0.3, 0.1, -26]])),
   city: new Path(W([
@@ -353,8 +355,8 @@ export class Story {
     for (const t of [15.4, 15.7, 16.0]) c(t, () => m.mech('trace', 0, true, 0.35))
     c(18.4, () => { m.seat(); this.pull = m.pullBed(); this.pull?.set(0.25, 0.25) })
     // 25-29: the facet across the lens; the rumble narrows to near silence; then air and one glass shimmer
-    c(OCC_IN[0], () => m.whoosh(0.35))
-    c(OCC_OUT[0] - 0.05, () => m.whoosh(-0.3))
+    c(INTO[0], () => m.whoosh(0.35))
+    c(OUTOF[0], () => m.whoosh(-0.3))
     c(CUT.city, () => { this.pull?.stop(); this.pull = null; this.wind = m.windBed(); this.wind?.set(0.75, 0.55); m.shimmer(); this.hum?.set(0.25, 0.4) })
     // out of the prism: the rock, then Pip past the lens; Pip brakes and wobbles once
     c(28.95, () => m.whoosh(0.45))
@@ -487,17 +489,17 @@ export class Story {
       else sets.setShield(hitT >= 0 && hitT < 7.5 ? hitT : -1, t > 38.5 && t < 41.6 ? (t - 38.5) / 3.0 : 0, bump(t, 40.6, 41.8, 46.0, 47.6), Math.max(0, vis))
       sets.setRoute(ramp(t, 42.0, 43.5) * 1.04, Array.from({ length: 8 }, (_, i) => ramp(t, 43.6 + i * 0.25, 43.85 + i * 0.25) * (1 - 0.45 * ramp(t, 46.5, 48))))
     } else sets.setShield(-1, 0, 0, 0)
-    // ---- the occluder: a near crystal facet across the lens at each change of world
     if (cam.children.indexOf(sets.occluder) < 0) cam.add(sets.occluder)
-    if (!this.reduced && t > OCC_IN[0] && t < OCC_IN[1]) sets.setOccluder(1 - 2 * sm((t - OCC_IN[0]) / (OCC_IN[1] - OCC_IN[0])))
-    else if (!this.reduced && t > OCC_OUT[0] && t < OCC_OUT[1]) sets.setOccluder(1 - 2 * sm((t - OCC_OUT[0]) / (OCC_OUT[1] - OCC_OUT[0])), true)
-    else sets.setOccluder(null)
-    // ---- the rock
+    // ---- the rock (pulled into the black hole's heart, shrinking into it as it falls; a flash round the shadow)
     const rock = sets.rock
-    if (world === 'space' && t < 21.6) ROCK.space.at(t, rock.position)
-    else if (world === 'city' && t < 41.5) ROCK.city.at(t, rock.position)
-    rock.visible = (world === 'space' && t < 21.6) || (world === 'city' && t > 28.75 && t < 41.5)
-    const spin = world === 'city' ? 0.4 * t + 2.4 * ramp(t, 36.4, 38.6) : 0.22 * t + 0.9 * ramp(t, 8.2, 9.6) + 3.5 * ramp(t, 18.8, 21.6) ** 2
+    if (world === 'space' && t < 21.6) {
+      ROCK.space.at(t, rock.position)
+      if (t > 20.3) rock.position.lerp(sets.holeAt(_h), ramp(t, 20.3, 21.45))
+    } else if (world === 'city' && t < 41.5) ROCK.city.at(t, rock.position)
+    rock.visible = (world === 'space' && t < 21.5) || (world === 'city' && t > 28.75 && t < 41.5)
+    rock.scale.setScalar(world === 'space' ? 0.55 * (1 - ramp(t, 20.85, 21.48)) + 1e-3 : 0.55)
+    sets.setHoleFlash(world === 'space' ? Math.exp(-(((t - 21.5) / 0.22) ** 2)) : 0)
+    const spin = world === 'city' ? 0.4 * t + 2.4 * ramp(t, 36.4, 38.6) : 0.22 * t + 0.9 * ramp(t, 8.2, 9.6) + 3.5 * ramp(t, 18.8, 21.6) ** 2 + 6 * ramp(t, 20.6, 21.5) ** 2
     rock.quaternion.setFromAxisAngle(_axis, spin)
     // ---- Pip
     pip.group.visible = (world === 'space' && t > 2.6) || world === 'rift' || (world === 'city' && t > 29.0 && t < END - 0.05)
@@ -531,6 +533,30 @@ export class Story {
     if (this.motor && (world === 'title' || t > 52.6)) { this.motor.stop(); this.motor = null }
     // ---- the camera (the only writer while the story runs)
     this.placeCamera(t, world, dt)
+    this.transition(t, world)
+  }
+
+  /** the changes of world over the whole screen, placed where they happen on screen: the shadow grows from its own edge
+   *  until the view is dark and the crossing opens from the middle in a ring of light; the light at the end of the
+   *  crossing swells over everything and recedes into the prism's facet as Crystal World comes in */
+  private transition(t: number, world: World): void {
+    const sets = this.sets, cam = this.host.view.camera
+    if (this.reduced || t < INTO[0] || t > OUTOF[2] || (t > INTO[2] && t < OUTOF[0])) { sets.setTransition(null); return }
+    cam.updateMatrixWorld()
+    const asp = cam.aspect
+    if (world === 'space') {
+      const c = sets.holeAt(_h, -0.5), D = c.distanceTo(cam.position)
+      c.project(cam)
+      const r0 = Math.tan(Math.asin(Math.min(0.99, sets.holeR / D))) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)
+      sets.setTransition(0, sm((t - INTO[0]) / (INTO[1] - INTO[0])), c.x, c.y, asp, r0)
+    } else if (world === 'rift' && t < INTO[2]) sets.setTransition(1, sm((t - INTO[1]) / (INTO[2] - INTO[1])), 0, 0, asp)
+    else if (world === 'rift') {
+      const c = sets.riftExitAt(_h).project(cam)
+      sets.setTransition(2, sm((t - OUTOF[0]) / (OUTOF[1] - OUTOF[0])), c.x, c.y, asp)
+    } else if (world === 'city') {
+      const c = _h.copy(EXIT.F).project(cam)
+      sets.setTransition(2, 1 - sm((t - OUTOF[1]) / (OUTOF[2] - OUTOF[1])), c.x, c.y, asp)
+    } else sets.setTransition(null)
   }
 
   /** how fast a path moves at t (m/s) */
@@ -650,4 +676,5 @@ export class Story {
 const DEG = Math.PI / 180
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3()
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _z = new THREE.Vector3(0, 0, 1)
+const _h = new THREE.Vector3()
 const _axis = new THREE.Vector3(0.3, 1, 0.2).normalize()
