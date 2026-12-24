@@ -23,7 +23,7 @@
 // Nothing here touches the gameplay world: the real entrance, the tunnel and the exit city are only looked at.
 import * as THREE from 'three'
 import { mulberry32 } from '../game/fracture.ts'
-import { realGold, solidCrystal, prismCrystal } from './crystal.ts'
+import { realGold, solidCrystal } from './crystal.ts'
 import { CityBuilder, HUES } from './city.ts'
 import { prismGeometry } from './shapes.ts'
 import { VALUE3 } from './glsl.ts'
@@ -196,6 +196,62 @@ function triBand(k0: number, k1: number): THREE.BufferGeometry {
   s.holes.push(new THREE.Path(i.map(([x, y]) => new THREE.Vector2(x, y)).reverse()))
   return new THREE.ShapeGeometry(s)
 }
+/** the portal frame's cut: a crystal bar's cross-section from its inner edge (u 0) to its outer edge (u 1), z out of
+ *  the pane: a wall, a narrow bevel, two broad facets meeting at a raised ridge down the middle, the bevel and the
+ *  wall outside, the flat back */
+const FRAME_CUT: [number, number][] = [[0, -0.31], [0, 0.08], [0.09, 0.2], [0.5, 0.42], [0.91, 0.2], [1, 0.08], [1, -0.31]]
+/** one side of the portal frame (corner e to the next) as triangles, its ends mitred on the corners' bisectors so the
+ *  three sides meet flush; caps: its ends closed (an edge flying in on its own) */
+function frameSide(e: number, caps: boolean): number[] {
+  const f = (e + 1) % 3, n = FRAME_CUT.length
+  const at = (u: number, c: number, z: number) => { const [x, y] = tri(K * (IN + u * (OUT - IN)))[c]; return new THREE.Vector3(x, y, z) }
+  const A = tri(1)[e], B = tri(1)[f]
+  const sn = new THREE.Vector3(B[1] - A[1], A[0] - B[0], 0).normalize()
+  if (sn.x * (A[0] + B[0]) + sn.y * (A[1] + B[1]) < 0) sn.negate()
+  const pos: number[] = []
+  // a triangle wound to face `out`
+  const face = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, out: THREE.Vector3) => {
+    const flip = b.clone().sub(a).cross(c.clone().sub(a)).dot(out) < 0
+    pos.push(...a.toArray(), ...(flip ? c : b).toArray(), ...(flip ? b : c).toArray())
+  }
+  for (let i = 0; i < n; i++) {
+    const [ua, za] = FRAME_CUT[i], [ub, zb] = FRAME_CUT[(i + 1) % n]
+    const out = sn.clone().multiplyScalar((ua + ub) / 2 - 0.5).add(new THREE.Vector3(0, 0, (za + zb) / 2 - 0.03))
+    const a0 = at(ua, e, za), a1 = at(ua, f, za), b1 = at(ub, f, zb), b0 = at(ub, e, zb)
+    face(a0, a1, b1, out); face(a0, b1, b0, out)
+  }
+  if (caps) for (const [c, o] of [[e, f], [f, e]]) {
+    const ring = FRAME_CUT.map(([u, z]) => at(u, c, z))
+    const mid = ring.reduce((s, q) => s.add(q), new THREE.Vector3()).multiplyScalar(1 / n)
+    const out = at(0.5, c, 0).sub(at(0.5, o, 0))
+    for (let i = 0; i < n; i++) face(mid, ring[i], ring[(i + 1) % n], out)
+  }
+  return pos
+}
+const geoOf = (pos: number[]): THREE.BufferGeometry => {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.computeVertexNormals()
+  return g
+}
+/** the portal frame's crystal: each facet toned by how it turns to a key light fixed in the frame (from the upper
+ *  left, in front) so the ridge's two facets always differ (one lit pink-white to hot pink, the other deep magenta),
+ *  a violet fill from the far side, a pale rim where a facet turns away from the eye, a soft light band across it */
+const FRAME_VERT = `varying vec3 vN, vNv, vV, vP; void main() { vN = normal; vNv = normalize(normalMatrix * normal); vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`
+const FRAME_FRAG = `varying vec3 vN, vNv, vV, vP;
+void main() {
+  vec3 n = normalize(vN);
+  float key = dot(n, normalize(vec3(-0.55, 0.62, 0.56)));
+  float fill = dot(n, normalize(vec3(0.6, -0.35, 0.7)));
+  float t = clamp(0.5 + 0.62 * key, 0.0, 1.0);
+  vec3 deep = vec3(0.36, 0.03, 0.27), mid = vec3(1.0, 0.2, 0.64), ice = vec3(1.0, 0.86, 0.96);
+  vec3 col = mix(deep, mid, smoothstep(0.12, 0.7, t));
+  col = mix(col, ice, 0.55 * smoothstep(0.84, 1.0, t));
+  col += vec3(0.5, 0.24, 1.0) * max(fill, 0.0) * 0.22;
+  col += vec3(1.0, 0.72, 0.95) * pow(1.0 - abs(dot(normalize(vNv), normalize(vV))), 3.0) * 0.3;
+  col *= 0.84 + 0.28 * smoothstep(-5.0, 5.0, vP.x * 0.7 + vP.y);
+  gl_FragColor = vec4(col, 1.0);
+}`
 const RIM_FRAG = `uniform float uOn, uTime; varying vec2 vP;
 void main() {
   // distance out from the inner triangle's edge, in the band's own scale (the band spans 1.05..1.5 of the pane)
@@ -207,30 +263,33 @@ void main() {
   vec3 col = mix(vec3(1.0, 0.42, 0.86), vec3(0.62, 0.38, 1.0), out_) * sw;
   gl_FragColor = vec4(col * a * uOn, 1.0);
 }`
-// the black hole inside the portal, traced per pixel of the opening in world space: the far side seen through it (a
-// deep violet nebula and stars) bent round the hole (an Einstein ring), the shadow, a thin photon ring, a thin hot
-// accretion disk (white at its inner edge, pink, then violet; fine gas filaments drawn out along the orbit, the side
-// turning toward the eye brighter and whiter, the receding side dimmer and more violet), the disk's far side bent by
-// gravity into an arch over the shadow and a thinner one under it, and a faint inflow spiralling in from farther out.
-// uOn opens it (the shadow grows from a point), uDisk lights it, uPull speeds the orbit.
+// the black hole inside the portal, ray traced per pixel of the opening: each ray from the eye is followed along its
+// real bent path round the hole (Schwarzschild light paths, stepped in units of the hole's own radius), so everything
+// a real one shows comes out of it by itself: the shadow, the far side's stars and nebula bent into an Einstein ring,
+// a thin accretion disk crossing in front of the shadow, the same disk's far side lifted by gravity into a broad arch
+// over the shadow and a thin one under it, and the fine photon ring at its edge. The disk: hot gas white-pink at its
+// inner edge through hot pink to violet, drawn out along its orbit (faster inside; two staggered layers cross-fade so
+// the shear never winds it into fine rings), the side coming toward the eye brighter and whiter (beaming), the other
+// dimmer and deeper. uOn opens it (the shadow grows from a point), uDisk lights it, uPull speeds the orbit, uFlash
+// flares the disk and the photon ring (the rock swallowed), uFade its alpha.
 const BH_VERT = `varying vec3 vW; varying vec2 vL; void main() { vL = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
 const BH_FRAG = `uniform vec3 uCenter, uN; uniform float uR, uTime, uOn, uDisk, uPull, uFade, uFlash;
 varying vec3 vW; varying vec2 vL;
 ${VALUE3}
-float gauss(float x) { return exp(-x * x); }
 vec3 h33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+// stars on a cube map; where the hole magnifies the sky so much a star would smear, they fade out instead
 float stars(vec3 d, float scale, float dens, float size) {
   vec3 a = abs(d); vec2 uv; float face;
   if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; face = d.x > 0.0 ? 1.0 : 2.0; }
   else if (a.y >= a.z) { uv = d.xz / a.y; face = d.y > 0.0 ? 3.0 : 4.0; }
   else { uv = d.xy / a.z; face = d.z > 0.0 ? 5.0 : 6.0; }
   vec2 g = uv * scale, c = floor(g), f = g - c;
-  float px = min(max(fwidth(g.x), fwidth(g.y)), 0.25);
+  float pw = max(fwidth(g.x), fwidth(g.y)), px = min(pw, 0.25);
   vec3 hh = h33(vec3(c, face * 17.0 + scale));
   if (hh.x > dens) return 0.0;
   vec2 sp = 0.2 + 0.6 * hh.yz;
   float r = size * (0.45 + 0.55 * hh.y), s = max(r, px * 0.7), dd = length(f - sp);
-  return (0.3 + 0.7 * hh.z * hh.z) * (r * r) / (s * s) * exp(-dd * dd / (2.0 * s * s));
+  return (0.3 + 0.7 * hh.z * hh.z) * (r * r) / (s * s) * exp(-dd * dd / (2.0 * s * s)) * (1.0 - smoothstep(0.1, 0.35, pw));
 }
 vec3 farSide(vec3 d) {
   vec3 col = vec3(0.012, 0.006, 0.03);
@@ -239,82 +298,87 @@ vec3 farSide(vec3 d) {
   col += vec3(0.88, 0.92, 1.0) * (stars(d, 80.0, 0.18, 0.12) * 1.5 + stars(d, 200.0, 0.3, 0.09));
   return col;
 }
-// hot gas at disk radius r (shadow radii) and azimuth phi: the inner edge hugs the shadow
-vec3 diskColor(float r, float phi, out float a) {
-  float spin = phi + uTime * (1.1 + 2.4 * uPull) / (r * sqrt(r));
-  vec3 q = vec3(cos(spin) * 2.6, sin(spin) * 2.6, r * 1.3);
-  float n = fbm3(q + fbm3(q * 0.7 + 4.0) * 1.2) * 0.8 + vnoise(q * vec3(2.4, 2.4, 2.0)) * 0.2;
-  float temp = clamp((r - 1.25) / 2.4, 0.0, 1.0);
-  vec3 col = mix(vec3(1.0, 0.95, 0.99), vec3(1.0, 0.5, 0.88), smoothstep(0.0, 0.32, temp));
-  col = mix(col, vec3(0.52, 0.3, 1.0), smoothstep(0.32, 1.0, temp));
-  a = smoothstep(1.18, 1.36, r) * (1.0 - smoothstep(3.0, 4.1, r));
-  return col * (0.55 + 0.9 * n) * (2.6 / pow(r, 1.35)) * (1.0 + 0.8 * uFlash);
+// one layer of the disk's gas: orbit phase p, log radius lr
+float gasAt(float p, float lr, vec3 o) {
+  vec3 q = vec3(cos(p) * 1.8, sin(p) * 1.8, lr * 2.4) + o;
+  return fbm3(q + fbm3(q * 0.9 + 3.7) * 0.7) * 0.75 + vnoise(vec3(cos(p) * 5.0, sin(p) * 5.0, lr * 9.0) + o) * 0.25;
+}
+// the disk where a ray crosses it at P (r Schwarzschild radii out), the ray running along dir away from the eye;
+// returns its light, a: how much of what lies behind it it covers
+vec3 disk(vec3 P, float r, vec3 dir, vec3 N, out float a) {
+  vec3 U = normalize(cross(N, abs(N.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 V = cross(N, U);
+  float phi = atan(dot(P, V), dot(P, U)), lr = log(r);
+  float w = (0.8 + 2.4 * uPull) * 5.2 / (r * sqrt(r));
+  float per = 6.0, f = fract(uTime / per), fB = fract(uTime / per + 0.5);
+  float n = mix(gasAt(phi - w * fB * per, lr, vec3(5.2, -3.1, 1.7)), gasAt(phi - w * f * per, lr, vec3(0.0)), 1.0 - abs(2.0 * f - 1.0));
+  // its inner edge: the last stable orbit (3) with the gas still glowing as it falls in, close to the shadow
+  float edge = smoothstep(1.75, 2.7, r) * (1.0 - smoothstep(6.5, 9.0, r));
+  float tn = clamp((8.5 - r) / 5.5, 0.0, 1.0) * (0.75 + 0.25 * smoothstep(1.8, 3.0, r));
+  // beaming: the gas orbits at up to half light speed; light from the side coming toward the eye is boosted and bluer
+  vec3 vel = normalize(cross(N, P));
+  float beta = min(sqrt(0.5 / max(r - 1.0, 0.3)), 0.6);
+  float g = sqrt(1.0 - beta * beta) / (1.0 - beta * dot(vel, -dir)) * sqrt(max(1.0 - 1.0 / r, 0.05));
+  float tc = clamp(tn + (g - 1.0) * 0.4, 0.0, 1.0);
+  vec3 col = mix(vec3(0.36, 0.18, 0.95), vec3(1.0, 0.22, 0.7), smoothstep(0.05, 0.5, tc));
+  col = mix(col, vec3(1.0, 0.88, 0.97), smoothstep(0.58, 1.0, tc));
+  float dens = edge * (0.25 + 1.0 * n);
+  // thin gas: a grazing ray goes through more of it
+  a = clamp(1.0 - exp(-dens * 1.5 / max(abs(dot(dir, N)), 0.07)), 0.0, 0.96);
+  return col * (0.5 + 2.4 * tn * tn) * (0.55 + 0.9 * n) * pow(g, 2.2) * (1.0 + 0.9 * uFlash);
 }
 void main() {
-  float R = uR * max(uOn, 0.002);
+  float Rs = uR * max(uOn, 0.002) / 2.598;
   vec3 rd = normalize(vW - cameraPosition);
-  vec3 oc = uCenter - cameraPosition;
-  float D = length(oc);
-  vec3 c = oc / D;
-  float cosT = dot(rd, c);
-  vec3 perp = rd - c * cosT;
-  float pl = length(perp);
-  float th = atan(pl, cosT);
-  perp = pl > 1e-6 ? perp / pl : vec3(1.0, 0.0, 0.0);
-  float angR = asin(min(R / D, 0.999));
-  float x = th / angR;
-  // the far side, bent round the hole (the bend fades out by four shadow radii)
-  float thE = angR * 1.6;
-  float beta = th - thE * thE / max(th, 1e-5) * (1.0 - smoothstep(1.7, 3.0, x));
-  vec3 col = farSide(normalize(c * cos(beta) + perp * sin(beta)));
-  vec3 N = uN;
-  vec3 U = normalize(cross(N, vec3(0.0, 0.0, 1.0)));
-  vec3 V = cross(N, U);
-  vec3 nS = normalize(N - c * dot(N, c) + vec3(1e-5));
-  // the disk's far side bent by gravity into a broad arch over the shadow and a thinner one under it
-  float side = dot(perp, nS);
-  float over_ = max(side, 0.0), under = max(-side, 0.0);
-  float spinSide = dot(perp, cross(c, nS));
-  float outer = mix(1.3, 2.05, over_) * (1.0 - 0.12 * under);
-  float band = smoothstep(1.02, 1.07, x) * (1.0 - smoothstep(outer - 0.22, outer, x));
-  if (band > 0.0) {
-    float a2;
-    vec3 arc = diskColor(1.3 + (x - 1.04) * 2.9, atan(spinSide, side) * 1.1 + 3.14159, a2);
-    col += arc * band * a2 * (0.55 + 0.9 * smoothstep(-0.9, 0.9, spinSide)) * (0.45 + 0.75 * over_ + 0.55 * under) * uDisk;
-  }
-  // the photon ring hugging the shadow, then the shadow itself (the near disk below passes in front of it)
-  col += vec3(1.0, 0.92, 0.98) * gauss((x - 1.025) * 42.0) * 1.6 * uDisk;
-  col += vec3(1.0, 0.6, 0.92) * gauss((x - 1.07) * 10.0) * 0.38 * uDisk;
-  col += vec3(1.0, 0.7, 0.95) * gauss((x - 1.06) * 5.0) * 1.3 * uFlash;
-  col *= smoothstep(0.97, 1.005, x);
-  // the near disk (ray and plane) where the hole does not hide it, and the inflow farther out
-  vec3 O = -oc;
-  float den = dot(rd, N);
-  if (abs(den) > 1e-5) {
-    float t = -dot(O, N) / den;
-    if (t > 0.0) {
-      vec3 P = O + rd * t;
-      float r = length(P) / R;
-      float tc = dot(oc, rd);
-      bool blocked = D * D - tc * tc < R * R && tc < t;
-      if (!blocked && r < 12.0) {
-        float phi = atan(dot(P, V), dot(P, U));
-        float toward = dot(normalize(cross(N, P)), -rd);
-        float a;
-        vec3 dc = diskColor(r, phi, a);
-        float dop = 0.5 + 1.25 * smoothstep(-0.95, 0.95, toward);
-        dc *= mix(vec3(0.95, 0.78, 1.12), vec3(0.96, 1.0, 1.08), smoothstep(-0.6, 0.6, toward));
-        col = mix(col, col * 0.2 + dc * dop * 1.2 * uDisk, a * 0.95);
-        float arms = pow(0.5 + 0.5 * sin(phi * 2.0 - log(r) * 4.2 + uTime * (0.5 + 1.6 * uPull)), 2.0);
-        float gas = fbm3(vec3(cos(phi) * 2.0, sin(phi) * 2.0, log(r) * 3.0 - uTime * 0.3));
-        float inflow = smoothstep(3.4, 4.6, r) * (1.0 - smoothstep(6.5, 11.0, r)) * arms * (0.4 + 0.8 * gas);
-        col += mix(vec3(0.95, 0.38, 0.82), vec3(0.45, 0.3, 1.0), smoothstep(4.0, 9.0, r)) * inflow * 0.4 * uDisk * (0.7 + 0.4 * dop);
+  vec3 p = (cameraPosition - uCenter) / Rs, v = rd, N = normalize(uN);
+  const float RMAX = 28.0;
+  vec3 col = vec3(0.0);
+  float Tr = 1.0, bi = 0.0, hits = 0.0;
+  // straight in to a sphere round the hole, then step the bent path (a ray that misses the sphere runs straight)
+  float b = dot(p, v), c2 = dot(p, p) - RMAX * RMAX, disc = b * b - c2;
+  if (c2 <= 0.0 || (disc > 0.0 && b < 0.0)) {
+    if (c2 > 0.0) p += v * (-b - sqrt(disc));
+    vec3 hv = cross(p, v);
+    float h2 = dot(hv, hv);
+    bi = sqrt(h2);
+    for (int i = 0; i < 240; i++) {
+      float r = length(p);
+      float dt = clamp(0.05 * r, 0.01, 1.4);
+      vec3 vn = v - 1.5 * h2 * p / (r * r * r * r * r) * dt;
+      vec3 pn = p + vn * dt;
+      float s0 = dot(p, N), s1 = dot(pn, N);
+      if (s0 * s1 < 0.0) {
+        vec3 P = mix(p, pn, s0 / (s0 - s1));
+        float rr = length(P);
+        if (rr > 1.7 && rr < 9.5) {
+          float a;
+          vec3 e = disk(P, rr, normalize(vn), N, a);
+          // the images of light that circled the hole more than once (the photon ring) come from the ring below,
+          // smooth; stepped, they would sparkle
+          a *= uDisk * (hits < 1.5 ? 1.0 : 0.0) * (hits < 0.5 ? 1.0 : smoothstep(0.02, 0.07, abs(bi - 2.6)));
+          hits += 1.0;
+          col += Tr * a * e;
+          Tr *= 1.0 - a;
+        }
       }
+      p = pn; v = vn;
+      float rn = length(p);
+      if (rn < 1.0) break;
+      if (rn > RMAX && dot(p, v) > 0.0) break;
+      if (Tr < 0.02) break;
     }
   }
+  // the shadow's edge from the ray's impact parameter (critical: 3 root 3 / 2), smooth across pixels; a ray that missed
+  // the sphere (bi 0) is far outside it
+  float lit = bi > 0.0 ? smoothstep(2.56, 2.66, bi) : 1.0;
+  col += Tr * lit * farSide(normalize(v));
+  // the photon ring: light that skimmed the photon sphere just outside the shadow (and the swallow's flash on it)
+  float pr = bi > 0.0 ? smoothstep(2.58, 2.64, bi) * (exp(-pow((bi - 2.66) * 9.0, 2.0)) + 0.35 * exp(-pow((bi - 2.72) * 4.5, 2.0))) : 0.0;
+  col += vec3(1.0, 0.74, 0.96) * Tr * pr * (0.45 * uDisk + 1.8 * uFlash);
+  col = 1.0 - exp(-col * 1.3);
   // the frame's light spilling in round the opening's edges, a little shade just inside them (depth)
-  vec2 p = vL / vec2(${(PANE.hx * K).toFixed(3)}, ${(PANE.hy * K).toFixed(3)});
-  float k = max(-p.y, 2.0 * abs(p.x) + p.y);
+  vec2 q = vL / vec2(${(PANE.hx * K).toFixed(3)}, ${(PANE.hy * K).toFixed(3)});
+  float k = max(-q.y, 2.0 * abs(q.x) + q.y);
   float e = max(${IN.toFixed(2)} - k, 0.0);
   col *= 0.62 + 0.38 * smoothstep(0.03, 0.22, e);
   col += vec3(1.0, 0.4, 0.85) * exp(-e * 38.0) * 0.55 * uFade + vec3(0.6, 0.35, 1.0) * exp(-e * 9.0) * 0.12 * uFade;
@@ -575,10 +639,11 @@ export class IntroSets {
       this.lines.push(m)
     }
     // the black hole inside, traced through the opening: its centre a little behind the frame on the opening's
-    // inscribed circle, its disk tilted toward where Pip first sees it, about four shadow radii out to the frame
+    // inscribed circle, its disk seen nearly edge on from where Pip first sees it (about 8 degrees above it), the frame
+    // about three shadow radii out
     const coreShape = new THREE.Shape(tri(K * (IN + 0.03)).map(([x, y]) => new THREE.Vector2(x, y)))
     this.coreMat = keep(new THREE.ShaderMaterial({
-      uniforms: { uCenter: { value: new THREE.Vector3() }, uN: { value: new THREE.Vector3(0, 1, 0) }, uR: { value: INC.r / 3.3 }, uTime: { value: 0 }, uOn: { value: 0 }, uDisk: { value: 0 }, uPull: { value: 0 }, uFade: { value: 0 }, uFlash: { value: 0 } },
+      uniforms: { uCenter: { value: new THREE.Vector3() }, uN: { value: new THREE.Vector3(0, 1, 0) }, uR: { value: INC.r / 3.1 }, uTime: { value: 0 }, uOn: { value: 0 }, uDisk: { value: 0 }, uPull: { value: 0 }, uFade: { value: 0 }, uFlash: { value: 0 } },
       vertexShader: BH_VERT, fragmentShader: BH_FRAG, transparent: true, depthWrite: false, fog: false,
     }))
     this.core = new THREE.Mesh(keep(new THREE.ShapeGeometry(coreShape)), this.coreMat)
@@ -589,17 +654,20 @@ export class IntroSets {
     const rimMesh = new THREE.Mesh(keep(triBand(IN + 0.01, RIM_OUT).scale(K, K, 1)), this.rimMat)
     rimMesh.position.z = -0.3
     this.portal.add(rimMesh)
-    // the frame: three solid pink crystal edges cut like the title prism (mitred, bevelled), each flying in from out
-    // and back, turning square and locking against the other two
+    // the frame: three solid pink crystal edges cut like a gem bar (a ridge down the middle, two facets in different
+    // tones, bevels, its edges caught in pale pink light like the title prism), each flying in from out and back,
+    // turning square and locking flush against the other two; once locked, one seamless piece
     {
-      const mat = keep(prismCrystal())
+      const mat = keep(new THREE.ShaderMaterial({ vertexShader: FRAME_VERT, fragmentShader: FRAME_FRAG, fog: false }))
+      const lineMat = keep(new THREE.LineBasicMaterial({ color: '#FFD9F3', transparent: true, opacity: 0.85, fog: false }))
       const I = tri(K * IN), O = tri(K * OUT)
       for (let e = 0; e < 3; e++) {
         const f = (e + 1) % 3
         const poly = [I[e], I[f], O[f], O[e]]
         const cx = poly.reduce((a, q) => a + q[0], 0) / 4, cy = poly.reduce((a, q) => a + q[1], 0) / 4
-        const pts = poly.flatMap(([x, y]) => [x - cx, y - cy])
-        const m = new THREE.Mesh(keep(prismGeometry(pts, 0.62, 0.11)), mat)
+        const g = keep(geoOf(frameSide(e, true)).translate(-cx, -cy, 0))
+        const m = new THREE.Mesh(g, mat)
+        m.add(new THREE.LineSegments(keep(new THREE.EdgesGeometry(g, 14)), lineMat))
         const out = new THREE.Vector2(cx, cy - INC.y).normalize()
         const to = new THREE.Vector3(cx, cy, 0)
         const from = new THREE.Vector3(cx + out.x * 3.4, cy + out.y * 3.4, -2.6)
@@ -608,12 +676,9 @@ export class IntroSets {
         this.portal.add(m)
         this.bars.push({ m, to, from, q0 })
       }
-      const ring = new THREE.Shape(O.map(([x, y]) => new THREE.Vector2(x, y)))
-      ring.holes.push(new THREE.Path(I.map(([x, y]) => new THREE.Vector2(x, y)).reverse()))
-      const b = 0.11, depth = 0.62
-      const rg = keep(new THREE.ExtrudeGeometry(ring, { depth: depth - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, steps: 1, curveSegments: 1 }))
-      rg.translate(0, 0, -(depth - 2 * b) / 2)
-      this.frame = new THREE.Mesh(rg, mat)
+      const fg = keep(geoOf([0, 1, 2].flatMap(e => frameSide(e, false))))
+      this.frame = new THREE.Mesh(fg, mat)
+      this.frame.add(new THREE.LineSegments(keep(new THREE.EdgesGeometry(fg, 14)), lineMat))
       this.frame.visible = false
       this.portal.add(this.frame)
     }
@@ -885,4 +950,4 @@ export class IntroSets {
 const smooth01 = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
 const _qI = new THREE.Quaternion()
 /** the black hole's disk normal (portal frame): mostly up, tipped toward where Pip first sees it, a little rolled */
-const BH_N = new THREE.Vector3(-0.12, 1, 0.3).normalize()
+const BH_N = new THREE.Vector3(-0.1, 1, 0.15).normalize()

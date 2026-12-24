@@ -50,7 +50,7 @@ CAST = {
     # Pip: a tiny drone, bright and quick (Kokoro's playful voice, lifted a tone and a half)
     'pip': dict(voices=[('am_puck', 1.0)], speed=1.04, pitch=1.09, rms=-18.0, soft=0.15),
     # the same voice hushed: slower, quieter, softer on top ("Crystal World.")
-    'whisper': dict(voices=[('am_puck', 1.0)], speed=0.86, pitch=1.06, rms=-23.5, soft=0.6),
+    'whisper': dict(voices=[('am_puck', 1.0)], speed=0.86, pitch=1.06, rms=-19.9, soft=0.6),
     # the gate system: deep, calm and level
     'gate': dict(voices=[('am_michael', 0.6), ('am_onyx', 0.4)], speed=0.92, pitch=0.95, rms=-18.0, soft=0.1),
 }

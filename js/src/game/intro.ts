@@ -251,6 +251,8 @@ export class Story {
     this.prismWas = { p: prism.position.clone(), q: prism.quaternion.clone(), s: prism.scale.x, up: prism.up.clone(), spin: h.facility.prismSpin.quaternion.clone() }
     this.t = this.tPrev = START
     this.dip = 0
+    // every line's recording fetched and decoded now, so none waits on the network when its moment comes
+    h.voice.preload(...LINES.map(L => L.key))
     if (this.reduced) this.nextStill()
   }
   /** the story's own world from here: space first; the title prism waits over the approach as the way out */

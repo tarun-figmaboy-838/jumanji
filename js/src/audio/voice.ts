@@ -61,8 +61,7 @@ export class Voice {
   private captionName = document.getElementById('caption-name')!
   private face = document.getElementById('caption-face')!
   private fx = {
-    sweep: this.caption.querySelector('.cap-sweep'), tab: this.caption.querySelector('.cap-tab'),
-    prog: this.caption.querySelector('.cap-prog'), ring: this.caption.querySelector('.cap-ring'),
+    sweep: this.caption.querySelector('.cap-sweep'), tab: this.caption.querySelector('.cap-tab'), ring: this.caption.querySelector('.cap-ring'),
   }
   private talk: gsap.core.Timeline | null = null
   /** the speaker bar on screen (its speaker), or null once it has gone */
@@ -243,7 +242,7 @@ export class Voice {
     if (!sync) for (const s of words) s.classList.remove('is-dim')
     this.capWords = sync ? words : []
     this.stopTalk()
-    if (speaker) this.barEnter(speaker, sync)
+    if (speaker) this.barEnter(speaker)
     else { this.bar = null; enter(this.caption, { y: 6 }) }
     if (speaker && !Motion.reduced) {
       // the portrait talks while the line plays: the gate system's level bars bounce, Pip's iris pulses; the tab on
@@ -258,13 +257,12 @@ export class Voice {
   /** the speaker bar comes in for a line. Fresh (nothing on screen): it drops in and opens out, a light sweeps across,
    *  the portrait pops in with a ring, the name slides in. The other speaker taking over: the portrait flips round to
    *  the new face, the name slides in again. The same speaker going on: only the sweep and the ring. The words rise
-   *  out of their ghosts as they are spoken (CSS) and the progress line follows the voice. Reduced motion: a fade. */
-  private barEnter(speaker: 'pip' | 'gate', sync: boolean): void {
+   *  out of their ghosts as they are spoken (CSS). Reduced motion: a fade. */
+  private barEnter(speaker: 'pip' | 'gate'): void {
     const was = this.bar, f = this.fx, cap = this.caption
     this.bar = speaker
     this.barIn?.kill()
-    gsap.killTweensOf([f.prog, f.sweep, f.ring, this.face, this.captionName, this.captionText])
-    gsap.set(f.prog, { scaleX: sync ? 0 : 1 })
+    gsap.killTweensOf([f.sweep, f.ring, this.face, this.captionName, this.captionText])
     if (Motion.reduced) {
       gsap.set([this.face, this.captionName, this.captionText], { clearProps: 'transform,opacity' })
       if (!was) enter(cap)
@@ -305,7 +303,6 @@ export class Voice {
     const before = this.capWords.filter(w => !w.classList.contains('is-dim')).length
     lightWords(this.capWords, i, n)
     if (!this.bar) return
-    gsap.to(this.fx.prog, { scaleX: (i + 1) / Math.max(1, n), duration: d(0.25), ease: 'power2.out', overwrite: true })
     // a key word lighting up: the portrait's ring answers it
     if (!Motion.reduced && this.capWords.slice(before).some(w => !w.classList.contains('is-dim') && w.classList.contains('is-key')))
       gsap.fromTo(this.fx.ring, { scale: 1, opacity: 0.7 }, { scale: 1.35, opacity: 0, duration: 0.5, ease: 'power2.out', overwrite: true })

@@ -169,7 +169,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 /* the opening story's speaker bar (after the drone-defence narration bar): navy glass with cut corners and a cyan rim
    at the top of the screen, a tab of light on its top edge, the speaker's portrait (Pip's lens, or the gate system's
    voice orb with its level bars), the name over the line, the words lighting up as they are spoken, key words in gold */
-body .caption.is-narr { --cut: 16px; top: calc(var(--m) + var(--safe-t)); bottom: auto; left: 0; right: 0; margin: 0 auto; width: min(calc(100vw - 2 * var(--m) - var(--safe-l) - var(--safe-r)), 700px); min-height: 80px; padding: 14px 22px 15px 88px; display: flex; align-items: center; text-align: left; background: linear-gradient(90deg, rgba(111, 227, 255, .9), rgba(111, 227, 255, .32) 45%, rgba(255, 128, 222, .55)); clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); font-size: clamp(18px, 2.2vw, 23px); font-weight: 700; line-height: 1.32; }
+body .caption.is-narr { --cut: 16px; top: calc(var(--m) + var(--safe-t)); bottom: auto; left: 0; right: 0; margin: 0 auto; width: fit-content; min-width: 0; max-width: min(calc(100vw - 2 * var(--m) - var(--safe-l) - var(--safe-r)), 700px); min-height: 80px; padding: 14px 24px 15px 88px; display: flex; align-items: center; text-align: left; background: linear-gradient(90deg, rgba(111, 227, 255, .9), rgba(111, 227, 255, .32) 45%, rgba(255, 128, 222, .55)); clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); font-size: clamp(18px, 2.2vw, 23px); font-weight: 700; line-height: 1.32; }
 body .caption.is-narr::before { content: ''; position: absolute; inset: 2px; background: linear-gradient(180deg, rgba(12, 30, 66, .96), rgba(6, 15, 38, .96)); clip-path: polygon(calc(var(--cut) - 1px) 0, calc(100% - var(--cut) + 1px) 0, 100% calc(var(--cut) - 1px), 100% calc(100% - var(--cut) + 1px), calc(100% - var(--cut) + 1px) 100%, calc(var(--cut) - 1px) 100%, 0 calc(100% - var(--cut) + 1px), 0 calc(var(--cut) - 1px)); }
 body .caption.is-narr > * { position: relative; }
 body .caption.is-narr > .cap-body { display: block; max-width: none; }
@@ -180,14 +180,12 @@ body .caption.is-narr .vw.is-key { color: #FFD75E; }
 body .caption.is-narr .vw.is-dim { opacity: .2; transform: translateY(.34em) scale(.96); }
 body .caption.is-narr .vw.is-key:not(.is-dim) { animation: capKeyPop .46s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes capKeyPop { 0% { transform: translateY(.34em) scale(.96); } 55% { transform: translateY(-.06em) scale(1.14); } 100% { transform: none; } }
-/* the bar's own light: a sweep across it as a line comes in, the tab on top (it pulses while the line plays) and a
-   progress line under the words (it follows the voice); all moved by GSAP (transform and opacity only) */
+/* the bar's own light: a sweep across it as a line comes in and the tab on top (it pulses while the line plays); both
+   moved by GSAP (transform and opacity only) */
 body .caption.is-narr > .cap-fx { display: block; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .cap-sweep { position: absolute; top: -10%; bottom: -10%; left: 0; width: 30%; background: linear-gradient(90deg, rgba(140, 242, 255, 0), rgba(140, 242, 255, .2) 36%, rgba(255, 255, 255, .42) 50%, rgba(255, 128, 222, .18) 64%, rgba(255, 128, 222, 0)); opacity: 0; }
-.cap-tab { position: absolute; top: 0; left: 50%; width: 150px; height: 4px; margin-left: -75px; background: #8CF2FF; clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 100%, 4px 100%); transform-origin: 50% 0; }
+.cap-tab { position: absolute; top: 0; left: 0; right: 0; margin: 0 auto; width: min(150px, 40%); height: 4px; background: #8CF2FF; clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 100%, 4px 100%); transform-origin: 50% 0; }
 body .caption.is-narr.is-gate .cap-tab { background: #D9B4FF; }
-.cap-prog { position: absolute; left: 88px; right: 26px; bottom: 8px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, #8CF2FF, #FF80DE); opacity: .8; transform: scaleX(0); transform-origin: 0 50%; }
-body .caption.is-narr.is-gate .cap-prog { background: linear-gradient(90deg, #D9B4FF, #8CF2FF); }
 body .caption.is-narr .cap-ring { display: block; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid #8CF2FF; opacity: 0; }
 body .caption.is-narr.is-gate .cap-ring { border-color: #D9B4FF; }
 html.reduce-motion body .caption.is-narr .vw.is-dim { transform: none; }
@@ -205,7 +203,6 @@ body .caption.is-narr.is-gate .cap-bars { display: flex; }
   body .caption.is-narr { min-height: 58px; padding: 8px 16px 9px 66px; font-size: 16px; --cut: 12px; }
   body .caption.is-narr .cap-face { left: 14px; width: 40px; height: 40px; margin-top: -20px; }
   body .caption.is-narr .cap-name { font-size: 10px; margin-bottom: 1px; }
-  .cap-prog { left: 66px; right: 18px; bottom: 5px; }
 }
 
 .fx-layer { position: fixed; inset: 0; z-index: 23; pointer-events: none; overflow: hidden; }
