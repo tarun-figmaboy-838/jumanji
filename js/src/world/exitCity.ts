@@ -124,7 +124,8 @@ export class ExitCity {
         if (isles.some(o => Math.hypot(o.x - x, o.z - z) < o.R + R + 10)) continue
         const top = t0 + rnd() * (t1 - t0), spin = rnd() * Math.PI, H0 = h0 + rnd() * (h1 - h0)
         isles.push({ x, z, R, top, H0 })
-        city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length, d > 300)
+        // the capital at the avenue's end wears the crown spire (the landmark the opening story shows from afar)
+        city.district(isles[isles.length - 1], spin, HUES[isles.length % 3], isles.length, d > 300, a0 === -0.02)
         placed++
       }
     }

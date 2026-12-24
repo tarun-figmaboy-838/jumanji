@@ -175,7 +175,50 @@ export class CityBuilder {
    *  avenues on its ground, the landmark at its heart, a ring of buildings round it (graded down, kinds staggered by
    *  `nth`) with sky bridges from the landmark to the towers, low blocks filling the streets and a few small crystals
    *  at the rim. `far` districts (seen small, from far off) leave out the low blocks and space their floors wider */
-  district(o: Isle, spin: number, look: string[], nth: number, far = false): void {
+  /** the capital's crown spire (the landmark seen from the title's approach and ended on at the finale): a podium, a
+   *  three-sided shaft in three twisting tiers between gold cornices, three tall buttress fins leaning in to it, a gold
+   *  halo ring high up and a crown of three crystal points flaring out round the long central point and its beacon.
+   *  Built without random draws (its look is the same wherever it is built) */
+  private crownSpire(b: Bld, R: number, h: number, spin: number): void {
+    const { x, z, y } = b
+    const bands = (y0: number, y1: number, r0: number, r1: number, seg: number, turn: number) => {
+      let i = 0
+      for (let yy = y0 + 2.2; yy < y1 - 1.6; yy += 3.2, i++) {
+        const r = (r0 + (r1 - r0) * ((yy - y0) / (y1 - y0))) * 1.03 + 0.05
+        this.bandGeo.push(paint(new THREE.CylinderGeometry(r, r, 0.42, seg, 1, true).rotateY(Math.PI / seg + turn).translate(x, yy, z), b.look[2], 0.55 + 0.45 * (((i * 7) % 5) / 4)))
+      }
+    }
+    const podH = Math.max(3, h * 0.05)
+    this.body(this.prismGeo(R * 0.36, R * 0.34, podH, 8, spin, 1, 1).translate(x, y + podH / 2, z), b)
+    this.cornice(x, z, y + podH, R * 0.34, 8, spin, 1, 1, 0.4)
+    let y0 = y + podH + 0.4
+    const tiers: [number, number, number][] = [[0.42, 0.26, 0.2], [0.24, 0.2, 0.15], [0.16, 0.15, 0.1]]
+    tiers.forEach(([f, r0, r1], i) => {
+      const y1 = y0 + h * f, turn = spin + i * 0.35
+      this.body(this.prismGeo(R * r0, R * r1, y1 - y0, 3, turn, 1, 1).translate(x, (y0 + y1) / 2, z), b)
+      bands(y0, y1, R * r0, R * r1, 3, turn)
+      this.cornice(x, z, y1, R * r1, 3, turn, 1, 1, 0.5)
+      y0 = y1 + 0.5
+    })
+    // the fins: tall slabs at the three corners, leaning in to the shaft
+    for (let k = 0; k < 3; k++) {
+      const a = spin + (k / 3) * Math.PI * 2, fh = h * 0.5
+      const g = new THREE.BoxGeometry(0.7, fh, R * 0.2).translate(0, fh / 2, 0).rotateX(0.07).translate(0, 0, R * 0.36).rotateY(-a + Math.PI / 2).translate(x, y + podH, z)
+      this.body(g, b)
+    }
+    // the halo, the crown of three points and the long central point with its beacon
+    const yh = y0 + 0.4
+    this.goldGeo.push(new THREE.TorusGeometry(R * 0.2, 0.32, 6, 30).rotateX(Math.PI / 2).translate(x, yh, z))
+    this.bandGeo.push(paint(new THREE.TorusGeometry(R * 0.2, 0.12, 4, 30).rotateX(Math.PI / 2).translate(x, yh - 0.45, z), '#F4FCFF'))
+    for (let k = 0; k < 3; k++) {
+      const a = spin + (k / 3) * Math.PI * 2 + Math.PI / 3
+      this.body(new THREE.ConeGeometry(R * 0.06, h * 0.13, 6).translate(0, h * 0.065, 0).rotateZ(-0.32).rotateY(-a).translate(x + Math.cos(a) * R * 0.08, yh, z + Math.sin(a) * R * 0.08), b)
+    }
+    this.point(b, x, z, yh - 0.2, h * 0.22, R * 0.09, 6, spin)
+    this.lamp(x, yh + h * 0.22 + 1.4, z, 1.5)
+  }
+
+  district(o: Isle, spin: number, look: string[], nth: number, far = false, crown = false): void {
     const rnd = this.rnd, { x: cx, z: cz, R, top, H0 } = o
     this.rockGeo.push(paint(new THREE.CylinderGeometry(R * 0.96, R, 1.2, 10).rotateY(spin).translate(cx, top - 0.6, cz), '#1E3768'))
     this.rockGeo.push(paint(new THREE.CylinderGeometry(R, R * 0.55, 3, 10).rotateY(spin).translate(cx, top - 2.7, cz), '#203F78'))
@@ -199,11 +242,19 @@ export class CityBuilder {
     }
     // the landmark: a setback skyscraper on a podium, or (every third district) a sky-deck needle
     const lb = bld(cx, cz, H0), rL = R * 0.21, podH = Math.max(3, H0 * 0.05)
+    // (the capital's crown spire takes the landmark's place: the landmark is still laid out and dropped, so every
+    // random draw after it, and so the rest of the city, is just as it was)
+    const mark = [this.bodyGeo.length, this.bandGeo.length, this.goldGeo.length, this.edgePos.length]
     if (nth % 3 === 2) { this.needle(lb, H0, rL * 1.1, spin); used.push({ x: cx, z: cz, r: rL * 1.7 }) } else {
       this.section(lb, cx, cz, y0, y0 + podH, R * 0.32, R * 0.31, 8, spin)
       this.cornice(cx, cz, y0 + podH, R * 0.31, 8, spin, 1, 1, 0.35)
       this.setback({ ...lb, y: y0 + podH + 0.35 }, H0 * 0.95, rL, 8, spin, true)
       used.push({ x: cx, z: cz, r: R * 0.36 })
+    }
+    if (crown) {
+      for (const g of [...this.bodyGeo.splice(mark[0]), ...this.bandGeo.splice(mark[1]), ...this.goldGeo.splice(mark[2])]) g.dispose()
+      this.edgePos.length = mark[3]
+      this.crownSpire(lb, R, H0 * 1.3, spin)
     }
     // the ring of buildings round it
     for (let i = 0; i < n; i++) {

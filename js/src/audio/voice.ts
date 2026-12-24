@@ -47,6 +47,8 @@ interface Current {
   starts: number[]; wi: number; t0: number; onWord: OnWord | null
 }
 export type VoiceSource = 'clip' | 'speech' | 'timer'
+/** how the device's own voice reads a line when there is no recording (a character's pitch, pace and loudness) */
+export interface VoiceStyle { pitch?: number; rate?: number; volume?: number }
 
 export class Voice {
   enabled = true
@@ -92,7 +94,7 @@ export class Voice {
 
   /** say a line; resolves true when it finished, false if it was cancelled. caption: false when the same words are
    *  already on screen (the gate panel), so they are never shown twice */
-  say(key: string, captionHold = 0.4, caption = true, onWord: OnWord | null = null): Promise<boolean> {
+  say(key: string, captionHold = 0.4, caption = true, onWord: OnWord | null = null, style: VoiceStyle | null = null): Promise<boolean> {
     this.cancel()
     const gen = ++this.gen
     this.last = key
@@ -111,7 +113,7 @@ export class Voice {
       const onEnd = () => this.end(gen, true, captionHold)
       const live = this.enabled && !this.audio.muted
       const clipP = live ? this.clip(key) : null
-      if (!clipP) { this.speakOrWait(cur, spoken, onEnd); return }
+      if (!clipP) { this.speakOrWait(cur, spoken, onEnd, true, style); return }
       cur.bound = (I18n.voiceClip(key)?.seconds || readSeconds(spoken)) + 2.5
       void clipP.then(buf => {
         if (this.current !== cur) return
@@ -136,18 +138,20 @@ export class Voice {
   }
 
   /** a line with no recording in this language: the device's own voice reads it if allowed, else it is timed */
-  private speakOrWait(cur: Current, spoken: string, onEnd: () => void, speech = true): void {
+  private speakOrWait(cur: Current, spoken: string, onEnd: () => void, speech = true, style: VoiceStyle | null = null): void {
     const v = speech && this.enabled && !this.audio.muted ? this.speechVoice() : null
     if (v) {
       try {
         const u = new SpeechSynthesisUtterance(spoken)
         u.voice = v
         u.lang = v.lang
-        u.rate = 0.98
+        u.rate = style?.rate ?? 0.98
+        if (style?.pitch !== undefined) u.pitch = style.pitch
+        if (style?.volume !== undefined) u.volume = style.volume
         u.onend = onEnd
         u.onerror = onEnd
         cur.utter = u
-        cur.bound = cur.elapsed + readSeconds(spoken) * 1.6 + 2
+        cur.bound = cur.elapsed + (readSeconds(spoken) * 1.6) / Math.min(1, u.rate) + 2
         cur.t0 = cur.elapsed
         this.lastSource = 'speech'
         this.audio.duck(true)
@@ -175,6 +179,8 @@ export class Voice {
   }
 
   cancel(): void { if (this.current) this.end(this.current.gen, false, 0) }
+  /** a line is being spoken (or timed) right now */
+  get busy(): boolean { return this.current !== null }
 
   /** count unpaused time; report words as they are reached; finish lines that ran past their bound */
   update(dt: number): void {

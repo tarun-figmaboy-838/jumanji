@@ -31,12 +31,16 @@ for (const g of gates) {
     for (const p of fig.parts) if (p.t === 'text') assert(en[p.key], d + ' text key ' + p.key)
   }
 }
-// narration: the 31 clips the game plays, each recorded locally; the voice script lists exactly these, in order (a
-// right answer earns nothing, so the demo gate no longer announces a reward)
-const voiced = ['s02Mission', 's03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
-assert.equal(voiced.length, 31)
+// narration: the 30 clips the game plays, each recorded locally, then the opening story's 8 lines still to be recorded
+// (Pip, the whisper and the gate system: spoken by the device's own voice with captions until then); the voice script
+// lists exactly these, in order (a right answer earns nothing, so the demo gate no longer announces a reward)
+const voiced = ['s03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
+const pending = ['introPipScan', 'introPipRock', 'introPipFound', 'introPipFoundMe', 'introPipWorld', 'introPipThanks', 'introGates', 'introPipAim']
+assert.equal(voiced.length, 30)
 const script = read('tools/voice-script.csv').toString().trim().split('\n').slice(1).map(l => l.split(',')[0])
-assert.deepEqual(script, voiced, 'tools/voice-script.csv must list the 31 runtime clips')
+assert.deepEqual(script, [...voiced, ...pending], 'tools/voice-script.csv must list the 30 runtime clips, then the 8 opening lines')
+for (const k of pending) assert(k in en, 'missing locale key ' + k)
+assert(!('s02Mission' in en), 'the old mission line is gone (the gate system speaks introGates)')
 // no reward clip or line is left behind, and every clip on disk is one the game plays
 assert(!('s04Reward' in en), 'the demo reward line is gone')
 for (const f of readdirSync(new URL('../assets/VO/en/', import.meta.url)).filter(f => /\.(m4a|webm|mp3|ogg)$/.test(f))) assert(voiced.includes(f.replace(/\.\w+$/, '')), 'unused clip ' + f)

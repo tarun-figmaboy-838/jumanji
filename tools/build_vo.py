@@ -35,7 +35,7 @@ SR = 24000
 VOICES = [('af_heart', 0.65), ('af_bella', 0.35)]   # one warm, clear narrator of our own: Kokoro's two best-graded voices, one accent
 SPEED = 0.96
 WORDS = ROOT / 'tools' / 'vo_words.json'
-KEYS = (['s02Mission', 's03Practice', 's04Demo']
+KEYS = (['s03Practice', 's04Demo']
         + ['g%d%s' % (n, part) for n in range(1, 9) for part in ('Question', 'Hint1', 'Hint2')]
         + ['fbWellDone', 'fbAmazing', 'fbGreatJob']
         + ['s20Voice'])

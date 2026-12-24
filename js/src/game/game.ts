@@ -1,6 +1,6 @@
 // The one authoritative game state and the director of all twenty screens, filmed by one camera that never cuts:
-// S01 title (high over the facility) -> the opening flight (S02 mission on the way, the entrance unlocks) -> S03
-// practice pane -> S04 demo gate -> warm-up -> Gate 1 -> Run 1 -> ... -> Gate 8 -> S20 through the last threshold, out
+// S01 title (high over the facility) -> the opening story ("The Only Way In", game/intro.ts: space, the portal, the
+// shield over Crystal World, the real entrance opening) -> S03 practice pane -> S04 demo gate -> warm-up -> Gate 1 -> Run 1 -> ... -> Gate 8 -> S20 through the last threshold, out
 // of the tunnel's mouth into the open air over the crystal city, to the prism. Nothing is reloaded between gates. Sequences are async functions guarded by a generation token; their
 // waits count unpaused game time on the fixed 1/120 s clock (a pause or a hidden tab freezes everything together).
 import * as THREE from 'three'
@@ -12,7 +12,8 @@ import { fresh, startRun, type Reserve, type RunRules } from './reserve.mjs'
 import { Sim, STEP, LAUNCH_SPEED, GRAVITY, BALL_R, type Ball } from './sim.ts'
 import { sphereBox, sweepBox, sweepSphere, boxDistance, boxLocal, type Box } from './collide.ts'
 import { Input, type InputTarget } from './input.ts'
-import { Flight, FLIGHT, FLIGHT_REDUCED, UNLOCK_AT, MISSION_AT, HUD_AT, fitShot } from './cinematic.ts'
+import { fitShot, aim } from './cinematic.ts'
+import { Story, type StoryHost } from './intro.ts'
 import type { View } from '../world/view.ts'
 import { Materials } from '../world/materials.ts'
 import { Env } from '../world/env.ts'
@@ -47,7 +48,6 @@ import { Voice } from '../audio/voice.ts'
 type Phase = 'boot' | 'title' | 'intro' | 'practice' | 'demo' | 'warmup' | 'gate' | 'run' | 'fail' | 'bonus' | 'finale'
 type Move =
   | { kind: 'hold' }
-  | { kind: 'flight'; t: number; res: () => void }
   | { kind: 'glide'; g: Glide; t: number; res: () => void; toGate: boolean }
   | { kind: 'run' }
   | { kind: 'finale' }
@@ -76,8 +76,8 @@ const DRAW_AHEAD = 140
 const WARM_V = 4.6
 const WARM_X = [0, -0.7, 0.7, 0]
 const WARM_SHAPE: ShapeKind[] = ['tri', 'triE', 'triR', 'tri']
-/** the plaza's glass monoliths ring as the drone passes them (flight seconds, pan) */
-const RESONANCE: [number, number][] = [[7.4, 1], [7.9, -1], [8.6, 1], [9.4, -1]]
+/** the title frame's lens and the shot it is fitted from (the facility centred between the wordmark and Play) */
+const TITLE = { p: new THREE.Vector3(30, 184, 5), l: new THREE.Vector3(7.5, 0, -122.5), fov: 50 }
 /** the demo gate opens upward, like Gate 1 */
 const DEMO_RELEASE = { dir: 'up' as const, sec: 1.3 }
 const ENTRANCE_RELEASE = { dir: 'up' as const, sec: 1.3 }
@@ -138,8 +138,8 @@ export class Game implements InputTarget {
   readonly overlay = new GateOverlay()
   /** electric tracing over a hint's or a right answer's marks on the drawing */
   private traceBolts = new TraceBolts()
-  /** how far the screen's fit moves the flight's first frames (relayout): the facility always fits beside the title */
-  private aerialShift = { p: new THREE.Vector3(), l: new THREE.Vector3() }
+  /** the title frame fitted to this screen (relayout): the facility always fits beside the title */
+  private titleShot = { p: TITLE.p.clone(), l: TITLE.l.clone(), fov: TITLE.fov }
   /** the facility's points the title frame is fitted to */
   private aerialPts: THREE.Vector3[] = []
   /** the title prism's scale for this screen */
@@ -152,12 +152,9 @@ export class Game implements InputTarget {
   readonly input: Input
   private ray = new THREE.Raycaster()
   private hand = new GhostHand()
-  /** the opening flight (title pose, then the shot) */
-  private flight = new Flight(FLIGHT, this.aerialShift)
-  flightT = 0
-  private flightCues = new Set<string>()
-  private drone: ReturnType<Music['drone']> = null
-  /** how much of the course's curve is drawn (0 during the opening flight, eased to 1 inside) */
+  /** the opening story (built behind the title, released once it ends) */
+  private story: Story | null = null
+  /** how much of the course's curve is drawn (0 during the opening story, eased to 1 inside) */
   private bendAmt = 0
 
   phase: Phase = 'boot'
@@ -483,7 +480,7 @@ export class Game implements InputTarget {
     this.screens.failGlow(false)
     this.audio.stopAll()
     this.music.pedal(false)
-    this.drone?.stop(); this.drone = null
+    this.story?.stop()
     this.rules = null
   }
 
@@ -494,9 +491,6 @@ export class Game implements InputTarget {
     this.resetWorld()
     this.phase = 'title'
     this.move = { kind: 'hold' }
-    this.flight = new Flight(FLIGHT, this.aerialShift)
-    this.flightT = 0
-    this.flightCues.clear()
     this.bendAmt = 0
     this.reserve = fresh(ECON)
     this.form = 0; this.pace = 1
@@ -521,8 +515,69 @@ export class Game implements InputTarget {
     this.screens.showTitle()
     gsap.killTweensOf(this.facility.prism.scale)
     this.facility.prism.scale.setScalar(this.prismSize)
-    this.placeFlight(0, 1)
+    this.endStory()
+    this.facility.prism.visible = true
+    this.view.flightFov = this.view.flightLens(this.titleShot.fov)
+    this.placeTitle()
+    // the opening story's sets and Pip are built now and uploaded behind the title (released when it ends)
+    this.story = new Story(this.storyHost(), Motion.reduced)
     if (this.audio.ctx) { this.music.setMode('title', 1.5); this.music.machinery(true) }
+  }
+  /** what the opening story may use and ask for */
+  private storyHost(): StoryHost {
+    return {
+      view: this.view, facility: this.facility, entrance: this.entrance, env: this.env, music: this.music, voice: this.voice, audio: this.audio,
+      titleShot: () => this.titleShot,
+      floatPose: out => {
+        // exactly placeCamera's float at the practice stop (level there: no gate lens, no bonus, the course straight)
+        const t = this.glowT, f = Motion.reduced ? 0 : 1
+        out.x = Math.sin(t * 0.71) * 0.035 * f; out.y = Math.sin(t * 1.13 + 0.8) * 0.055 * f; out.roll = Math.sin(t * 0.53 + 2.1) * 0.006 * f
+      },
+      hudStage: n => this.hudStage(n),
+      openDoor: reduced => { void this.entrance.release(reduced) },
+    }
+  }
+  /** the HUD settles in at the end of the story: progress at 0, then the ball counter, then the pause control */
+  private hudStage(n: 1 | 2 | 3): void {
+    const pb = this.hud.pauseBtn
+    if (n === 1) {
+      if (!this.hud.isVisible) gsap.set(pb, { opacity: 0 })
+      this.hud.visible(true)
+      this.hud.gateMode(false)
+      this.hud.ammoMode('off')
+      this.hud.setProgress(0)
+      this.hud.progressVisible(true)
+    } else if (n === 2) {
+      this.hud.ammoMode('on')
+      this.hud.setBalls(this.reserve.balls, 1, false)
+      if (!Motion.reduced) gsap.fromTo(this.hud.ammoEl, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.3, ease: EASE.OUT, clearProps: 'opacity,transform' })
+    } else {
+      gsap.killTweensOf(pb)
+      if (Motion.reduced) gsap.set(pb, { clearProps: 'opacity,transform' })
+      else gsap.fromTo(pb, { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: 0.32, ease: EASE.POP, clearProps: 'opacity,transform' })
+    }
+  }
+  /** release the story (its sets, Pip, its sounds) and give back what it borrowed */
+  private endStory(resetFade = true): void {
+    if (!this.story) return
+    this.story.dispose()
+    this.story = null
+    this.placePrism()
+    gsap.killTweensOf(this.hud.pauseBtn)
+    gsap.set(this.hud.pauseBtn, { clearProps: 'opacity,transform' })
+    const fade = document.getElementById('fade')
+    if (fade && resetFade) { gsap.killTweensOf(fade); gsap.set(fade, { opacity: 0 }) }
+  }
+  /** the title frame: still, the facility fitted to the screen with the prism hung in front of it */
+  private placeTitle(): void {
+    const cam = this.view.camera
+    cam.position.copy(this.titleShot.p)
+    aim(this.titleShot.p, this.titleShot.l, cam.quaternion)
+    this.view.flightFov = this.view.flightLens(this.titleShot.fov)
+    this.bend.update(-cam.position.z, Motion.reduced, 0)
+    this.view.updateFov()
+    cam.updateMatrixWorld()
+    this.recordPose(-cam.position.z, 0)
   }
   private toTitle(): void {
     this.screens.closeNow(this.screens.failPanel)
@@ -538,66 +593,46 @@ export class Game implements InputTarget {
     this.audio.setMuted(!this.store.prefs.sound)
   }
 
-  /** Play: a short glass note, and the drone lifts off from the title frame into the opening flight */
+  /** Play: the key answers, a short glass note, the wordmark clears, and the story dips to black and opens in space */
   play(): void {
     if (this.phase !== 'title') return
     this.startAudio()
     const g = ++this.gen
     void this.screens.hideTitle()
-    // the title prism draws in to nothing as the drone lifts off
-    gsap.to(this.facility.prism.scale, { x: 0, y: 0, z: 0, duration: Motion.reduced ? 0.01 : 0.55, ease: EASE.IN })
     this.phase = 'intro'
     this.reserve = fresh(ECON)
     this.form = 0; this.pace = 1
     void this.intro(g)
   }
 
-  // ======================================================================== the opening flight, S02, S03, S04
+  // ======================================================================== the opening story, S03, S04
   private async intro(g: number): Promise<void> {
-    const reduced = Motion.reduced
-    const at = reduced ? { m: MISSION_AT.reduced, u: UNLOCK_AT.reduced, h: HUD_AT.reduced } : { m: MISSION_AT.full, u: UNLOCK_AT.full, h: HUD_AT.full }
     this.screens.showSkip(true)
-    if (reduced) {
-      // reduced motion: a short fade into a short, level glide from the plaza
-      const fade = document.getElementById('fade')!
-      await new Promise<void>(res => { gsap.timeline().to(fade, { opacity: 1, duration: 0.18, ease: EASE.IN }).add(res) }); if (g !== this.gen) return
-      this.flight = new Flight(FLIGHT_REDUCED)
-      this.flightT = 0
-      this.placeFlight(0, 1)
-      gsap.to(fade, { opacity: 0, duration: 0.25, ease: EASE.OUT })
+    if (!this.story) this.story = new Story(this.storyHost(), Motion.reduced)
+    const story = this.story
+    try {
+      story.start()
+      await story.done; if (g !== this.gen) return
+    } catch (e) {
+      // the story must never block the game: on any failure it is dropped and the practice pane comes up as usual
+      console.error(e)
+      if (g !== this.gen) return
     }
-    this.drone = this.music.drone()
-    this.music.setMode('title', 0.5)
-    const done = new Promise<void>(res => { this.move = { kind: 'flight', t: this.flightT, res } })
-    // the soundtrack builds as the drone comes down
-    void this.untilFlight(reduced ? 0.5 : 3).then(() => { if (g === this.gen) this.music.setMode('intro', reduced ? 1 : 3) })
-    // ---- S02: the mission line, spoken and captioned (no row of facets: progress is never shown as diamonds)
-    void this.untilFlight(at.m).then(() => {
-      if (g !== this.gen) return
-      this.music.missionPulse()
-      this.hud.visible(true)
-      this.hud.gateMode(false)
-      this.hud.ammoMode('off')
-      this.hud.setProgress(0)
-      this.hud.progressVisible(true)
-      void this.voice.say('s02Mission')
-    })
-    // ---- the entrance unlocks as the drone pushes in (free: no question, no sockets)
-    void this.untilFlight(at.u).then(() => { if (g === this.gen) void this.entrance.release(reduced) })
-    // ---- the HUD settles in as the drone levels inside
-    void this.untilFlight(at.h).then(() => {
-      if (g !== this.gen) return
-      this.hud.ammoMode('on')
-      this.hud.setBalls(this.reserve.balls, 1, false)
-    })
-    await done; if (g !== this.gen) return
+    this.endStory()
     this.view.flightFov = null
-    this.drone?.stop(); this.drone = null
     this.music.machinery(false)
-    // ---- S03: the practice pane
+    this.entrance.setOpen()
+    this.hudStage(1); this.hudStage(2)
+    gsap.set(this.hud.pauseBtn, { clearProps: 'opacity,transform' })
+    // ---- S03: the practice pane: held exactly where the story left the camera; once steady (the last line done,
+    // 2 s at most), the instruction is shown and spoken once
     this.phase = 'practice'
     this.camS = this.route.practiceStopS
     this.move = { kind: 'hold' }
+    this.poseReady = false
+    this.placeCamera()
+    const t0 = this.waits.t
+    await this.until(() => !this.voice.busy || this.waits.t - t0 > 2); if (g !== this.gen) return
     void this.voice.say('s03Practice', 0.4, false)
     this.hud.instruction('s03Practice')
     this.practiceIdle = 0
@@ -638,7 +673,6 @@ export class Game implements InputTarget {
     this.overlay.unmount()
     void this.warmup(g)
   }
-  private untilFlight(t: number): Promise<void> { return this.until(() => this.flightT >= t || this.phase !== 'intro') }
 
   /** the warm-up: on at run pace, smashing the four targets on the way, to the first real gate. Skip intro lands here
    *  too: it skips the lessons, never the smashing */
@@ -654,6 +688,7 @@ export class Game implements InputTarget {
   skipIntro(): void {
     if (this.phase !== 'intro' && this.phase !== 'practice' && this.phase !== 'demo') return
     const g = ++this.gen
+    this.story?.stop()
     this.waits.clear()
     this.voice.cancel()
     this.overlay.unmount()
@@ -674,7 +709,7 @@ export class Game implements InputTarget {
         this.entrance.setOpen()
         this.demoGate.setOpen()
         this.lit = null
-        this.drone?.stop(); this.drone = null
+        this.endStory(false)
         this.music.machinery(false)
         this.music.setMode('intro', 0.6)
         this.view.flightFov = null
@@ -695,6 +730,11 @@ export class Game implements InputTarget {
       .to(fade, { opacity: 0, duration: d(0.25), ease: EASE.OUT })
   }
 
+  /** QA: start the opening story (from the title) and jump to t seconds into it */
+  devIntro(t: number): void {
+    if (this.phase === 'title') this.play()
+    if (this.phase === 'intro') this.story?.seek(t)
+  }
   /** ?dev=1 only: jump straight to a screen from any state (a clean world first, like Start over) */
   devJump(to: DevTarget): void {
     for (const p of [this.screens.failPanel, this.screens.pausePanel, this.screens.confirmPanel]) this.screens.closeNow(p)
@@ -704,6 +744,7 @@ export class Game implements InputTarget {
     gsap.globalTimeline.resume()
     this.enterTitle()
     if (to.kind === 'title') return
+    this.endStory()
     this.view.flightFov = null
     this.startAudio()
     this.music.machinery(false)
@@ -1721,7 +1762,7 @@ export class Game implements InputTarget {
       while (this.acc >= STEP && n < 48) { this.fixed(STEP); this.acc -= STEP; n++ }
       if (n >= 48) this.acc = 0
       this.alpha = Math.min(1, this.acc / STEP)
-      this.present()
+      this.present(dt)
       this.update(dt)
     }
     this.overlay.etchFrame()
@@ -1747,15 +1788,7 @@ export class Game implements InputTarget {
     if (this.level !== lt) this.level = lt > this.level ? Math.min(1, this.level + h / this.levelSec) : Math.max(0, this.level - h / this.levelSec)
     // ---- camera travel
     const m = this.move
-    if (m.kind === 'flight') {
-      // the flight holds short of the entrance until it has opened (it always has: this is a guard)
-      const ent = this.entrance
-      const next = Math.min(this.flight.duration, this.flightT + h)
-      this.flight.at(next, _p, _l)
-      if (ent.isOpen || -_p.z < R.entranceS - 2.5 || _p.y > ROOF_Y + 1) this.flightT = next
-      this.cueFlight()
-      if (this.flightT >= this.flight.duration) { this.move = { kind: 'hold' }; this.camS = -_p.z; m.res() }
-    } else if (m.kind === 'glide') {
+    if (m.kind === 'glide') {
       m.t += h
       const st = m.g.at(m.t)
       this.camS = st.s
@@ -1803,8 +1836,10 @@ export class Game implements InputTarget {
     if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - h)
     // the course's curve comes in once the drone is inside (over 1.5 s)
     if (this.phase !== 'title' && this.phase !== 'intro') this.bendAmt = Math.min(1, this.bendAmt + h / 1.5)
-    if (this.phase === 'title' || (this.phase === 'intro' && this.flightT < this.flight.duration)) this.placeFlight(this.flightT, h)
-    else this.placeCamera()
+    // the title holds its frame; the opening story moves itself (it writes the camera as each frame is drawn)
+    if (this.phase === 'title') this.placeTitle()
+    else if (this.phase === 'intro' && this.story) this.story.step(h)
+    else if (this.phase !== 'intro') this.placeCamera()
     // ---- the walls on the game clock; the wall being read lights up
     this.entrance.update(h)
     this.demoGate.update(h)
@@ -1889,32 +1924,6 @@ export class Game implements InputTarget {
     if (this.runT >= run.T) {
       if (snap.balls === 0) return // a ball still in flight or Flow may rescue it
       this.endRun()
-    }
-  }
-
-  /** the flight's cues on its own clock: the monoliths ring as the drone passes them */
-  private cueFlight(): void {
-    if (Motion.reduced) return
-    for (const [t, pan] of RESONANCE) {
-      const key = 'r' + t
-      if (this.flightT >= t && !this.flightCues.has(key)) { this.flightCues.add(key); this.music.resonance(pan) }
-    }
-  }
-
-  /** the title frame and the opening flight: the shot's own pose and lens; the course is straight from out here */
-  private placeFlight(t: number, h: number): void {
-    const cam = this.view.camera
-    const fov = this.flight.pose(t, h, cam, Motion.reduced)
-    this.view.flightFov = this.view.flightLens(fov)
-    this.bend.update(-cam.position.z, Motion.reduced, 0)
-    this.view.updateFov()
-    cam.updateMatrixWorld()
-    this.recordPose(-cam.position.z, 0)
-    // the drone's sound follows its speed
-    if (this.drone && h > 0) {
-      const sp = cam.position.distanceTo(_lastCam) / h
-      _lastCam.copy(cam.position)
-      this.drone.set(Math.min(1, sp / 40), 0)
     }
   }
 
@@ -2053,7 +2062,8 @@ export class Game implements InputTarget {
 
   /** draw this frame between the last two steps: the camera and the course's curve, and the run's moving hazards
    *  (their colliders are put back exactly as the step left them) */
-  private present(): void {
+  private present(dt: number): void {
+    if (this.phase === 'intro' && this.story) { this.story.render(this.alpha, dt); return }
     if (!this.poseReady) return
     const a = this.alpha, A = this.poseA, B = this.poseB, cam = this.view.camera
     cam.position.lerpVectors(A.p, B.p, a)
@@ -2095,7 +2105,9 @@ export class Game implements InputTarget {
     const p = cam.position
     const inTunnel = p.z < -3 && Math.abs(p.x) < TUNNEL_HALF_W + 1 && p.y < ROOF_Y + 0.5
     const outside = (this.phase === 'title' || this.phase === 'intro') && !inTunnel
-    this.facility.group.visible = outside
+    // in deep space and the crossing (the story's own sets, far above everything) none of the world is drawn
+    const away = this.phase === 'intro' && (this.story?.world === 'space' || this.story?.world === 'rift')
+    this.facility.group.visible = outside && !away
     if (outside) this.facility.update(dt, Motion.reduced)
     const aerial = (this.phase === 'title' || this.phase === 'intro') && this.env.hall > 0.3
     const s = Math.max(0, -cam.position.z)
@@ -2108,7 +2120,7 @@ export class Game implements InputTarget {
     }
     for (const g of this.gates) g.group.visible = !aerial && g.s > s - 8 && g.s < ahead
     this.demoGate.group.visible = !aerial && this.route.demoGateS > s - 8
-    this.entrance.group.visible = s < this.entrance.s + 3
+    this.entrance.group.visible = s < this.entrance.s + 3 && !away
     this.practice.group.visible = !aerial && this.practice.unit.visual.visible && this.route.practicePaneS > s - 8
     for (const o of this.warm) o.group.visible = !aerial && o.unit.visual.visible && o.s > s - 8
     // the way out: once Gate 8 is solved the tunnel's mouth is open to the sky and the crystal city outside is drawn
@@ -2119,7 +2131,8 @@ export class Game implements InputTarget {
       if (mouth) { this.exitCity.open(this.facility.world); this.tunnel.openExit(true) } else this.closeExit()
     }
     // out over the city the tunnel lies behind the drone: it is not drawn (its whole length is instanced, uncullable)
-    this.tunnel.group.visible = !(this.phase === 'finale' && this.camS > this.ending.mouthS + 3)
+    this.tunnel.group.visible = !away && !(this.phase === 'finale' && this.camS > this.ending.mouthS + 3)
+    this.chambers.group.visible = !away
     if (mouth) {
       this.airT += dt
       const air = smooth(this.airT / 1.2)
@@ -2210,37 +2223,43 @@ export class Game implements InputTarget {
 
   relayout(): void {
     // the title frame: the whole facility is centred between the wordmark and Play, and the prism hangs in the
-    // middle of the screen in front of it. The flight eases from this fitted frame into its own path by 4.5 s
+    // middle of the screen in front of it (the opening story later borrows it as the way out of the crossing)
     const asp = this.view.width / Math.max(1, this.view.height), wide = asp >= 1.25
-    const fov = this.view.flightLens(FLIGHT[0].fov)
-    const p0 = new THREE.Vector3(...FLIGHT[0].p), l0 = new THREE.Vector3(...FLIGHT[0].l)
-    const fit = fitShot(this.aerialPts, p0, l0, asp, fov, wide ? [0.06, 0.24, 0.94, 0.9] : [0.05, 0.3, 0.95, 0.78])
-    this.aerialShift.p.copy(fit.p).sub(p0); this.aerialShift.l.copy(fit.l).sub(l0)
-    // the prism hangs 44 m down the fitted frame's line of sight, at the centre of the screen, sized to stay clear of
-    // the wordmark and Play
-    const basis = new THREE.Matrix4().lookAt(fit.p, fit.l, new THREE.Vector3(0, 1, 0))
-    const dir = fit.l.clone().sub(fit.p).normalize()
-    const up = new THREE.Vector3().setFromMatrixColumn(basis, 1)
-    const hh = 44 * Math.tan((fov * Math.PI) / 360), hw = hh * asp
-    const size = wide ? Math.min(0.34 * hh, 0.22 * hw) : Math.min(0.22 * hh, 0.5 * hw)
-    const prism = this.facility.prism
-    if (!gsap.isTweening(prism.scale)) prism.scale.setScalar(this.phase === 'title' ? size / 7.5 : 0)
-    prism.position.copy(fit.p).addScaledVector(dir, 44).addScaledVector(up, 0.02 * hh)
-    prism.up.copy(up)
-    prism.lookAt(fit.p)
-    this.prismSize = size / 7.5
+    const fov = this.view.flightLens(TITLE.fov)
+    const fit = fitShot(this.aerialPts, TITLE.p, TITLE.l, asp, fov, wide ? [0.06, 0.24, 0.94, 0.9] : [0.05, 0.3, 0.95, 0.78])
+    this.titleShot.p.copy(fit.p); this.titleShot.l.copy(fit.l)
+    // (the story borrows the prism as its way out: a resize then leaves it be, and it is hung again after the story)
+    if (!(this.phase === 'intro' && this.story)) this.placePrism()
+    if (this.phase === 'title') this.placeTitle()
     if (!this.overlay.mounted) return
     if (this.phase === 'bonus') { this.overlay.layoutCard(this.bonusCard); return }
     const w = this.curGate >= 0 ? this.gates[this.curGate] : this.demoGate
     this.placeCamera()
     this.overlay.layout(this.view, w)
   }
+  /** the title prism: 44 m down the fitted frame's line of sight, at the centre of the screen, sized to stay clear of
+   *  the wordmark and Play */
+  private placePrism(): void {
+    const asp = this.view.width / Math.max(1, this.view.height), wide = asp >= 1.25
+    const fov = this.view.flightLens(TITLE.fov), p = this.titleShot.p, l = this.titleShot.l
+    const basis = new THREE.Matrix4().lookAt(p, l, new THREE.Vector3(0, 1, 0))
+    const dir = l.clone().sub(p).normalize()
+    const up = new THREE.Vector3().setFromMatrixColumn(basis, 1)
+    const hh = 44 * Math.tan((fov * Math.PI) / 360), hw = hh * asp
+    const size = wide ? Math.min(0.34 * hh, 0.22 * hw) : Math.min(0.22 * hh, 0.5 * hw)
+    const prism = this.facility.prism
+    if (!gsap.isTweening(prism.scale)) prism.scale.setScalar(size / 7.5)
+    prism.position.copy(p).addScaledVector(dir, 44).addScaledVector(up, 0.02 * hh)
+    prism.up.copy(up)
+    prism.lookAt(p)
+    this.prismSize = size / 7.5
+  }
   /** for QA (tools/qa): plain state */
   state(): Record<string, unknown> {
     const r = this.rules ? this.rules.snapshot() : this.reserve
     return {
       phase: this.phase, paused: this.paused, camS: +this.camS.toFixed(3), runIdx: this.runIdx, runT: +this.runT.toFixed(3), curGate: this.curGate,
-      flightT: +this.flightT.toFixed(3), entrance: this.entrance.phase, gatePhase: this.curGate >= 0 ? this.gates[this.curGate].phase : null,
+      introT: this.story ? +this.story.t.toFixed(3) : null, introWorld: this.story?.world ?? null, entrance: this.entrance.phase, gatePhase: this.curGate >= 0 ? this.gates[this.curGate].phase : null,
       gateOpen: this.curGate >= 0 ? this.gates[this.curGate].openAmount() : null,
       solved: this.solved, balls: r.balls, streak: r.streak, bank: r.bank, active: r.active, remaining: r.remaining, wrong: this.wrongCount,
       inFlight: this.sim.inFlight(), overlay: this.overlay.isEnabled, shoot: this.overlay.shoot, zap: this.zap.busy, hole: this.curGate >= 0 ? this.gates[this.curGate].hole : null, farthest: Math.floor(this.farthest), finaleT: this.finaleT,
@@ -2254,7 +2273,7 @@ export class Game implements InputTarget {
   screenOf(x: number, y: number, z: number): { x: number; y: number; front: boolean } { const p = this.view.project(new THREE.Vector3(x, y, z)); return { x: p.x, y: p.y, front: p.front } }
 }
 
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _lastCam = new THREE.Vector3()
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3()
 /** the aim's look-ahead box (written by Obstacle.boxAt) */
 const _lead = {} as Box
 const _gd = { x: 0, y: -1, z: 0 }, _camUp = new THREE.Vector3(), _camRight = new THREE.Vector3()

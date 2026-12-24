@@ -19,7 +19,9 @@ def check(name, ok, info=''):
 
 def page(b, w=1280, h=720, quiet=True, reduced=False, routes=None):
     ctx = b.new_context(viewport={'width': w, 'height': h}, reduced_motion='reduce' if reduced else 'no-preference')
-    if quiet: ctx.add_init_script(f"try {{ localStorage.setItem('prismBreak.v1', '{QUIET}') }} catch (e) {{}}")
+    # (reduced: the saved preference left unset, so the system setting decides, as it does for a new player)
+    prefs = QUIET.replace('"reducedMotion":false', '"reducedMotion":null') if reduced else QUIET
+    if quiet: ctx.add_init_script(f"try {{ localStorage.setItem('prismBreak.v1', '{prefs}') }} catch (e) {{}}")
     for pat, fn in (routes or []): ctx.route(pat, fn)
     pg = ctx.new_page()
     pg.errors = []
@@ -133,13 +135,14 @@ with sync_playwright() as p:
     check('no page errors in the keyboard / pause / resize session', not pg.errors, str(pg.errors[:2]))
     pg.context.close()
 
-    # ---- reduced motion: the short level glide, then the practice
+    # ---- reduced motion: the story's few still views (well under the 54 s of motion), then the practice
     pg = page(b, reduced=True)
     title(pg)
     t0 = time.time()
     pg.click('#btn-play')
     pg.wait_for_function('["practice", "warmup"].includes(__prism.state().phase)', timeout=60000)
-    check('reduced motion: reaches the practice', not pg.errors, f'{time.time() - t0:.1f} s, {pg.evaluate("__prism.state().phase")}')
+    dt = time.time() - t0
+    check('reduced motion: still views, then the practice', not pg.errors and dt < 30, f'{dt:.1f} s, {pg.evaluate("__prism.state().phase")}')
     pg.context.close()
     b.close()
 

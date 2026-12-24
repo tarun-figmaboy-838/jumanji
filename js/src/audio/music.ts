@@ -178,7 +178,7 @@ export class Music {
 
   /** S01: the short glass note on Play */
   glassNote(): void { if (!this.ok()) return; const t = this.ctx!.currentTime; this.bell(88, t, 0.22, 1.4); this.bell(95, t + 0.05, 0.1, 1.0) }
-  /** S02: a soft two-note pulse on the beat */
+  /** the gate system's soft two-note pulse on the beat (before its line) */
   missionPulse(): void { if (!this.ok()) return; const t = Math.max(this.ctx!.currentTime, this.nextBeat()); this.bell(69, t, 0.16, 0.9); this.bell(74, t + BEAT, 0.16, 1.1) }
   /** R2: a soft bass note when the first double volley is earned */
   softBass(): void { if (!this.ok()) return; this.bass(hz(26), this.ctx!.currentTime + 0.01, 1.8, 1.3) }
@@ -302,13 +302,13 @@ export class Music {
       o.onended = () => { o.disconnect(); o2.disconnect(); lp.disconnect(); g.disconnect() }
     }
   }
-  // ---------- the opening flight: propulsion, hall machinery, glass resonance (all synthesized here) ----------
+  // ---------- propulsion, hall machinery, glass resonance (all synthesized here) ----------
   /** the drone's propulsion: two detuned low saws and a filtered noise whine; set(speed 0..1, pan) every frame */
-  drone(): { set(speed: number, pan: number): void; stop(): void } | null {
+  drone(pitch = 1): { set(speed: number, pan: number): void; stop(): void } | null {
     if (!this.init()) return null
     const ctx = this.ctx!, bus = this.audio.bus('sfx')!
-    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 74
-    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 74.6
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 74 * pitch
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 74.6 * pitch
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 0.7
     const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 2.5
@@ -324,8 +324,8 @@ export class Music {
         if (stopped) return
         const t = ctx.currentTime, k = Math.max(0, Math.min(1, speed))
         g.gain.setTargetAtTime(0.035 + 0.05 * k, t, 0.2)
-        o.frequency.setTargetAtTime(70 + 26 * k, t, 0.3); o2.frequency.setTargetAtTime(70.7 + 26.4 * k, t, 0.3)
-        lp.frequency.setTargetAtTime(260 + 900 * k, t, 0.3)
+        o.frequency.setTargetAtTime((70 + 26 * k) * pitch, t, 0.3); o2.frequency.setTargetAtTime((70.7 + 26.4 * k) * pitch, t, 0.3)
+        lp.frequency.setTargetAtTime((260 + 900 * k) * Math.sqrt(pitch), t, 0.3)
         bp.frequency.setTargetAtTime(1100 + 1400 * k, t, 0.3)
         p.pan.setTargetAtTime(Math.max(-0.6, Math.min(0.6, pan)), t, 0.3)
       },
@@ -457,6 +457,137 @@ export class Music {
     n.start(t)
     end(n, t + dur + 0.15)
   }
+
+  // ---------- the opening story (js/src/game/intro.ts): all synthesized, all on the effects bus (ducked under speech)
+  /** a held bed: a low hum, a rumble or a wind; set(level 0..1, tone 0..1) eases toward it; stop() fades it out */
+  private bed(kind: 'hum' | 'pull' | 'wind'): { set(level: number, tone?: number): void; stop(): void } | null {
+    if (!this.init()) return null
+    const ctx = this.ctx!, bus = this.audio.bus('sfx')!
+    const g = ctx.createGain(); g.gain.value = 0
+    const nodes: AudioNode[] = [g]
+    const srcs: AudioScheduledSourceNode[] = []
+    let filt: BiquadFilterNode | null = null
+    if (kind === 'hum') {
+      // the drone's cabin: two soft sines a fifth apart, slowly beating, and a breath of filtered air
+      for (const [f, a] of [[55, 0.5], [82.6, 0.25], [110.4, 0.12]] as [number, number][]) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f
+        const og = ctx.createGain(); og.gain.value = a
+        o.connect(og).connect(g); nodes.push(o, og); srcs.push(o)
+      }
+      const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+      filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 600
+      const ng = ctx.createGain(); ng.gain.value = 0.12
+      n.connect(filt).connect(ng).connect(g); nodes.push(n, filt, ng); srcs.push(n)
+    } else if (kind === 'pull') {
+      // the portal's pull: a sub rumble and a dark rolling noise
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 34
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.7
+      const lg = ctx.createGain(); lg.gain.value = 3
+      lfo.connect(lg).connect(o.frequency)
+      const og = ctx.createGain(); og.gain.value = 0.9
+      o.connect(og).connect(g)
+      const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+      filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 180; filt.Q.value = 1.2
+      const ng = ctx.createGain(); ng.gain.value = 0.7
+      n.connect(filt).connect(ng).connect(g)
+      nodes.push(o, lfo, lg, og, n, filt, ng); srcs.push(o, lfo, n)
+    } else {
+      // open air: wind through a slowly wandering band
+      const n = ctx.createBufferSource(); n.buffer = this.noise!; n.loop = true
+      filt = ctx.createBiquadFilter(); filt.type = 'bandpass'; filt.frequency.value = 700; filt.Q.value = 0.7
+      const ng = ctx.createGain(); ng.gain.value = 0.5
+      n.connect(filt).connect(ng).connect(g); nodes.push(n, filt, ng); srcs.push(n)
+    }
+    g.connect(bus)
+    for (const x of srcs) x.start()
+    let stopped = false
+    const peak = kind === 'hum' ? 0.09 : kind === 'pull' ? 0.22 : 0.08
+    return {
+      set: (level: number, tone = 0.5) => {
+        if (stopped) return
+        const t = ctx.currentTime
+        g.gain.setTargetAtTime(peak * Math.max(0, Math.min(1, level)), t, 0.25)
+        if (filt) filt.frequency.setTargetAtTime(kind === 'hum' ? 300 + 700 * tone : kind === 'pull' ? 90 + 260 * tone : 380 + 900 * tone, t, 0.4)
+      },
+      stop: () => {
+        if (stopped) return
+        stopped = true
+        const t = ctx.currentTime
+        g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.3)
+        for (const x of srcs) x.stop(t + 1.8)
+        srcs[0].onended = () => { for (const nd of nodes) nd.disconnect() }
+      },
+    }
+  }
+  cabinHum(): ReturnType<Music['bed']> { return this.bed('hum') }
+  pullBed(): ReturnType<Music['bed']> { return this.bed('pull') }
+  windBed(): ReturnType<Music['bed']> { return this.bed('wind') }
+  /** a short shaped noise: a band sweeping f0 -> f1 over dur, panned */
+  private sweep(f0: number, f1: number, dur: number, gain: number, pan = 0, q = 1.4): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const n = ctx.createBufferSource(); n.buffer = this.noise!
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q
+    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.45); g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+    const p = ctx.createStereoPanner(); p.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t)
+    n.connect(bp).connect(g).connect(p).connect(bus)
+    n.start(t, Math.random(), dur + 0.1)
+    n.onended = () => { for (const x of [n, bp, g, p]) x.disconnect() }
+  }
+  /** a small motor passing from one side to the other (Pip coming into frame) */
+  motorPass(pan0: number, pan1: number, dur = 1.6): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const o = ctx.createOscillator(); o.type = 'sawtooth'
+    o.frequency.setValueAtTime(150, t); o.frequency.linearRampToValueAtTime(128, t + dur)
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, t); lp.frequency.linearRampToValueAtTime(1400, t + dur * 0.5); lp.frequency.linearRampToValueAtTime(600, t + dur)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + dur * 0.5); g.gain.linearRampToValueAtTime(0.0, t + dur)
+    const p = ctx.createStereoPanner(); p.pan.setValueAtTime(pan0, t); p.pan.linearRampToValueAtTime(pan1, t + dur)
+    o.connect(lp).connect(g).connect(p).connect(bus)
+    o.start(t); o.stop(t + dur + 0.05)
+    o.onended = () => { for (const x of [o, lp, g, p]) x.disconnect() }
+    this.sweep(900, 2400, dur, 0.05, pan1)
+  }
+  /** tiny servo clicks (the gimbal turning) */
+  servo(gain = 0.6): void { this.mech('servo', 0, true, gain) }
+  /** a dry scanner blip (k: 0 the scan, 1 the focus click) */
+  blip(k = 0): void {
+    if (!this.ok()) return
+    const ctx = this.ctx!, t = ctx.currentTime, bus = this.audio.bus('sfx')!
+    const o = ctx.createOscillator(); o.type = k ? 'square' : 'sine'; o.frequency.setValueAtTime(k ? 2600 : 1760, t); o.frequency.exponentialRampToValueAtTime(k ? 1900 : 1500, t + 0.05)
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(k ? 0.035 : 0.05, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + (k ? 0.03 : 0.07))
+    o.connect(lp).connect(g).connect(bus)
+    o.start(t); o.stop(t + 0.09)
+    o.onended = () => { for (const x of [o, lp, g]) x.disconnect() }
+  }
+  /** a soft sweep of the scanning fan */
+  scanSweep(dur = 1.2, pan = 0): void { this.sweep(1800, 4200, dur, 0.035, pan, 3) }
+  /** a distant scan reply (the three points answer, rising) */
+  reply(k: number): void {
+    if (!this.ok()) return
+    const t = this.ctx!.currentTime
+    this.bell([86, 90, 93][k % 3], t, 0.07, 1.6)
+    this.bell([98, 102, 105][k % 3], t + 0.02, 0.025, 0.9)
+  }
+  /** a delicate glass resonance (the last facet seating) */
+  seat(): void { if (!this.ok()) return; const t = this.ctx!.currentTime; this.bell(81, t, 0.08, 3.2); this.bell(88, t + 0.04, 0.05, 2.8); this.bell(100, t + 0.08, 0.025, 2.2) }
+  /** a near facet sweeping past the lens */
+  whoosh(pan = 0): void { this.sweep(300, 2400, 0.5, 0.12, pan, 0.9) }
+  /** a single glass shimmer in open air */
+  shimmer(): void { if (!this.ok()) return; const t = this.ctx!.currentTime; [93, 97, 100, 105].forEach((m, i) => this.bell(m, t + i * 0.06, 0.035, 1.4)); this.sweep(4000, 8000, 1.0, 0.025, 0.3, 4) }
+  /** the rock meets the shield: a small, clear tink and a soft energy wash running away over the dome */
+  tink(pan = 0): void {
+    if (!this.ok()) return
+    const t = this.ctx!.currentTime
+    this.bell(103, t, 0.11, 0.6); this.bell(110, t + 0.005, 0.04, 0.4)
+    this.sweep(2600, 700, 2.6, 0.05, pan, 2)
+  }
+  /** one arch facet catching the light (k 0..7 rising) */
+  facetTick(k: number): void { if (!this.ok()) return; this.bell(81 + [0, 2, 4, 7, 9, 12, 14, 16][k % 8], this.ctx!.currentTime, 0.045, 0.7) }
+  /** the launcher clicking into place under the lens */
+  launcherClick(): void { this.mech('servo', 0, true, 0.7); this.mech('latch', 0, true, 0.3) }
 
   stop(): void { this.setMode('off', 0.4); this.pedal(false); this.run = -1; this.machinery(false) }
 }

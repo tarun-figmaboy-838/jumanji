@@ -7,7 +7,7 @@ export type SfxName = 'throw' | 'bump' | 'refill' | 'prism' | 'slide' | 'glass-1
 const NAMES: SfxName[] = ['throw', 'bump', 'refill', 'prism', 'slide', 'glass-1', 'glass-2', 'glass-3']
 const MAX_VOICES: Partial<Record<SfxName, number>> = { throw: 4, 'glass-1': 2, 'glass-2': 2, 'glass-3': 2, refill: 3, bump: 2 }
 export type Bus = 'music' | 'voice' | 'sfx' | 'ui'
-const DUCK = Math.pow(10, -7 / 20)
+const DUCK = Math.pow(10, -7 / 20), FX_DUCK = Math.pow(10, -6 / 20)
 
 export interface PlayOpts { gain?: number; pan?: number; rate?: number; bus?: Bus; when?: number; echo?: number }
 
@@ -124,13 +124,19 @@ export class AudioSys {
     this.lastGlass = i
     this.play(('glass-' + (i + 1)) as SfxName, { pan, gain, rate: 0.96 + Math.random() * 0.08, echo: 0.35 })
   }
-  /** music 7 dB down while a line is spoken */
+  /** the opening story also ducks its ambience and effects under speech (about 6 dB) */
+  duckFx = false
+  /** music 7 dB down while a line is spoken (and, in the opening story, the effects 6 dB) */
   duck(on: boolean): void {
     if (!this.ctx || on === this.ducked) return
     this.ducked = on
+    const t = this.ctx.currentTime
     const g = this.buses.music.gain
-    g.cancelScheduledValues(this.ctx.currentTime)
-    g.setTargetAtTime(on ? 0.5 * DUCK : 0.5, this.ctx.currentTime, on ? 0.06 : 0.25)
+    g.cancelScheduledValues(t)
+    g.setTargetAtTime(on ? 0.5 * DUCK : 0.5, t, on ? 0.06 : 0.25)
+    const f = this.buses.sfx.gain
+    f.cancelScheduledValues(t)
+    f.setTargetAtTime(on && this.duckFx ? 0.8 * FX_DUCK : 0.8, t, on ? 0.08 : 0.3)
   }
   setMuted(m: boolean): void {
     this.muted = m

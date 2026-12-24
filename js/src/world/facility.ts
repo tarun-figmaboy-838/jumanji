@@ -1,10 +1,10 @@
-// The facility outside: what the opening flight reveals from above, then flies down into. A crystal megastructure
+// The facility outside: the title's view and the opening story's last shots, flown down into. A crystal megastructure
 // suspended over a deep energy chamber. One continuous route (a lit sapphire road between solid crystal parapets,
 // silver ribs, crystal points hanging into the glow) leaves the entrance plaza on its floating foundation, climbs into
 // an elevated S, coils down a spiral round the reactor tower, dips through a descending passage and climbs to the exit
 // beacon; the eight gates stand on it as eight different crystal portals, each in its run's light, and faceted crystal
 // formations rise from the depths around it. Every part carries something or holds something up: no stray blocks, no
-// grid. It is drawn only for the title and the opening flight, never during play; the first straight of its corridor
+// grid. It is drawn only for the title and the opening story, never during play; the first straight of its corridor
 // wraps the real tunnel exactly. Every crystal out here, the title prism included, is solid (never see-through): cut
 // in flat facets, each lit from a Figma AI crystal sphere; the metal shines in a Figma AI studio light (both in
 // js/src/world/crystal.ts).
@@ -196,7 +196,9 @@ export class Facility {
   readonly group = new THREE.Group()
   /** the suspended crystal prism of the title (its own group: it is lit and turned on its own) */
   readonly prism = new THREE.Group()
-  private prismSpin = new THREE.Group()
+  /** the prism's tumbling body (the opening story turns a facet to the lens; prismFree false stops the tumble) */
+  readonly prismSpin = new THREE.Group()
+  prismFree = true
   /** the title prism's tumble: a full turn every 7 s about an axis that wanders smoothly (new phases each load) */
   private tumblePhase = [Math.random() * 100, Math.random() * 100, Math.random() * 100]
   private tumbleAxis = new THREE.Vector3()
@@ -696,7 +698,8 @@ export class Facility {
     }
     // it tumbles through full turns in every direction, its axis drifting at random (still, turned three-quarters to
     // the lens, with reduced motion)
-    if (reduced) this.prismSpin.rotation.set(-0.3, 0.5, 0)
+    if (!this.prismFree) { /* held by the opening story */ }
+    else if (reduced) this.prismSpin.rotation.set(-0.3, 0.5, 0)
     else {
       const t = this.time, f = this.tumblePhase
       this.tumbleAxis.set(

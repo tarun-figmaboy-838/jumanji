@@ -3,8 +3,8 @@
 // stays readable. At a stopped gate it is fitted to the wall: in landscape the wall fills about 89 % of the width; in
 // portrait (and near-square screens) the wall from just under its foot to its top fills the screen's height instead.
 // The camera stays level there: the frustum is shifted up (an off-axis lens), not pitched, so nothing tilts and the
-// rows get the screen's whole height. The opening flight sets its own lens (48-60 degrees, widened the same way on
-// narrow screens).
+// rows get the screen's whole height. The opening story sets its own lens (44-55 degrees; below 16:9 it widens to
+// keep that horizontal reach).
 // Resolution adapts to frame time; DPR starts at min(dpr, 2).
 import * as THREE from 'three'
 import { EYE, GATE_STOP, WALL_HALF_W, WALL_H } from '../core/route.ts'
@@ -32,7 +32,7 @@ export class View {
   private fpsN = 0
   /** 0 = run view, 1 = gate-fitted view */
   gateBlend = 0
-  /** the opening flight's own lens (vertical degrees, landscape), or null */
+  /** the opening story's own lens (vertical degrees, landscape), or null */
   flightFov: number | null = null
   onResize: (() => void) | null = null
 
@@ -91,7 +91,7 @@ export class View {
     else if (this.camera.view?.enabled) this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
   }
-  /** the flight's lens for this screen (vertical degrees) */
+  /** a story lens for this screen (vertical degrees) */
   flightLens(fov: number): number { return this.widen(fov) }
 
   resize(): void {

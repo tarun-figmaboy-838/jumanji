@@ -1,6 +1,6 @@
 // Light and air for the whole flight: one hemisphere light and one soft key light (no shadows), fog in the zone's
 // colour, and one small environment map baked once from a box of light strips, so the chrome balls and glossy
-// surfaces reflect the tunnel's fixtures. In the facility hall (the opening flight) the fog thins far out; at the end,
+// surfaces reflect the tunnel's fixtures. In the facility hall (the opening story) the fog thins far out; at the end,
 // as the tunnel's mouth opens over the crystal city, the air opens into the sky's haze and the sky's light pours in.
 import * as THREE from 'three'
 import type { Materials } from './materials.ts'
@@ -45,6 +45,8 @@ export class Env {
     this.zone = { a, b, k }
     this.apply()
   }
+  /** recompute the air and light (after the opening story has borrowed the lights) */
+  refresh(): void { this.apply() }
   setHall(h: number): void { if (Math.abs(h - this.hall) > 1e-4) { this.hall = h; this.apply() } }
   setOpen(open: number, sky: number): void {
     if (Math.abs(open - this.open) < 1e-4 && Math.abs(sky - this.sky) < 1e-4) return

@@ -60,6 +60,9 @@ export class Hud {
     }
   }
 
+  get isVisible(): boolean { return !this.root.hidden }
+  /** the ball counter (the story's HUD reveal) */
+  get ammoEl(): HTMLElement { return this.ammo }
   visible(on: boolean): void {
     if (on === !this.root.hidden) return
     this.root.hidden = !on

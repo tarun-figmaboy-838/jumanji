@@ -105,7 +105,7 @@ function crestPeak(L: number): number {
 /** the course's curvature and the camera's view of it */
 export class Bend {
   private turns: Turn[] = []
-  /** 0 (straight) .. 1: how much of the course's curve is drawn (0 for the opening flight, blending in after) */
+  /** 0 (straight) .. 1: how much of the course's curve is drawn (0 for the opening story, blending in after) */
   scale = 1
   /** the camera's bank (rad), yaw and pitch into the bend, this frame */
   roll = 0
@@ -173,7 +173,7 @@ export class Bend {
   }
 
   /** rebuild the offset table for a camera at distance s (nothing to do if it has not moved). `amount` fades the
-   *  whole curve (0 = a straight course: the opening flight sees the tunnel from outside) */
+   *  whole curve (0 = a straight course: the opening story sees the tunnel from outside) */
   update(s: number, reduced: boolean, amount = 1): void {
     const scale = (reduced ? 0.6 : 1) * amount
     if (s === this.lastS && scale === this.lastScale && this.comfort === this.lastComfort) return

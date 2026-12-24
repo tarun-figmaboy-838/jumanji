@@ -1,4 +1,4 @@
-// The crystal world round the facility, seen only from outside (the title and the opening flight): a sky and a
+// The crystal world round the facility, seen only from outside (the title and the opening story): a sky and a
 // ground, so the floating city reads as hanging high over a world rather than in a void.
 //   sky     a dome drawn at infinity (always behind everything, never clipped): deep sapphire-indigo at the zenith, a
 //           bright cyan-violet band on the horizon, a low sun with soft crystal shafts round it and a faint aurora
