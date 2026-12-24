@@ -31,15 +31,14 @@ for (const g of gates) {
     for (const p of fig.parts) if (p.t === 'text') assert(en[p.key], d + ' text key ' + p.key)
   }
 }
-// narration: the 30 clips the game plays, each recorded locally, then the opening story's 8 lines still to be recorded
-// (Pip, the whisper and the gate system: spoken by the device's own voice with captions until then); the voice script
-// lists exactly these, in order (a right answer earns nothing, so the demo gate no longer announces a reward)
-const voiced = ['s03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice']
-const pending = ['introPipScan', 'introPipRock', 'introPipFound', 'introPipFoundMe', 'introPipWorld', 'introPipThanks', 'introGates', 'introPipAim']
-assert.equal(voiced.length, 30)
+// narration: the 38 clips the game plays, each recorded locally with Kokoro: the narrator's 30, then the opening
+// story's 8 (Pip, the whisper and the gate system, each a voice of its own); the voice script lists exactly these, in
+// order (a right answer earns nothing, so the demo gate no longer announces a reward)
+const intro = ['introPipScan', 'introPipRock', 'introPipFound', 'introPipFoundMe', 'introPipWorld', 'introPipThanks', 'introGates', 'introPipAim']
+const voiced = ['s03Practice', 's04Demo', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => ['Question', 'Hint1', 'Hint2'].map(p => 'g' + n + p)), 'fbWellDone', 'fbAmazing', 'fbGreatJob', 's20Voice', ...intro]
+assert.equal(voiced.length, 38)
 const script = read('tools/voice-script.csv').toString().trim().split('\n').slice(1).map(l => l.split(',')[0])
-assert.deepEqual(script, [...voiced, ...pending], 'tools/voice-script.csv must list the 30 runtime clips, then the 8 opening lines')
-for (const k of pending) assert(k in en, 'missing locale key ' + k)
+assert.deepEqual(script, voiced, 'tools/voice-script.csv must list the 30 narrator clips, then the 8 opening lines')
 assert(!('s02Mission' in en), 'the old mission line is gone (the gate system speaks introGates)')
 // no reward clip or line is left behind, and every clip on disk is one the game plays
 assert(!('s04Reward' in en), 'the demo reward line is gone')

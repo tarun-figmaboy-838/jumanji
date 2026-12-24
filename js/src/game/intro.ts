@@ -1,13 +1,15 @@
 // "The Only Way In": the opening story, from Play to the practice pane (about 53 s; Skip intro at any point).
 //   Play    the title dips to black (0.45 s, on the game clock) and the story opens in deep space
 //   1.6-12  deep space: the planet, the stars, a beat of quiet; Pip zooms in past the lens; tracked beside it at
-//           lens height, its narrow scan finds a lopsided rock ("Scanning for Crystal World..." / "That's a rock.")
+//           lens height, the scan beam out of its lens reads a lopsided rock ("Scanning for Crystal World..." / "That's a rock.")
 //   12-19   the scan crosses empty space, three far points answer; Pip brakes, overshoots, backs off; the points
 //           join into the practice pane's triangle, three pink crystal edges fly in and lock into a frame round it,
-//           a black hole opens inside (a dark heart, a bright ring, an accretion swirl turning in), starlight bends in
+//           a black hole opens inside (lensed stars, a photon ring, a tilted accretion disk and its far side arching over
+//           the shadow), starlight bends in
 //   19-25.4 the rock is pulled in first; Pip, proud, then pulled too: thrusters swivelled back, a held beat, a slide
 //           ("I found the portal!" / "Oh. It found me!"); followed across the rim on a smooth arc
-//   25.4-28.6 a near crystal facet hides each change of world; the crossing, a pink triangle of light ahead
+//   25.4-28.6 a near crystal facet hides each change of world; the crossing: down a wormhole to the way out, a pink
+//           triangle with the light of the far side at its heart
 //   28.6-36 Crystal World: the title's pink prism hangs over the approach, the portal's swirl open in its facet; the rock
 //           pops out of it, then Pip, whooshing past the lens; the camera swings round after it to the skyline and
 //           the capital far off; Pip brakes, wobbles once and hovers ("Crystal World.", whispered)
@@ -153,7 +155,7 @@ const ROCK = {
 }
 const PIP_FACE = new Track([[3.6, 0], [5.6, 0], [6.2, 0.7], [12.0, 0.7], [12.4, 0.9], [19.2, 0.9], [20.2, 0.5], [22.2, 0.15], [25, 0], [30.6, 0], [31.4, 0.6], [34.1, 0.6], [34.4, 0], [37.2, 0], [37.6, 0.8], [45.4, 0.8], [45.7, 1], [47.4, 1], [47.7, 0.2], [54, 0]])
 const PIP_IRIS = new Track([[0, 0.9], [9.15, 0.9], [9.3, 0.62], [9.85, 0.62], [10.3, 0.9], [13.3, 0.9], [13.6, 1.08], [15.4, 1.0], [19.3, 1.06], [22.1, 0.92], [22.3, 1.28], [24.2, 1.22], [25.4, 1.0], [33, 0.86], [36.3, 0.9], [36.5, 1.15], [37.4, 1.0], [46.2, 1.0], [46.5, 1.1], [47.3, 0.95]])
-const PIP_SCAN = new Track([[5.4, 0], [5.9, 1], [9.9, 1], [10.5, 0.55], [12.2, 0.55], [12.6, 1], [14.4, 1], [15.2, 0.45], [18.2, 0.3], [19.2, 0], [43.3, 0], [43.6, 0.7], [45.4, 0.7], [45.7, 0]])
+const PIP_SCAN = new Track([[5.4, 0], [5.9, 1], [9.9, 1], [10.5, 0.55], [12.2, 0.55], [12.6, 1], [14.4, 1], [15.1, 0], [43.3, 0], [43.6, 0.7], [45.4, 0.7], [45.7, 0]])
 const PIP_SWEEP = new Track([[5.9, 0], [6.2, 0.26], [7.9, 0.26], [8.25, 0], [12.4, 0], [12.6, 0.32], [13.25, 0.32], [13.45, 0]])
 const PIP_STRAIN = new Track([[20.4, 0], [21.0, 0.6], [22.05, 1], [22.3, 0.25], [25.3, 0.15], [25.5, 0]])
 const PIP_SWIVEL = new Track([[20.5, 0], [20.95, 1], [22.15, 1], [22.6, 0.2], [25.3, 0]])
@@ -171,8 +173,9 @@ const LINES: { at: number; key: string; who: Who }[] = [
   { at: 42.4, key: 'introGates', who: 'gate' },
   { at: 46.3, key: 'introPipAim', who: 'pip' },
 ]
-/** the device's own voice when no recording exists: Pip small and quick, the whisper soft, the gates low and even */
-const STYLE: Record<Who, VoiceStyle> = { pip: { pitch: 1.45, rate: 1.04 }, whisper: { pitch: 1.3, rate: 0.84, volume: 0.55 }, gate: { pitch: 0.78, rate: 0.92 } }
+/** who speaks each line (the caption becomes that speaker's bar), and the device's own voice if a recording will not
+ *  play: Pip small and quick, the whisper soft, the gates low and even (the recordings: tools/build_vo.py CAST) */
+const STYLE: Record<Who, VoiceStyle> = { pip: { pitch: 1.45, rate: 1.04, speaker: 'pip' }, whisper: { pitch: 1.3, rate: 0.84, volume: 0.55, speaker: 'pip' }, gate: { pitch: 0.78, rate: 0.92, speaker: 'gate' } }
 
 /** the reduced-motion views: the story frozen at t (the camera there, level, no damping), and their lines */
 const STILLS: { t: number; lines: string[]; min: number }[] = [
@@ -475,7 +478,7 @@ export class Story {
       su.uLensR.value = Math.atan((1.55 * 1.5 * 1.6) / dist)
       pip.tint(sets.portalColor, sets.portalGlow * clamp01(1 - (pw.distanceTo(pip.pos) - 6) / 12))
     } else { sets.skyMat.uniforms.uLens.value = 0; pip.tint(sets.portalColor, world === 'rift' ? 0.25 : 0) }
-    if (world === 'rift') sets.turnRift(dt)
+    sets.setRockScan(world === 'space' && t < 11 ? PIP_SCAN.at(t) * (1 - ramp(t, 9.9, 10.5)) : 0)
     // ---- Crystal World: the shield, the route, the facets
     if (world === 'city') {
       const hitT = t - 36.4

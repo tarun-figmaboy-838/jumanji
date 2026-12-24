@@ -8,7 +8,7 @@
 // onWord(i, n) fires when spoken word i of n begins, so the words on screen light up with the voice and animations
 // can start on the word that names them (timeOf). Without a clip the words are spread evenly over the line.
 import type { AudioSys } from './audio.ts'
-import { enter, exit } from '../ui/motion.ts'
+import { enter, exit, gsap, Motion } from '../ui/motion.ts'
 
 const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean).length
 
@@ -47,8 +47,9 @@ interface Current {
   starts: number[]; wi: number; t0: number; onWord: OnWord | null
 }
 export type VoiceSource = 'clip' | 'speech' | 'timer'
-/** how the device's own voice reads a line when there is no recording (a character's pitch, pace and loudness) */
-export interface VoiceStyle { pitch?: number; rate?: number; volume?: number }
+/** how the device's own voice reads a line when there is no recording (a character's pitch, pace and loudness), and who
+ *  speaks it in the opening story (the caption becomes that speaker's bar at the top: portrait, name, key words) */
+export interface VoiceStyle { pitch?: number; rate?: number; volume?: number; speaker?: 'pip' | 'gate' }
 
 export class Voice {
   enabled = true
@@ -57,6 +58,9 @@ export class Voice {
   private clips = new Map<string, Promise<AudioBuffer | null>>()
   private caption = document.getElementById('caption')!
   private captionText = document.getElementById('caption-text')!
+  private captionName = document.getElementById('caption-name')!
+  private face = document.getElementById('caption-face')!
+  private talk: gsap.core.Timeline | null = null
   private captionLeft = -1
   private capWords: HTMLElement[] = []
   private localVoice: SpeechSynthesisVoice | null | undefined
@@ -100,7 +104,7 @@ export class Voice {
     this.last = key
     const text = T(key)
     const spoken = I18n.has(key + 'Say') ? T(key + 'Say') : text
-    if (caption) this.showCaption(text, true)
+    if (caption) this.showCaption(text, true, style?.speaker, key)
     else this.clearCaption()
     // the caption lights up with the voice too
     const cap = caption ? this.lightCaption.bind(this) : null
@@ -173,6 +177,7 @@ export class Voice {
     if (cur.src) { cur.src.onended = null; try { cur.src.stop() } catch { /* ended */ } cur.src.disconnect() }
     if (cur.utter) { cur.utter.onend = null; cur.utter.onerror = null; if (!ok) try { speechSynthesis.cancel() } catch { /* none */ } }
     this.audio.duck(false)
+    this.stopTalk()
     this.captionLeft = Math.max(0, hold)
     if (hold <= 0) this.tickCaption(0)
     cur.res(ok)
@@ -211,11 +216,41 @@ export class Voice {
   resume(): void { try { if (this.current?.utter) speechSynthesis.resume() } catch { /* none */ } }
 
   // ---------- captions (always on) ----------
-  /** show a caption; `sync`: its words start dim and light up as they are spoken */
-  showCaption(text: string, sync = false): void {
+  /** show a caption; `sync`: its words start dim and light up as they are spoken. With a speaker (the opening story) it
+   *  is that speaker's bar at the top: the portrait talking while the line plays, the name, the key words (the line's
+   *  '<key>Key' text, phrases split by '|') in gold */
+  showCaption(text: string, sync = false, speaker?: 'pip' | 'gate', key?: string): void {
     this.captionLeft = -1
-    this.capWords = wordSpans(this.captionText, text, sync ? 0 : -1)
-    enter(this.caption, { y: 6 })
+    const words = wordSpans(this.captionText, text, 0)
+    const c = this.caption.classList
+    c.toggle('is-narr', !!speaker); c.toggle('is-pip', speaker === 'pip'); c.toggle('is-gate', speaker === 'gate')
+    this.captionName.textContent = speaker ? T(speaker === 'pip' ? 'speakerPip' : 'speakerGate') : ''
+    if (speaker && key && I18n.has(key + 'Key')) {
+      const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+      const w = words.map(s => norm(s.textContent || ''))
+      for (const phrase of T(key + 'Key').split('|')) {
+        const p = phrase.split(/\s+/).map(norm).filter(Boolean)
+        for (let i = 0; i + p.length <= w.length; i++) if (p.every((x, j) => w[i + j] === x)) for (let j = 0; j < p.length; j++) words[i + j].classList.add('is-key')
+      }
+    }
+    if (!sync) for (const s of words) s.classList.remove('is-dim')
+    this.capWords = sync ? words : []
+    enter(this.caption, { y: speaker ? -6 : 6 })
+    this.stopTalk()
+    if (speaker && !Motion.reduced) {
+      // the portrait talks while the line plays: the gate system's level bars bounce, Pip's iris pulses
+      const tl = gsap.timeline({ repeat: -1 })
+      if (speaker === 'gate') this.face.querySelectorAll('.cap-bars i').forEach((b, i) => tl.to(b, { scaleY: 1, duration: 0.16 + i * 0.03, ease: 'sine.inOut', yoyo: true, repeat: 1 }, i * 0.05))
+      else tl.to(this.face.querySelector('.cap-eye'), { scale: 1.06, duration: 0.18, ease: 'sine.inOut', yoyo: true, repeat: 1 })
+      this.talk = tl
+    }
+  }
+  private stopTalk(): void {
+    if (!this.talk) return
+    this.talk.kill()
+    this.talk = null
+    gsap.set(this.face.querySelectorAll('.cap-bars i'), { scaleY: 0.35 })
+    gsap.set(this.face.querySelector('.cap-eye'), { scale: 1 })
   }
   private lightCaption(i: number, n: number): void { lightWords(this.capWords, i, n) }
   private tickCaption(dt: number): void {
@@ -225,5 +260,5 @@ export class Voice {
     this.captionLeft = -1
     void exit(this.caption)
   }
-  clearCaption(): void { this.captionLeft = -1; void exit(this.caption) }
+  clearCaption(): void { this.captionLeft = -1; this.stopTalk(); void exit(this.caption) }
 }
